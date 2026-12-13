@@ -1,0 +1,106 @@
+import { authFetch } from './firebase';
+import type { RunSummary } from '../game/types';
+
+export type LeaderboardCategory =
+  | 'survival_time'
+  | 'survival_kills'
+  | 'story_stage'
+  | 'roguelike_stage'
+  | 'lifetime_kills'
+  | 'highest_combo';
+
+export interface PlayerProfile {
+  uid: string;
+  nickname: string;
+  lifetimeKills: number;
+  bestCombo: number;
+  survivalBestTime: number;
+  survivalBestKills: number;
+  survivalBestWave: number;
+  storyBestStage: number;
+  roguelikeBestStage: number;
+  roguelikeBestLevel: number;
+}
+
+export interface PublicLeaderboardEntry {
+  rank: number;
+  nickname: string;
+  mode: string;
+  score: number;
+  kills: number;
+  maxCombo: number;
+  elapsedSeconds: number;
+  waveOrStage: number;
+  level: number;
+  createdAt: string;
+}
+
+async function parseError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: string };
+    return data.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function fetchLeaderboard(
+  category: LeaderboardCategory,
+  limit = 25,
+): Promise<PublicLeaderboardEntry[]> {
+  const params = new URLSearchParams({
+    category,
+    limit: String(limit),
+  });
+  const res = await fetch(`/api/leaderboards?${params.toString()}`);
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to load leaderboard.'));
+  }
+  const data = (await res.json()) as { entries: PublicLeaderboardEntry[] };
+  return data.entries;
+}
+
+export async function fetchProfile(): Promise<PlayerProfile> {
+  const res = await authFetch('/api/profile');
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to load profile.'));
+  }
+  const data = (await res.json()) as { profile: PlayerProfile };
+  return data.profile;
+}
+
+export async function saveNickname(nickname: string): Promise<PlayerProfile> {
+  const res = await authFetch('/api/profile/nickname', {
+    method: 'PATCH',
+    body: JSON.stringify({ nickname }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to update callsign.'));
+  }
+  const data = (await res.json()) as { profile: PlayerProfile };
+  return data.profile;
+}
+
+export async function submitRunToLeaderboard(
+  summary: RunSummary,
+): Promise<{ runId: number; profile: PlayerProfile }> {
+  const res = await authFetch('/api/runs', {
+    method: 'POST',
+    body: JSON.stringify({
+      mode: summary.mode,
+      score: summary.score,
+      kills: summary.kills,
+      maxCombo: summary.maxCombo,
+      elapsedSeconds: summary.elapsedSeconds,
+      waveOrStage: summary.waveOrStage,
+      finalLevel: summary.finalLevel ?? 1,
+      finalDamage: summary.finalDamage,
+      finalMaxHp: summary.finalMaxHp,
+      finalArmorPct: summary.finalArmorPct,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res, 'Failed to submit run.'));
+  }
+  return (await res.json()) as { runId: number; profile: PlayerProfile };
+}

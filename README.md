@@ -1,7 +1,5 @@
 # STRIKEVECTOR
 
-Author: Gemini
-
 A modern, high-FPS 2D vector-art stick fighter built for the web.
 
 Inspired by classic early-2000s Flash stick-fighting games such as **Xiao Xiao**, **Stick Arena**, and **Electricman**, STRIKEVECTOR combines fast-paced combat with modern GPU-accelerated rendering, crisp procedural physics, and online leaderboards.
