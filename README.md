@@ -1,16 +1,43 @@
 # STRIKEVECTOR
-A modern, high-FPS 2D line/vector-art stick fighter web game that pays homage to classic early-2000s browser Flash stick-fighting games (such as Xiao Xiao, Stick Arena, and Electricman), upgraded with modern GPU-accelerated visuals, crisp procedural physics, and online leaderboards
+
+A modern, high-FPS 2D vector-art stick fighter built for the web.
+
+Inspired by classic early-2000s Flash stick-fighting games such as **Xiao Xiao**, **Stick Arena**, and **Electricman**, STRIKEVECTOR combines fast-paced combat with modern GPU-accelerated rendering, crisp procedural physics, and online leaderboards.
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+### Prerequisites
 
+- [Node.js](https://nodejs.org/)
+
+### Installation & Launch
 
 1. Install dependencies:
-   `npm install`
-2. Run the app:
-   'npm run package:win'
-   Builds start_server.bat
-   'cd .\release\strikevector-win\'
-   '.\start-server.bat'
-3. Open your browser to [localhost:3000](http://0.0.0.0:3000)
+
+   ```bash
+   npm install
+   ```
+
+2. Build the Windows package:
+
+   ```bash
+   npm run package:win
+   ```
+
+   This creates `start-server.bat` in the release package.
+
+3. Navigate to the release directory:
+
+   ```powershell
+   cd .\release\strikevector-win\
+   ```
+
+4. Start the local server:
+
+   ```powershell
+   .\start-server.bat
+   ```
+
+5. Open your browser and visit:
+
+   <http://localhost:3000>
