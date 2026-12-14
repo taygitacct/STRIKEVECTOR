@@ -1,7 +1,18 @@
-import { Application, BlurFilter, Container, Graphics, Text } from 'pixi.js';
+import {
+  Application,
+  BlurFilter,
+  CanvasSource,
+  Container,
+  Graphics,
+  Sprite,
+  Text,
+  Texture,
+} from 'pixi.js';
 import { AudioEngine } from './audio';
 import { getFighterColor } from './colors';
 import { PLAYER_MOVES, isAttackAction } from './combat';
+import { GamepadPoller, parseGamepadIndex, type InputSourceId } from './gamepad';
+import { numberToHex } from './mmtm';
 import {
   PERK_DATABASE,
   rollDraftChoices,
@@ -25,6 +36,12 @@ import {
 } from './stages';
 import { StatsManager } from './stats';
 import { commitRunRecords } from './storage';
+import {
+  getRangedWeaponDef,
+  resolvePlayerMove,
+  type MeleeWeaponId,
+  type RangedWeaponId,
+} from './weapons';
 import type {
   NetEnemySnapshot,
   NetPlayerSnapshot,
@@ -44,6 +61,10 @@ import type {
   HudSnapshot,
   MoveSpec,
   PickupType,
+  PlayerSlot,
+  PvpStanding,
+  RewardEventKind,
+  RewardEventPayload,
   RunOptions,
   RunSummary,
   StageConfig,
@@ -61,6 +82,54 @@ interface Particle {
   gravity: number;
   kind: 'spark' | 'dust' | 'ink' | 'ring';
   ringMaxRadius?: number;
+}
+
+interface AmbientParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  hueOffset: number;
+}
+
+function hsvToHex(h: number, s = 0.9, v = 1): number {
+  const hh = ((h % 1) + 1) % 1;
+  const i = Math.floor(hh * 6);
+  const f = hh * 6 - i;
+  const p = v * (1 - s);
+  const q = v * (1 - f * s);
+  const t = v * (1 - (1 - f) * s);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  switch (i % 6) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    case 5: r = v; g = p; b = q; break;
+  }
+  return ((Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255)) >>> 0;
+}
+
+interface ColorRainParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  color: number;
+  life: number;
+  maxLife: number;
+  flutterPhase: number;
+  rot: number;
+  vRot: number;
+  kind: 'burst' | 'rain';
 }
 
 interface LightningBolt {
@@ -103,7 +172,7 @@ interface EnemyProjectile {
 }
 
 interface PlayerSlashProjectile {
-  ownerSlot: 1 | 2;
+  ownerSlot: PlayerSlot;
   x: number;
   y: number;
   vx: number;
@@ -113,6 +182,10 @@ interface PlayerSlashProjectile {
   life: number;
   radius: number;
   bouncesLeft: number;
+  pierceAll: boolean;
+  isRanged: boolean;
+  knockbackX: number;
+  kind: 'slash' | 'bullet' | 'pellet' | 'kunai' | 'needle';
   hitIds: Set<number>;
 }
 
@@ -133,12 +206,16 @@ interface PlayerInputBuffer {
   lightBuffer: number;
   heavyBuffer: number;
   specialBuffer: number;
+  shootBuffer: number;
 }
 
 interface PlayerEntity {
-  slot: 1 | 2;
+  slot: PlayerSlot;
   id: number;
+  inputSource: InputSourceId;
   colorOption: FighterColorOption;
+  meleeWeapon: MeleeWeaponId;
+  rangedWeapon: RangedWeaponId;
   x: number;
   y: number;
   vx: number;
@@ -161,8 +238,14 @@ interface PlayerEntity {
   currentMove: MoveSpec | null;
   moveHitIds: Set<number>;
   comboQueue: 'light2' | 'light3' | null;
+  twinStrikePending: boolean;
   dashTimer: number;
   dashCooldown: number;
+  shootCooldown: number;
+  gunFlashTimer: number;
+  lowGravityTimer: number;
+  overdriveTimer: number;
+  shotCounter: number;
   invulnTimer: number;
   parryWindowTimer: number;
   parryFlashTimer: number;
@@ -172,6 +255,7 @@ interface PlayerEntity {
   runPhase: number;
   blockHeld: boolean;
   downed: boolean;
+  pvpEliminated: boolean;
   bleedoutTimer: number;
   reviveProgress: number;
   pvpWins: number;
@@ -209,6 +293,12 @@ interface EnemyEntity {
   hitstunTimer: number;
   flashWhiteTimer: number;
   didHitPlayerThisSwing: boolean;
+  bleedTimer: number;
+  bleedDps: number;
+  burnTimer: number;
+  burnDps: number;
+  dotTickAccum: number;
+  lastAttackerSlot: PlayerSlot;
   runPhase: number;
   rig: RigState;
 }
@@ -217,6 +307,7 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onGameOver: (summary: RunSummary) => void;
   onStateChange: (state: GameState) => void;
+  onDraftGamepadNav?: (action: 'left' | 'right' | 'confirm') => void;
 }
 
 const BOSS_NAMES = [
@@ -234,9 +325,16 @@ export class StickFighterEngine {
   private app: Application | null = null;
   private destroyed = false;
 
-  // Scene graph layers
-  private worldContainer = new Container();
+  // Scene graph layers (back-to-front: backdropContainer -> mmtmSprite -> worldContainer -> foregroundRainGraphics)
+  private backdropContainer = new Container();
   private bgGraphics = new Graphics();
+  private mmtmSprite = new Sprite();
+  private mmtmCanvas: HTMLCanvasElement | null = null;
+  private mmtmTexture: Texture | null = null;
+  private mmtmMode: string = 'theater';
+  private mmtmOverlayOpacity = 0.72;
+
+  private worldContainer = new Container();
   private platformGraphics = new Graphics();
   private hazardGraphics = new Graphics();
   private glowBlurContainer = new Container();
@@ -246,16 +344,23 @@ export class StickFighterEngine {
   private pickupGraphics = new Graphics();
   private fxGraphics = new Graphics();
   private worldTextContainer = new Container();
+  private foregroundRainGraphics = new Graphics();
 
   private floatingLabels: FloatingLabel[] = [];
 
   // Simulation state
+  private mmtmEnabled = false;
   private gameState: GameState = 'TITLE_MENU';
   private mode: GameMode = 'survival';
   private lastRunOptions: RunOptions = {
     mode: 'survival',
+    playerCount: 1,
     p1Color: 'cyan',
     p2Color: 'red',
+    playerColors: ['cyan', 'red', 'green', 'yellow'],
+    playerInputs: ['keyboard_p1', 'keyboard_p2', 'gamepad:1', 'gamepad:2'],
+    playerMeleeWeapons: ['sword', 'staff', 'umbrella', 'dual_daggers'],
+    playerRangedWeapons: ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'],
     pvpRoundsToWin: 2,
     pvpThemeIndex: 0,
   };
@@ -268,6 +373,18 @@ export class StickFighterEngine {
   private comboTimer = 0;
   private readonly maxComboDuration = 2.8;
   private maxCombo = 0;
+
+  // Arcade Jackpot & Reward Feedback
+  private scoreMultiplier = 1.0;
+  private jackpotMeter = 0;
+  private activeReward: RewardEventPayload | null = null;
+  private rewardTimer = 0;
+  private rewardIdSeq = 1;
+  private lastStreakMilestone = 0;
+  private milestoneCooldownTimer = 0;
+  private triggeredMilestones = new Set<string>();
+  private colorRainParticles: ColorRainParticle[] = [];
+  private ambientParticles: AmbientParticle[] = [];
 
   // Roguelike XP & Draft state
   private xp = 0;
@@ -284,7 +401,7 @@ export class StickFighterEngine {
   private pvpRound = 1;
   private pvpRoundsToWin = 2;
   private roundOverTimer = 0;
-  private roundWinnerSlot: 1 | 2 | null = null;
+  private roundWinnerSlot: PlayerSlot | null = null;
 
   // Juice timers & shared-screen camera
   private hitstopTimer = 0;
@@ -312,6 +429,8 @@ export class StickFighterEngine {
 
   // Input state
   private keysDown = new Set<string>();
+  private gamepadPoller = new GamepadPoller();
+  private onlineInputSource: InputSourceId = 'auto';
 
   // Online multiplayer playback state
   private isOnlineMode = false;
@@ -358,7 +477,48 @@ export class StickFighterEngine {
     this.audio = new AudioEngine(initialMuted);
     this.lastRunOptions.p1Color = initialP1Color;
     this.lastRunOptions.p2Color = initialP2Color;
-    this.players = [this.createPlayer(1, initialP1Color, ARENA_WIDTH * 0.5, 1)];
+    this.players = [
+      this.createPlayer(1, initialP1Color, ARENA_WIDTH * 0.5, 1, 'keyboard_p1', 'sword', 'dual_handguns'),
+    ];
+  }
+
+  public setMmtmEnabled(enabled: boolean): void {
+    this.mmtmEnabled = enabled;
+    this.mmtmSprite.visible = enabled && Boolean(this.mmtmCanvas);
+  }
+
+  public setMmtmVisualState(enabled: boolean, mode: string, overlayOpacity: number): void {
+    this.mmtmEnabled = enabled;
+    this.mmtmMode = mode;
+    this.mmtmOverlayOpacity = overlayOpacity;
+    this.mmtmSprite.visible = enabled && Boolean(this.mmtmCanvas);
+  }
+
+  public setMmtmCanvas(canvas: HTMLCanvasElement | null): void {
+    if (this.mmtmCanvas === canvas) return;
+    this.mmtmCanvas = canvas;
+    if (this.mmtmTexture) {
+      this.mmtmTexture.destroy(false);
+      this.mmtmTexture = null;
+    }
+    if (canvas) {
+      const cw = Math.max(1, canvas.width);
+      const ch = Math.max(1, canvas.height);
+      const source = new CanvasSource({
+        resource: canvas,
+        width: cw,
+        height: ch,
+        resolution: 1,
+        autoDensity: false,
+        transparent: true,
+      });
+      this.mmtmTexture = new Texture({ source, dynamic: true });
+      this.mmtmSprite.texture = this.mmtmTexture;
+      this.mmtmSprite.visible = this.mmtmEnabled;
+    } else {
+      this.mmtmSprite.texture = Texture.EMPTY;
+      this.mmtmSprite.visible = false;
+    }
   }
 
   public async init(): Promise<void> {
@@ -398,9 +558,12 @@ export class StickFighterEngine {
 
     this.trailGraphics.blendMode = 'add';
     this.fxGraphics.blendMode = 'add';
+    this.foregroundRainGraphics.blendMode = 'add';
 
+    this.mmtmSprite.visible = this.mmtmEnabled && Boolean(this.mmtmCanvas);
+
+    this.backdropContainer.addChild(this.bgGraphics);
     this.worldContainer.addChild(
-      this.bgGraphics,
       this.platformGraphics,
       this.hazardGraphics,
       this.glowBlurContainer,
@@ -410,7 +573,12 @@ export class StickFighterEngine {
       this.fxGraphics,
       this.worldTextContainer,
     );
-    app.stage.addChild(this.worldContainer);
+    app.stage.addChild(
+      this.backdropContainer,
+      this.mmtmSprite,
+      this.worldContainer,
+      this.foregroundRainGraphics,
+    );
 
     for (let i = 0; i < 44; i++) {
       const node = new Text({
@@ -438,20 +606,7 @@ export class StickFighterEngine {
       });
     }
 
-    for (let i = 0; i < 20; i++) {
-      this.particles.push({
-        x: Math.random() * ARENA_WIDTH,
-        y: Math.random() * ARENA_HEIGHT,
-        vx: (Math.random() - 0.5) * 18,
-        vy: -15 - Math.random() * 25,
-        size: 1.5 + Math.random() * 2,
-        color: this.stage.palette.accent,
-        life: Math.random() * 3,
-        maxLife: 3,
-        gravity: 0,
-        kind: 'spark',
-      });
-    }
+    this.seedAmbientParticles();
 
     this.bindEvents();
     this.drawStaticArena();
@@ -468,6 +623,10 @@ export class StickFighterEngine {
     this.destroyed = true;
     this.unbindEvents();
     this.audio.destroy();
+    if (this.mmtmTexture) {
+      this.mmtmTexture.destroy(false);
+      this.mmtmTexture = null;
+    }
     if (this.app) {
       this.app.destroy(true, { children: true });
       this.app = null;
@@ -478,14 +637,103 @@ export class StickFighterEngine {
     return this.mode === 'roguelike' || this.mode === 'coop_roguelike';
   }
 
+  private getPvpSpawns(count: number): { x: number; facing: 1 | -1 }[] {
+    if (count === 4) {
+      return [
+        { x: ARENA_WIDTH * 0.16, facing: 1 },
+        { x: ARENA_WIDTH * 0.38, facing: 1 },
+        { x: ARENA_WIDTH * 0.62, facing: -1 },
+        { x: ARENA_WIDTH * 0.84, facing: -1 },
+      ];
+    }
+    if (count === 3) {
+      return [
+        { x: ARENA_WIDTH * 0.18, facing: 1 },
+        { x: ARENA_WIDTH * 0.5, facing: 1 },
+        { x: ARENA_WIDTH * 0.82, facing: -1 },
+      ];
+    }
+    return [
+      { x: ARENA_WIDTH * 0.24, facing: 1 },
+      { x: ARENA_WIDTH * 0.76, facing: -1 },
+    ];
+  }
+
+  private getSurvivalSpawns(count: number): { x: number; facing: 1 | -1 }[] {
+    if (count === 4) {
+      return [
+        { x: ARENA_WIDTH * 0.32, facing: 1 },
+        { x: ARENA_WIDTH * 0.44, facing: 1 },
+        { x: ARENA_WIDTH * 0.56, facing: -1 },
+        { x: ARENA_WIDTH * 0.68, facing: -1 },
+      ];
+    }
+    if (count === 3) {
+      return [
+        { x: ARENA_WIDTH * 0.36, facing: 1 },
+        { x: ARENA_WIDTH * 0.5, facing: 1 },
+        { x: ARENA_WIDTH * 0.64, facing: -1 },
+      ];
+    }
+    if (count === 2) {
+      return [
+        { x: ARENA_WIDTH * 0.42, facing: 1 },
+        { x: ARENA_WIDTH * 0.58, facing: -1 },
+      ];
+    }
+    return [{ x: ARENA_WIDTH * 0.5, facing: 1 }];
+  }
+
+  private getStorySpawns(count: number): { x: number; facing: 1 | -1 }[] {
+    if (count === 4) {
+      return [
+        { x: ARENA_WIDTH * 0.14, facing: 1 },
+        { x: ARENA_WIDTH * 0.22, facing: 1 },
+        { x: ARENA_WIDTH * 0.3, facing: 1 },
+        { x: ARENA_WIDTH * 0.38, facing: 1 },
+      ];
+    }
+    if (count === 3) {
+      return [
+        { x: ARENA_WIDTH * 0.18, facing: 1 },
+        { x: ARENA_WIDTH * 0.26, facing: 1 },
+        { x: ARENA_WIDTH * 0.34, facing: 1 },
+      ];
+    }
+    if (count === 2) {
+      return [
+        { x: ARENA_WIDTH * 0.22, facing: 1 },
+        { x: ARENA_WIDTH * 0.32, facing: 1 },
+      ];
+    }
+    return [{ x: ARENA_WIDTH * 0.25, facing: 1 }];
+  }
+
+  public setOnlineInputSource(source: InputSourceId): void {
+    this.onlineInputSource = source;
+  }
+
   public setPreviewAppearance(
     p1Color: FighterColorId,
     p2Color: FighterColorId,
     isTwoPlayer: boolean,
     themeIndex = 0,
+    playerColors?: FighterColorId[],
+    playerCount?: PlayerSlot,
+    playerMeleeWeapons?: MeleeWeaponId[],
+    playerRangedWeapons?: RangedWeaponId[],
   ): void {
     this.lastRunOptions.p1Color = p1Color;
     this.lastRunOptions.p2Color = p2Color;
+    if (playerColors) {
+      this.lastRunOptions.playerColors = playerColors.slice(0, 4);
+    }
+    if (playerMeleeWeapons) {
+      this.lastRunOptions.playerMeleeWeapons = playerMeleeWeapons.slice(0, 4);
+    }
+    if (playerRangedWeapons) {
+      this.lastRunOptions.playerRangedWeapons = playerRangedWeapons.slice(0, 4);
+    }
     this.lastRunOptions.pvpThemeIndex = themeIndex;
 
     if (this.gameState !== 'TITLE_MENU') return;
@@ -493,19 +741,63 @@ export class StickFighterEngine {
     this.stage = buildPvpStage(themeIndex);
     this.drawStaticArena();
 
-    if (isTwoPlayer) {
-      this.players = [
-        this.createPlayer(1, p1Color, ARENA_WIDTH * 0.25, 1),
-        this.createPlayer(2, p2Color, ARENA_WIDTH * 0.75, -1),
-      ];
-    } else {
-      this.players = [this.createPlayer(1, p1Color, ARENA_WIDTH * 0.5, 1)];
-    }
+    const count: PlayerSlot = playerCount ?? (isTwoPlayer ? 2 : 1);
+    const colors: FighterColorId[] = playerColors && playerColors.length >= count
+      ? playerColors.slice(0, count)
+      : [p1Color, p2Color, 'green', 'yellow'];
+
+    const spawns = count === 1 ? [{ x: ARENA_WIDTH * 0.5, facing: 1 as const }] : this.getPvpSpawns(count);
+    const fallbackInputs: InputSourceId[] = [
+      'keyboard_p1',
+      'keyboard_p2',
+      'gamepad:1',
+      'gamepad:2',
+    ];
+    this.players = spawns.map((sp, idx) =>
+      this.createPlayer(
+        (idx + 1) as PlayerSlot,
+        colors[idx] ?? 'cyan',
+        sp.x,
+        sp.facing,
+        this.lastRunOptions.playerInputs?.[idx] ?? fallbackInputs[idx] ?? 'keyboard_p1',
+        this.lastRunOptions.playerMeleeWeapons?.[idx] ?? 'sword',
+        this.lastRunOptions.playerRangedWeapons?.[idx] ?? 'dual_handguns',
+      ),
+    );
   }
 
   public startRun(options: RunOptions): void {
     this.audio.unlock();
-    this.lastRunOptions = { ...options };
+    const isSoloMode =
+      options.mode === 'survival' || options.mode === 'story' || options.mode === 'roguelike';
+    const playerCount: PlayerSlot = isSoloMode
+      ? 1
+      : (Math.max(2, Math.min(4, options.playerCount ?? 2)) as PlayerSlot);
+    const colors: FighterColorId[] =
+      options.playerColors && options.playerColors.length >= playerCount
+        ? options.playerColors.slice(0, playerCount)
+        : [options.p1Color, options.p2Color, 'green', 'yellow'];
+    const inputs: InputSourceId[] =
+      options.playerInputs && options.playerInputs.length >= playerCount
+        ? options.playerInputs.slice(0, playerCount)
+        : ['keyboard_p1', 'keyboard_p2', 'gamepad:1', 'gamepad:2'];
+    const melees: MeleeWeaponId[] =
+      options.playerMeleeWeapons && options.playerMeleeWeapons.length >= playerCount
+        ? options.playerMeleeWeapons.slice(0, playerCount)
+        : ['sword', 'staff', 'umbrella', 'dual_daggers'];
+    const rangeds: RangedWeaponId[] =
+      options.playerRangedWeapons && options.playerRangedWeapons.length >= playerCount
+        ? options.playerRangedWeapons.slice(0, playerCount)
+        : ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'];
+
+    this.lastRunOptions = {
+      ...options,
+      playerCount,
+      playerColors: colors,
+      playerInputs: inputs,
+      playerMeleeWeapons: melees,
+      playerRangedWeapons: rangeds,
+    };
     this.mode = options.mode;
     this.gameState = 'PLAYING';
     this.elapsedSeconds = 0;
@@ -514,6 +806,14 @@ export class StickFighterEngine {
     this.combo = 0;
     this.comboTimer = 0;
     this.maxCombo = 0;
+    this.scoreMultiplier = 1.0;
+    this.jackpotMeter = 0;
+    this.activeReward = null;
+    this.rewardTimer = 0;
+    this.lastStreakMilestone = 0;
+    this.milestoneCooldownTimer = 0;
+    this.triggeredMilestones.clear();
+    this.colorRainParticles = [];
     this.xp = 0;
     this.xpToNext = 60;
     this.level = 1;
@@ -531,50 +831,68 @@ export class StickFighterEngine {
     this.enemies = [];
     this.ragdolls = [];
     this.particles = [];
+    if (this.ambientParticles.length === 0) {
+      this.seedAmbientParticles();
+    }
     this.lightningBolts = [];
     this.afterimages = [];
     this.pickups = [];
     this.enemyProjectiles = [];
     this.playerProjectiles = [];
     this.keysDown.clear();
+    this.gamepadPoller.reset();
     for (const fl of this.floatingLabels) {
       fl.active = false;
       fl.node.visible = false;
     }
 
-    const isTwoPlayer =
-      options.mode === 'coop_survival' ||
-      options.mode === 'coop_story' ||
-      options.mode === 'coop_roguelike' ||
-      options.mode === 'pvp';
-
     if (options.mode === 'pvp') {
       this.stage = buildPvpStage(options.pvpThemeIndex);
-      this.players = [
-        this.createPlayer(1, options.p1Color, ARENA_WIDTH * 0.24, 1),
-        this.createPlayer(2, options.p2Color, ARENA_WIDTH * 0.76, -1),
-      ];
+      const spawns = this.getPvpSpawns(playerCount);
+      this.players = spawns.map((sp, idx) =>
+        this.createPlayer(
+          (idx + 1) as PlayerSlot,
+          colors[idx] ?? 'cyan',
+          sp.x,
+          sp.facing,
+          inputs[idx] ?? 'keyboard_p1',
+          melees[idx] ?? 'sword',
+          rangeds[idx] ?? 'dual_handguns',
+        ),
+      );
       this.drawStaticArena();
       this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.34, 'ROUND 1 · FIGHT', this.stage.palette.accent, 38);
     } else if (options.mode === 'survival' || options.mode === 'coop_survival') {
       this.stage = buildSurvivalStage();
-      this.players = isTwoPlayer
-        ? [
-            this.createPlayer(1, options.p1Color, ARENA_WIDTH * 0.42, 1),
-            this.createPlayer(2, options.p2Color, ARENA_WIDTH * 0.58, -1),
-          ]
-        : [this.createPlayer(1, options.p1Color, ARENA_WIDTH * 0.5, 1)];
+      const spawns = this.getSurvivalSpawns(playerCount);
+      this.players = spawns.map((sp, idx) =>
+        this.createPlayer(
+          (idx + 1) as PlayerSlot,
+          colors[idx] ?? 'cyan',
+          sp.x,
+          sp.facing,
+          inputs[idx] ?? 'keyboard_p1',
+          melees[idx] ?? 'sword',
+          rangeds[idx] ?? 'dual_handguns',
+        ),
+      );
       this.drawStaticArena();
       this.setupSurvivalWave(1);
     } else {
-      // Story or Roguelike (1P or Co-Op)
+      // Story or Roguelike (1P or Co-Op 2-4P)
       this.stage = buildStoryStage(1);
-      this.players = isTwoPlayer
-        ? [
-            this.createPlayer(1, options.p1Color, ARENA_WIDTH * 0.22, 1),
-            this.createPlayer(2, options.p2Color, ARENA_WIDTH * 0.32, 1),
-          ]
-        : [this.createPlayer(1, options.p1Color, ARENA_WIDTH * 0.25, 1)];
+      const spawns = this.getStorySpawns(playerCount);
+      this.players = spawns.map((sp, idx) =>
+        this.createPlayer(
+          (idx + 1) as PlayerSlot,
+          colors[idx] ?? 'cyan',
+          sp.x,
+          sp.facing,
+          inputs[idx] ?? 'keyboard_p1',
+          melees[idx] ?? 'sword',
+          rangeds[idx] ?? 'dual_handguns',
+        ),
+      );
       this.drawStaticArena();
       this.setupStoryStage(1);
     }
@@ -630,6 +948,9 @@ export class StickFighterEngine {
     this.enemies = [];
     this.ragdolls = [];
     this.particles = [];
+    if (this.ambientParticles.length === 0) {
+      this.seedAmbientParticles();
+    }
     this.lightningBolts = [];
     this.afterimages = [];
     this.pickups = [];
@@ -905,6 +1226,7 @@ export class StickFighterEngine {
         26,
       );
       this.audio.playPickup('maxhp');
+      this.checkStatAndKillMilestones(player);
     }
 
     this.draftQueue.shift();
@@ -953,17 +1275,24 @@ export class StickFighterEngine {
     this.lightningBolts = [];
     this.afterimages = [];
     this.draftQueue = [];
+    this.activeReward = null;
+    this.rewardTimer = 0;
     this.keysDown.clear();
-    const isTwoPlayer =
+    const isMultiPlayer =
       this.lastRunOptions.mode === 'coop_survival' ||
       this.lastRunOptions.mode === 'coop_story' ||
       this.lastRunOptions.mode === 'coop_roguelike' ||
       this.lastRunOptions.mode === 'pvp';
+    const previewCount = (isMultiPlayer ? (this.lastRunOptions.playerCount ?? 2) : 1) as PlayerSlot;
     this.setPreviewAppearance(
       this.lastRunOptions.p1Color,
       this.lastRunOptions.p2Color,
-      isTwoPlayer,
+      isMultiPlayer,
       this.lastRunOptions.pvpThemeIndex,
+      this.lastRunOptions.playerColors,
+      previewCount,
+      this.lastRunOptions.playerMeleeWeapons,
+      this.lastRunOptions.playerRangedWeapons,
     );
     this.callbacks.onStateChange('TITLE_MENU');
     this.pushHudSnapshot();
@@ -974,10 +1303,13 @@ export class StickFighterEngine {
   }
 
   private createPlayer(
-    slot: 1 | 2,
+    slot: PlayerSlot,
     colorId: FighterColorId,
     startX: number,
     facing: 1 | -1,
+    inputSource: InputSourceId = 'keyboard_p1',
+    meleeWeapon: MeleeWeaponId = 'sword',
+    rangedWeapon: RangedWeaponId = 'dual_handguns',
   ): PlayerEntity {
     const startY = this.stage.floorY;
     const isPvp = this.mode === 'pvp';
@@ -986,7 +1318,10 @@ export class StickFighterEngine {
     return {
       slot,
       id: -slot,
+      inputSource,
       colorOption: getFighterColor(colorId),
+      meleeWeapon,
+      rangedWeapon,
       x: startX,
       y: startY,
       vx: 0,
@@ -1009,8 +1344,14 @@ export class StickFighterEngine {
       currentMove: null,
       moveHitIds: new Set<number>(),
       comboQueue: null,
+      twinStrikePending: false,
       dashTimer: 0,
       dashCooldown: 0,
+      shootCooldown: 0,
+      gunFlashTimer: 0,
+      lowGravityTimer: 0,
+      overdriveTimer: 0,
+      shotCounter: 0,
       invulnTimer: 0,
       parryWindowTimer: 0,
       parryFlashTimer: 0,
@@ -1020,6 +1361,7 @@ export class StickFighterEngine {
       runPhase: 0,
       blockHeld: false,
       downed: false,
+      pvpEliminated: false,
       bleedoutTimer: 12,
       reviveProgress: 0,
       pvpWins: 0,
@@ -1031,6 +1373,7 @@ export class StickFighterEngine {
         lightBuffer: 0,
         heavyBuffer: 0,
         specialBuffer: 0,
+        shootBuffer: 0,
       },
       rig: createInitialRigState(startX, startY),
     };
@@ -1054,8 +1397,12 @@ export class StickFighterEngine {
     p.currentMove = null;
     p.moveHitIds.clear();
     p.comboQueue = null;
+    p.twinStrikePending = false;
     p.dashTimer = 0;
     p.dashCooldown = 0;
+    p.shootCooldown = 0;
+    p.gunFlashTimer = 0;
+    p.lowGravityTimer = 0;
     p.invulnTimer = 0.5;
     p.parryWindowTimer = 0;
     p.parryFlashTimer = 0;
@@ -1063,12 +1410,16 @@ export class StickFighterEngine {
     p.flashWhiteTimer = 0;
     p.blockHeld = false;
     p.downed = false;
+    p.pvpEliminated = false;
+    p.bleedoutTimer = 12;
+    p.reviveProgress = 0;
     p.input = {
       jumpBuffer: 0,
       dashBuffer: 0,
       lightBuffer: 0,
       heavyBuffer: 0,
       specialBuffer: 0,
+      shootBuffer: 0,
     };
     p.rig = createInitialRigState(startX, startY);
   }
@@ -1077,12 +1428,345 @@ export class StickFighterEngine {
     return this.players.reduce((acc, p) => acc + p.stats.getStat('curse'), 0);
   }
 
+  private emitRewardEvent(
+    kind: RewardEventKind,
+    title: string,
+    subtitle: string,
+    bonusScore: number,
+    reels: [string, string, string],
+    rewardEffect: string | undefined,
+    accentHex: string,
+    fullScreen: boolean,
+  ): void {
+    if (bonusScore > 0) {
+      this.score += bonusScore;
+    }
+    this.activeReward = {
+      id: this.rewardIdSeq++,
+      kind,
+      title,
+      subtitle,
+      bonusScore,
+      reels,
+      rewardEffect,
+      accentHex,
+      fullScreen,
+    };
+    this.rewardTimer = fullScreen ? 2.4 : 1.9;
+    this.audio.triggerVisualPulse(fullScreen ? 1.0 : 0.72);
+    for (const p of this.players) {
+      if (!p.downed && !p.pvpEliminated) {
+        this.emitRing(p.x, p.y - 36, Number.parseInt(accentHex.replace('#', ''), 16) || p.colorOption.neonHex, fullScreen ? 140 : 88);
+      }
+    }
+    this.pushHudSnapshot();
+  }
+
+  private grantAutoUpgradeBoon(p: PlayerEntity): string {
+    const options = rollDraftChoices(p.ownedPerks, p.stats.getStat('luck') + 0.35, 1);
+    const chosen = options[0];
+    if (!chosen) {
+      p.hp = Math.min(p.stats.getStat('maxHp'), p.hp + 25);
+      return '+25 VITALITY';
+    }
+    const prevMaxHp = p.stats.getStat('maxHp');
+    p.ownedPerks[chosen.perk.id] = chosen.nextLevel;
+    p.stats.addModifiers(chosen.perk.modifiers, chosen.rarity);
+    if (chosen.perk.triggers) {
+      for (const trig of chosen.perk.triggers) {
+        p.triggers.push(trig);
+      }
+    }
+    const newMaxHp = p.stats.getStat('maxHp');
+    if (newMaxHp > prevMaxHp) {
+      p.hp = Math.min(newMaxHp, p.hp + (newMaxHp - prevMaxHp));
+    }
+    p.lastPickupLabel = `${chosen.perk.name} Lv.${chosen.nextLevel}`;
+    p.lastPickupTimer = 2.6;
+    return `${chosen.perk.name.toUpperCase()} LV.${chosen.nextLevel}`;
+  }
+
+  private triggerJackpotSpin(sourcePlayer: PlayerEntity): void {
+    this.jackpotMeter = 0;
+    const roll = Math.random();
+    if (roll < 0.24) {
+      for (const p of this.players) {
+        p.overdriveTimer = Math.max(p.overdriveTimer, 8.5);
+        p.energy = p.maxEnergy;
+      }
+      this.scoreMultiplier = Math.max(this.scoreMultiplier, 2.5);
+      this.audio.playJackpotFanfare('jackpot');
+      this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0xfacc15, 0x38bdf8, 0xf43f5e, 0xa855f7, 0x10b981], 1.25);
+      this.emitRewardEvent(
+        'jackpot',
+        '777 SUPER JACKPOT!',
+        'TRIPLE OVERDRIVE ENGAGED',
+        2500,
+        ['7', '7', '7'],
+        '2.5x SCORE · +45% FIRE RATE · FULL SURGE',
+        '#facc15',
+        true,
+      );
+    } else if (roll < 0.5) {
+      const gainedName = this.grantAutoUpgradeBoon(sourcePlayer);
+      this.audio.playJackpotFanfare('mega');
+      this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0x38bdf8, 0x22d3ee, 0xfacc15, 0xffffff], 1.05);
+      this.emitRewardEvent(
+        'jackpot',
+        'ARSENAL JACKPOT!',
+        'AUTOMATIC WEAPON MODULE EQUIPPED',
+        1500,
+        ['💎', '💎', '💎'],
+        gainedName,
+        '#38bdf8',
+        true,
+      );
+    } else if (roll < 0.76) {
+      for (const p of this.players) {
+        p.energy = p.maxEnergy;
+        p.overdriveTimer = Math.max(p.overdriveTimer, 6.0);
+        p.stats.addModifier({ stat: 'fireRate', op: 'percentAdd', value: 0.1 }, 'uncommon');
+      }
+      this.audio.playJackpotFanfare('mega');
+      this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0xa855f7, 0xf43f5e, 0x38bdf8, 0xfacc15], 1.05);
+      this.emitRewardEvent(
+        'jackpot',
+        'HYPER SURGE FEVER!',
+        'PERMANENT +10% FIRE RATE & FULL SURGE',
+        1250,
+        ['⚡', '⚡', '⚡'],
+        'BARRELS OVERCLOCKED',
+        '#a855f7',
+        true,
+      );
+    } else {
+      for (const p of this.players) {
+        if (!p.downed) {
+          p.hp = p.stats.getStat('maxHp');
+          p.shield = p.stats.getStat('shield');
+        }
+      }
+      this.audio.playJackpotFanfare('bonus');
+      this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0x10b981, 0x34d399, 0xfacc15, 0x38bdf8], 1.05);
+      this.emitRewardEvent(
+        'jackpot',
+        'GOLDEN RECOVERY!',
+        'FULL VITALITY + BONUS CACHE',
+        1800,
+        ['★', '★', '★'],
+        '100% HP RESTORED',
+        '#10b981',
+        true,
+      );
+    }
+  }
+
+  private triggerColorExplosionRain(
+    arenaX: number,
+    arenaY: number,
+    palette: number[],
+    intensity = 1,
+  ): void {
+    const vw = this.app?.screen.width ?? window.innerWidth;
+    const vh = this.app?.screen.height ?? window.innerHeight;
+    const scale = this.worldContainer.scale.x || 1;
+    const ox = this.worldContainer.x + arenaX * scale;
+    const oy = this.worldContainer.y + arenaY * scale;
+
+    // 1) Central radial color explosion shards
+    const burstCount = Math.min(48, Math.round(32 * intensity));
+    for (let i = 0; i < burstCount; i++) {
+      const ang = (i / burstCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const spd = (240 + Math.random() * 440) * Math.sqrt(intensity);
+      const col = palette[i % palette.length];
+      this.colorRainParticles.push({
+        x: ox,
+        y: oy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 110,
+        w: 5 + Math.random() * 5,
+        h: 12 + Math.random() * 14,
+        color: col,
+        life: 1.5 + Math.random() * 0.85,
+        maxLife: 2.35,
+        flutterPhase: Math.random() * Math.PI * 2,
+        rot: ang,
+        vRot: (Math.random() - 0.5) * 9,
+        kind: 'burst',
+      });
+    }
+
+    // 2) Wide canopy color rain falling across the foreground
+    const rainCount = Math.min(90, Math.round(64 * intensity));
+    for (let i = 0; i < rainCount; i++) {
+      const col = palette[Math.floor(Math.random() * palette.length)];
+      this.colorRainParticles.push({
+        x: Math.random() * vw,
+        y: -25 - Math.random() * vh * 0.45,
+        vx: (Math.random() - 0.5) * 75,
+        vy: 150 + Math.random() * 210,
+        w: 4 + Math.random() * 4,
+        h: 14 + Math.random() * 18,
+        color: col,
+        life: 3.1 + Math.random() * 1.4,
+        maxLife: 4.5,
+        flutterPhase: Math.random() * Math.PI * 2,
+        rot: (Math.random() - 0.5) * 0.6,
+        vRot: (Math.random() - 0.5) * 4.5,
+        kind: 'rain',
+      });
+    }
+
+    // Cap max particle pool to keep rendering crisp
+    if (this.colorRainParticles.length > 220) {
+      this.colorRainParticles.splice(0, this.colorRainParticles.length - 220);
+    }
+  }
+
+  private checkStatAndKillMilestones(p: PlayerEntity): void {
+    if (this.mode === 'pvp' || this.milestoneCooldownTimer > 0 || this.rewardTimer > 0) {
+      return;
+    }
+
+    const triggerMilestone = (
+      key: string,
+      title: string,
+      subtitle: string,
+      bonusScore: number,
+      reels: [string, string, string],
+      effectLabel: string,
+      accentHex: string,
+      palette: number[],
+      applyBoon: () => void,
+    ): boolean => {
+      if (this.triggeredMilestones.has(key)) return false;
+      this.triggeredMilestones.add(key);
+      this.milestoneCooldownTimer = 18;
+      applyBoon();
+      this.audio.playJackpotFanfare('bonus');
+      this.triggerColorExplosionRain(p.x, p.y - 40, palette, 1.15);
+      this.emitRewardEvent(
+        'milestone',
+        title,
+        subtitle,
+        bonusScore,
+        reels,
+        effectLabel,
+        accentHex,
+        true,
+      );
+      return true;
+    };
+
+    const killGates = [10, 25, 50, 80, 120, 175, 250];
+    for (const kg of killGates) {
+      if (this.kills >= kg && !this.triggeredMilestones.has(`kills_${kg}`)) {
+        if (
+          triggerMilestone(
+            `kills_${kg}`,
+            `${kg} KILLS MILESTONE!`,
+            'SLOT REWARD TRIGGERED · BATTLE FRENZY',
+            450 + kg * 15,
+            ['⚔', '★', '⚔'],
+            '+8% ATTACK & FULL ENERGY',
+            '#facc15',
+            [0xfacc15, 0xf43f5e, 0x38bdf8, 0xa855f7],
+            () => {
+              p.stats.addModifier({ stat: 'damage', op: 'percentAdd', value: 0.08 }, 'uncommon');
+              p.energy = p.maxEnergy;
+            },
+          )
+        ) {
+          return;
+        }
+      }
+    }
+
+    const maxHp = Math.round(p.stats.getStat('maxHp'));
+    for (const hpGate of [140, 200, 280, 360]) {
+      if (maxHp >= hpGate && !this.triggeredMilestones.has(`hp_${hpGate}`)) {
+        if (
+          triggerMilestone(
+            `hp_${hpGate}`,
+            `${hpGate} VITALITY MILESTONE!`,
+            'TITAN HEART SLOT BONUS',
+            650,
+            ['🔥', '★', '🔥'],
+            '+35% HEAL & +15 BONUS SHIELD',
+            '#10b981',
+            [0x10b981, 0x34d399, 0xfacc15, 0x38bdf8],
+            () => {
+              p.hp = Math.min(p.stats.getStat('maxHp'), p.hp + Math.round(maxHp * 0.35));
+              p.stats.addModifier({ stat: 'shield', op: 'flatAdd', value: 15 }, 'uncommon');
+              p.shield = Math.min(p.stats.getStat('shield'), p.shield + 15);
+            },
+          )
+        ) {
+          return;
+        }
+      }
+    }
+
+    const armorPct = Math.round(p.stats.getDamageReduction() * 100);
+    for (const armGate of [15, 28, 42]) {
+      if (armorPct >= armGate && !this.triggeredMilestones.has(`armor_${armGate}`)) {
+        if (
+          triggerMilestone(
+            `armor_${armGate}`,
+            `${armGate}% ARMOR MILESTONE!`,
+            'AEGIS FORTIFICATION JACKPOT',
+            700,
+            ['💎', '⚡', '💎'],
+            '+6% ARMOR & OVERDRIVE SHELL',
+            '#38bdf8',
+            [0x38bdf8, 0x22d3ee, 0xffffff, 0xfacc15],
+            () => {
+              p.stats.addModifier({ stat: 'armor', op: 'flatAdd', value: 6 }, 'rare');
+              p.overdriveTimer = Math.max(p.overdriveTimer, 6.0);
+            },
+          )
+        ) {
+          return;
+        }
+      }
+    }
+
+    const critPct = Math.round(p.stats.getStat('critChance') * 100);
+    for (const critGate of [25, 42, 60]) {
+      if (critPct >= critGate && !this.triggeredMilestones.has(`crit_${critGate}`)) {
+        if (
+          triggerMilestone(
+            `crit_${critGate}`,
+            `${critGate}% CRIT MILESTONE!`,
+            'PRECISION HYPER-SLOT',
+            750,
+            ['⚡', '7', '⚡'],
+            '+20% CRIT DAMAGE & +12% FIRE RATE',
+            '#a855f7',
+            [0xa855f7, 0xf43f5e, 0xfacc15, 0x38bdf8],
+            () => {
+              p.stats.addModifier({ stat: 'critDamage', op: 'flatAdd', value: 0.2 }, 'rare');
+              p.stats.addModifier({ stat: 'fireRate', op: 'percentAdd', value: 0.12 }, 'uncommon');
+            },
+          )
+        ) {
+          return;
+        }
+      }
+    }
+  }
+
   private setupSurvivalWave(wave: number): void {
     this.waveNumber = wave;
-    const isCoop = this.players.length > 1;
+    if (wave > 1) {
+      this.drawStaticArena();
+    }
+    const playerCount = Math.max(1, this.players.length);
     const curseMult = 1 + this.getTeamCurse();
     const queue: EnemyArchetype[] = [];
-    const total = Math.round(((isCoop ? 6 : 4) + Math.floor(wave * (isCoop ? 2.4 : 1.8))) * curseMult);
+    const baseTotal = 4 + Math.floor(wave * 1.8);
+    const countScale = 1 + (playerCount - 1) * 0.38;
+    const total = Math.round(baseTotal * countScale * curseMult);
 
     for (let i = 0; i < total; i++) {
       const r = Math.random();
@@ -1095,19 +1779,41 @@ export class StickFighterEngine {
       }
     }
 
-    if (wave % 5 === 0) {
+    const isBossWave = wave % 5 === 0;
+    if (isBossWave) {
       queue.push('boss');
     }
 
     this.waveSpawnQueue = queue;
     this.waveSpawnTimer = 0.4;
     this.reviveDownedAllies(0.4);
+
+    // Every non-initial wave triggers a flashy Survival level-up / slot-machine reward
+    if (wave > 1) {
+      this.audio.playWaveTransition(isBossWave);
+      let waveBoon: string | undefined;
+      if (wave % 2 === 1 && this.players[0]) {
+        waveBoon = this.grantAutoUpgradeBoon(this.players[0]);
+      }
+      const bonus = wave * 350;
+      this.emitRewardEvent(
+        isBossWave ? 'boss' : 'wave',
+        isBossWave ? `WAVE ${wave} · BOSS ALERT` : `WAVE ${wave} ENGAGED`,
+        isBossWave ? 'HIGH-THREAT SOVEREIGN APPROACHING' : `WAVE ${wave - 1} CLEARED · ESCALATION MULTIPLIER UP`,
+        bonus,
+        isBossWave ? ['🔥', '⚔', '🔥'] : ['⚡', '★', '⚡'],
+        waveBoon ?? `SURVIVAL BONUS x${this.scoreMultiplier.toFixed(1)}`,
+        isBossWave ? '#f43f5e' : '#38bdf8',
+        wave % 3 === 0 || isBossWave,
+      );
+    }
+
     this.spawnFloatingText(
       ARENA_WIDTH * 0.5,
       ARENA_HEIGHT * 0.34,
-      wave % 5 === 0 ? `WAVE ${wave} · BOSS` : `WAVE ${wave}`,
-      wave % 5 === 0 ? 0xf43f5e : 0x38bdf8,
-      38,
+      isBossWave ? `WAVE ${wave} · BOSS` : `WAVE ${wave}`,
+      isBossWave ? 0xf43f5e : 0x38bdf8,
+      40,
     );
   }
 
@@ -1116,9 +1822,10 @@ export class StickFighterEngine {
     this.stage = buildStoryStage(stageNum);
     this.drawStaticArena();
 
-    const isCoop = this.players.length > 1;
+    const playerCount = Math.max(1, this.players.length);
     const curseMult = 1 + this.getTeamCurse() * 0.6;
-    const count = Math.round((isCoop ? this.stage.enemyCount * 1.4 : this.stage.enemyCount) * curseMult);
+    const countScale = 1 + (playerCount - 1) * 0.35;
+    const count = Math.round(this.stage.enemyCount * countScale * curseMult);
 
     const queue: EnemyArchetype[] = [];
     for (let i = 0; i < count; i++) {
@@ -1139,21 +1846,39 @@ export class StickFighterEngine {
     this.waveSpawnTimer = 0.45;
     this.reviveDownedAllies(0.45);
 
+    const spawns = this.getStorySpawns(playerCount);
     this.players.forEach((p, idx) => {
-      p.x = ARENA_WIDTH * (isCoop ? (idx === 0 ? 0.2 : 0.3) : 0.25);
+      const sp = spawns[idx] ?? spawns[0];
+      p.x = sp.x;
       p.y = this.stage.floorY;
       p.vx = 0;
       p.vy = 0;
-      p.facing = 1;
+      p.facing = sp.facing;
       p.rig = createInitialRigState(p.x, p.y);
     });
+
+    if (stageNum > 1) {
+      this.audio.playWaveTransition(this.stage.hasBoss);
+      const accentHex = numberToHex(this.stage.palette.accent);
+      const boon = !this.isRoguelikeMode() && this.players[0] ? this.grantAutoUpgradeBoon(this.players[0]) : undefined;
+      this.emitRewardEvent(
+        this.stage.hasBoss ? 'boss' : 'stage',
+        `STAGE ${stageNum} · ${this.stage.title.toUpperCase()}`,
+        this.stage.hasBoss ? 'ARENA COLOR SHIFT · BOSS ENCOUNTER' : 'NEW REALM COLOR SYNCED',
+        stageNum * 450,
+        this.stage.hasBoss ? ['⚔', '7', '⚔'] : ['★', '💎', '★'],
+        boon ?? 'STAGE TRANSITION BONUS',
+        accentHex,
+        true,
+      );
+    }
 
     this.spawnFloatingText(
       ARENA_WIDTH * 0.5,
       ARENA_HEIGHT * 0.32,
       `STAGE ${stageNum} · ${this.stage.title.toUpperCase()}`,
       this.stage.palette.accent,
-      34,
+      36,
     );
   }
 
@@ -1172,7 +1897,7 @@ export class StickFighterEngine {
   }
 
   private spawnEnemy(archetype: EnemyArchetype): void {
-    const coopScale = this.players.length > 1 ? 1.25 : 1;
+    const coopScale = 1 + Math.max(0, this.players.length - 1) * 0.24;
     const curse = this.getTeamCurse();
     const scaleFactor = (1 + (this.waveNumber - 1) * 0.14) * coopScale * (1 + curse * 0.5);
     const speedCurse = 1 + Math.min(0.45, curse * 0.25);
@@ -1255,6 +1980,12 @@ export class StickFighterEngine {
       hitstunTimer: 0,
       flashWhiteTimer: 0,
       didHitPlayerThisSwing: false,
+      bleedTimer: 0,
+      bleedDps: 0,
+      burnTimer: 0,
+      burnDps: 0,
+      dotTickAccum: 0,
+      lastAttackerSlot: 1,
       runPhase: Math.random() * Math.PI * 2,
       rig: createInitialRigState(spawnX, spawnY),
     };
@@ -1267,7 +1998,7 @@ export class StickFighterEngine {
     let best: PlayerEntity | null = null;
     let bestDist = Infinity;
     for (const p of this.players) {
-      if (p.downed || p.hp <= 0) continue;
+      if (p.downed || p.pvpEliminated || p.hp <= 0) continue;
       const d = Math.hypot(p.x - x, p.y - y);
       if (d < bestDist) {
         bestDist = d;
@@ -1324,13 +2055,20 @@ export class StickFighterEngine {
 
     if (this.gameState !== 'PLAYING' || this.players.length > 1) return;
     const p1 = this.players[0];
-    if (!p1) return;
+    if (!p1 || p1.pvpEliminated) return;
     if (e.button === 0) {
       p1.input.lightBuffer = 0.16;
     } else if (e.button === 2) {
       p1.input.heavyBuffer = 0.16;
     }
   };
+
+  private getEffectivePadIndex(source: InputSourceId, slot: PlayerSlot): number | null {
+    const explicit = parseGamepadIndex(source);
+    if (explicit !== null) return explicit;
+    if (source === 'auto' && slot === 1) return 0;
+    return null;
+  }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     this.audio.unlock();
@@ -1382,36 +2120,42 @@ export class StickFighterEngine {
       return;
     }
 
-    const isTwoPlayer = this.players.length > 1;
-    const p1 = this.players[0];
-    const p2 = this.players[1];
-
-    if (!isTwoPlayer && p1) {
-      // Single Player: Full normal controls
+    const isSolo = this.players.length === 1;
+    if (isSolo) {
+      const p1 = this.players[0];
+      if (!p1) return;
       if (code === 'KeyW' || code === 'ArrowUp' || code === 'Space') p1.input.jumpBuffer = 0.14;
       if (code === 'ShiftLeft' || code === 'ShiftRight') p1.input.dashBuffer = 0.14;
       if (code === 'KeyJ' || code === 'KeyZ') p1.input.lightBuffer = 0.16;
       if (code === 'KeyK' || code === 'KeyX') p1.input.heavyBuffer = 0.16;
       if (code === 'KeyL' || code === 'KeyC' || code === 'KeyE') p1.input.specialBuffer = 0.16;
+      if (code === 'KeyF' || code === 'KeyU' || code === 'Numpad4') p1.input.shootBuffer = 0.14;
       if (code === 'KeyS' || code === 'ArrowDown') p1.parryWindowTimer = 0.19;
-    } else if (isTwoPlayer && p1 && p2) {
-      // Player 1 stays normal: WASD + Space + LeftShift + J/K/L (plus Z/X/C)
-      if (code === 'KeyW' || code === 'Space') p1.input.jumpBuffer = 0.14;
-      if (code === 'ShiftLeft') p1.input.dashBuffer = 0.14;
-      if (code === 'KeyJ' || code === 'KeyZ') p1.input.lightBuffer = 0.16;
-      if (code === 'KeyK' || code === 'KeyX') p1.input.heavyBuffer = 0.16;
-      if (code === 'KeyL' || code === 'KeyC') p1.input.specialBuffer = 0.16;
-      if (code === 'KeyS') p1.parryWindowTimer = 0.19;
+      return;
+    }
 
-      // Player 2: Arrow keys for move/jump/block + Keypad 1-2-3 for attacks (+ Numpad0 / R-Shift for dash)
-      if (code === 'ArrowUp') p2.input.jumpBuffer = 0.14;
-      if (code === 'Numpad0' || code === 'ShiftRight' || code === 'NumpadDecimal') {
-        p2.input.dashBuffer = 0.14;
+    // Local 2-4 Player Multiplayer: route WASD and Arrow keys to whichever player slot(s) own them
+    for (const p of this.players) {
+      if (p.pvpEliminated) continue;
+      if (p.inputSource === 'keyboard_p1' || p.inputSource === 'auto') {
+        if (code === 'KeyW' || code === 'Space') p.input.jumpBuffer = 0.14;
+        if (code === 'ShiftLeft') p.input.dashBuffer = 0.14;
+        if (code === 'KeyJ' || code === 'KeyZ') p.input.lightBuffer = 0.16;
+        if (code === 'KeyK' || code === 'KeyX') p.input.heavyBuffer = 0.16;
+        if (code === 'KeyL' || code === 'KeyC' || code === 'KeyE') p.input.specialBuffer = 0.16;
+        if (code === 'KeyF' || code === 'KeyU') p.input.shootBuffer = 0.14;
+        if (code === 'KeyS') p.parryWindowTimer = 0.19;
+      } else if (p.inputSource === 'keyboard_p2') {
+        if (code === 'ArrowUp') p.input.jumpBuffer = 0.14;
+        if (code === 'Numpad0' || code === 'ShiftRight' || code === 'NumpadDecimal') {
+          p.input.dashBuffer = 0.14;
+        }
+        if (code === 'Numpad1' || code === 'NumpadEnd') p.input.lightBuffer = 0.16;
+        if (code === 'Numpad2' || code === 'NumpadArrowDown') p.input.heavyBuffer = 0.16;
+        if (code === 'Numpad3' || code === 'NumpadPageDown') p.input.specialBuffer = 0.16;
+        if (code === 'Numpad4' || code === 'NumpadAdd' || code === 'Slash') p.input.shootBuffer = 0.14;
+        if (code === 'ArrowDown') p.parryWindowTimer = 0.19;
       }
-      if (code === 'Numpad1' || code === 'NumpadEnd') p2.input.lightBuffer = 0.16;
-      if (code === 'Numpad2' || code === 'NumpadArrowDown') p2.input.heavyBuffer = 0.16;
-      if (code === 'Numpad3' || code === 'NumpadPageDown') p2.input.specialBuffer = 0.16;
-      if (code === 'ArrowDown') p2.parryWindowTimer = 0.19;
     }
   };
 
@@ -1422,26 +2166,138 @@ export class StickFighterEngine {
     }
   };
 
-  private getPlayerMoveKeys(slot: 1 | 2): { left: boolean; right: boolean; down: boolean } {
-    if (this.players.length === 1 || this.isOnlineMode) {
+  private isPlayerShootHeld(p: PlayerEntity): boolean {
+    if (this.players.length === 1) {
+      const padIdx = this.getEffectivePadIndex(p.inputSource, p.slot);
+      const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
+      return (
+        this.keysDown.has('KeyF') ||
+        this.keysDown.has('KeyU') ||
+        this.keysDown.has('Numpad4') ||
+        Boolean(pad?.shootHeld)
+      );
+    }
+    if (p.inputSource === 'keyboard_p1' || p.inputSource === 'auto') {
+      const pad = p.inputSource === 'auto' ? this.gamepadPoller.getPadFrame(0) : null;
+      return this.keysDown.has('KeyF') || this.keysDown.has('KeyU') || Boolean(pad?.shootHeld);
+    }
+    if (p.inputSource === 'keyboard_p2') {
+      return (
+        this.keysDown.has('Numpad4') ||
+        this.keysDown.has('NumpadAdd') ||
+        this.keysDown.has('Slash')
+      );
+    }
+    const padIdx = parseGamepadIndex(p.inputSource);
+    const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
+    return Boolean(pad?.shootHeld);
+  }
+
+  private getPlayerMoveKeys(slot: PlayerSlot): { left: boolean; right: boolean; down: boolean } {
+    if (this.isOnlineMode) {
+      const padIdx = this.getEffectivePadIndex(this.onlineInputSource, 1);
+      const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
       return {
-        left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
-        right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
-        down: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown'),
+        left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') || Boolean(pad?.left),
+        right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') || Boolean(pad?.right),
+        down: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || Boolean(pad?.down),
       };
     }
-    if (slot === 1) {
+
+    const p = this.players.find((pl) => pl.slot === slot);
+    if (this.players.length === 1) {
+      const padIdx = p ? this.getEffectivePadIndex(p.inputSource, p.slot) : 0;
+      const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
       return {
-        left: this.keysDown.has('KeyA'),
-        right: this.keysDown.has('KeyD'),
-        down: this.keysDown.has('KeyS'),
+        left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') || Boolean(pad?.left),
+        right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') || Boolean(pad?.right),
+        down: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || Boolean(pad?.down),
       };
     }
+
+    if (!p) {
+      return { left: false, right: false, down: false };
+    }
+
+    if (p.inputSource === 'keyboard_p1' || p.inputSource === 'auto') {
+      const pad = p.inputSource === 'auto' ? this.gamepadPoller.getPadFrame(0) : null;
+      return {
+        left: this.keysDown.has('KeyA') || Boolean(pad?.left),
+        right: this.keysDown.has('KeyD') || Boolean(pad?.right),
+        down: this.keysDown.has('KeyS') || Boolean(pad?.down),
+      };
+    }
+    if (p.inputSource === 'keyboard_p2') {
+      return {
+        left: this.keysDown.has('ArrowLeft'),
+        right: this.keysDown.has('ArrowRight'),
+        down: this.keysDown.has('ArrowDown'),
+      };
+    }
+
+    const padIdx = parseGamepadIndex(p.inputSource);
+    const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
     return {
-      left: this.keysDown.has('ArrowLeft'),
-      right: this.keysDown.has('ArrowRight'),
-      down: this.keysDown.has('ArrowDown'),
+      left: Boolean(pad?.left),
+      right: Boolean(pad?.right),
+      down: Boolean(pad?.down),
     };
+  }
+
+  private pollLocalGamepadInputs(): void {
+    this.gamepadPoller.pollAll();
+
+    if (this.gameState === 'PAUSED') {
+      for (const p of this.players) {
+        const padIdx = this.getEffectivePadIndex(p.inputSource, p.slot);
+        const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
+        if (pad?.pausePressed) {
+          this.togglePause();
+          return;
+        }
+      }
+      return;
+    }
+
+    if (this.gameState === 'DRAFT_PICK') {
+      const currentDraft = this.draftQueue[0];
+      const draftPlayer = currentDraft
+        ? this.players.find((pl) => pl.slot === currentDraft.playerSlot)
+        : undefined;
+      if (draftPlayer) {
+        const padIdx = this.getEffectivePadIndex(draftPlayer.inputSource, draftPlayer.slot) ?? 0;
+        const pad = this.gamepadPoller.getPadFrame(padIdx);
+        if (pad) {
+          if (pad.navLeftPressed) this.callbacks.onDraftGamepadNav?.('left');
+          if (pad.navRightPressed) this.callbacks.onDraftGamepadNav?.('right');
+          if (pad.confirmPressed) this.callbacks.onDraftGamepadNav?.('confirm');
+        }
+      }
+      return;
+    }
+
+    if (this.gameState !== 'PLAYING') return;
+
+    for (const p of this.players) {
+      const padIdx = this.getEffectivePadIndex(p.inputSource, p.slot);
+      if (padIdx === null) continue;
+      const pad = this.gamepadPoller.getPadFrame(padIdx);
+      if (!pad) continue;
+
+      if (pad.pausePressed) {
+        this.togglePause();
+        return;
+      }
+
+      if (p.pvpEliminated || p.downed) continue;
+      if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
+      if (pad.dashPressed) p.input.dashBuffer = 0.14;
+      if (pad.lightPressed) p.input.lightBuffer = 0.16;
+      if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
+      if (pad.specialPressed) p.input.specialBuffer = 0.16;
+      if (pad.shootPressed) p.input.shootBuffer = 0.14;
+      if (pad.blockEdgePressed) p.parryWindowTimer = 0.19;
+    }
   }
 
   private tick(rawDt: number): void {
@@ -1454,8 +2310,21 @@ export class StickFighterEngine {
 
     if (this.gameState === 'TITLE_MENU') {
       this.tickTitleBackdrop(rawDt);
+      this.updateAmbientParticles(rawDt);
+      this.updateColorRain(rawDt);
       this.renderFrame(rawDt);
       return;
+    }
+
+    this.pollLocalGamepadInputs();
+    this.updateAmbientParticles(rawDt);
+    this.updateColorRain(rawDt);
+
+    if (this.rewardTimer > 0) {
+      this.rewardTimer -= rawDt;
+      if (this.rewardTimer <= 0) {
+        this.activeReward = null;
+      }
     }
 
     if (
@@ -1484,11 +2353,16 @@ export class StickFighterEngine {
     const dt = rawDt * this.timeScale;
     this.elapsedSeconds += dt;
     this.hazardPhase += dt;
+    if (this.milestoneCooldownTimer > 0) {
+      this.milestoneCooldownTimer = Math.max(0, this.milestoneCooldownTimer - dt);
+    }
 
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
         this.combo = 0;
+        this.lastStreakMilestone = 0;
+        this.scoreMultiplier = 1.0;
       }
     }
 
@@ -1502,9 +2376,8 @@ export class StickFighterEngine {
       this.renderFrame(dt);
 
       if (this.roundOverTimer <= 0) {
-        const p1 = this.players[0];
-        const p2 = this.players[1];
-        if (p1.pvpWins >= this.pvpRoundsToWin || p2.pvpWins >= this.pvpRoundsToWin) {
+        const matchWon = this.players.some((p) => p.pvpWins >= this.pvpRoundsToWin);
+        if (matchWon) {
           this.finishPvpMatch();
         } else {
           this.pvpRound += 1;
@@ -1513,8 +2386,11 @@ export class StickFighterEngine {
           this.ragdolls = [];
           this.enemyProjectiles = [];
           this.playerProjectiles = [];
-          this.resetPlayerForPvpRound(p1, ARENA_WIDTH * 0.24, 1);
-          this.resetPlayerForPvpRound(p2, ARENA_WIDTH * 0.76, -1);
+          const spawns = this.getPvpSpawns(this.players.length);
+          this.players.forEach((p, idx) => {
+            const sp = spawns[idx] ?? spawns[0];
+            this.resetPlayerForPvpRound(p, sp.x, sp.facing);
+          });
           this.callbacks.onStateChange('PLAYING');
           this.spawnFloatingText(
             ARENA_WIDTH * 0.5,
@@ -1580,21 +2456,68 @@ export class StickFighterEngine {
     }
   }
 
-  private tickTitleBackdrop(dt: number): void {
-    if (Math.random() < dt * 7) {
-      this.particles.push({
-        x: Math.random() * ARENA_WIDTH,
-        y: ARENA_HEIGHT - 60,
-        vx: (Math.random() - 0.5) * 24,
-        vy: -25 - Math.random() * 40,
-        size: 1.5 + Math.random() * 2,
-        color: this.stage.palette.accent,
-        life: 2.5,
-        maxLife: 2.5,
-        gravity: 0,
-        kind: 'spark',
+  private seedAmbientParticles(): void {
+    const vw = this.app?.screen.width ?? window.innerWidth;
+    const vh = Math.max(200, this.app?.screen.height ?? window.innerHeight);
+    this.ambientParticles = [];
+    for (let i = 0; i < 32; i++) {
+      const vy = -46 - Math.random() * 64;
+      const maxLife = ((vh + 40) / Math.abs(vy)) * (0.95 + Math.random() * 0.2);
+      const y = Math.random() * vh;
+      this.ambientParticles.push({
+        x: Math.random() * vw,
+        y,
+        vx: (Math.random() - 0.5) * 28,
+        vy,
+        size: 1.8 + Math.random() * 2.4,
+        life: Math.min(maxLife, Math.max(0.4, (y + 24) / Math.abs(vy))),
+        maxLife,
+        hueOffset: Math.random(),
       });
     }
+  }
+
+  private spawnAmbientRisingParticles(dt: number): void {
+    const vw = this.app?.screen.width ?? window.innerWidth;
+    const vh = Math.max(200, this.app?.screen.height ?? window.innerHeight);
+    if (Math.random() < dt * 11) {
+      const vy = -48 - Math.random() * 68;
+      const maxLife = ((vh + 40) / Math.abs(vy)) * (0.95 + Math.random() * 0.2);
+      this.ambientParticles.push({
+        x: Math.random() * vw,
+        y: vh + 6,
+        vx: (Math.random() - 0.5) * 32,
+        vy,
+        size: 1.8 + Math.random() * 2.4,
+        life: maxLife,
+        maxLife,
+        hueOffset: Math.random(),
+      });
+    }
+    if (this.ambientParticles.length > 110) {
+      this.ambientParticles.splice(0, this.ambientParticles.length - 110);
+    }
+  }
+
+  private updateAmbientParticles(dt: number): void {
+    this.spawnAmbientRisingParticles(dt);
+    const vw = this.app?.screen.width ?? window.innerWidth;
+    for (let i = this.ambientParticles.length - 1; i >= 0; i--) {
+      const pt = this.ambientParticles[i];
+      pt.life -= dt;
+      if (pt.life <= 0 || pt.y < -24) {
+        this.ambientParticles.splice(i, 1);
+        continue;
+      }
+      pt.vx += Math.sin(this.worldTime * 2.1 + pt.hueOffset * 12) * 18 * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.x < -12) pt.x = vw + 12;
+      else if (pt.x > vw + 12) pt.x = -12;
+    }
+  }
+
+  private tickTitleBackdrop(dt: number): void {
     this.updateParticles(dt);
     this.updateCamera(dt);
   }
@@ -1603,11 +2526,12 @@ export class StickFighterEngine {
     if (this.waveSpawnQueue.length > 0) {
       this.waveSpawnTimer -= dt;
       const curse = this.getTeamCurse();
-      const maxActive = Math.min(12, (this.players.length > 1 ? 4 : 3) + Math.floor(this.waveNumber * 0.65 + curse * 2));
+      const playerBonus = Math.max(0, this.players.length - 1);
+      const maxActive = Math.min(14, 3 + playerBonus + Math.floor(this.waveNumber * 0.65 + curse * 2));
       if (this.waveSpawnTimer <= 0 && this.enemies.length < maxActive) {
         const nextType = this.waveSpawnQueue.shift()!;
         this.spawnEnemy(nextType);
-        this.waveSpawnTimer = nextType === 'boss' ? 1.2 : Math.max(0.38, 1.0 - this.waveNumber * 0.03);
+        this.waveSpawnTimer = nextType === 'boss' ? 1.2 : Math.max(0.32, 1.0 - this.waveNumber * 0.03 - playerBonus * 0.05);
       }
       return;
     }
@@ -1617,8 +2541,9 @@ export class StickFighterEngine {
         this.setupSurvivalWave(this.waveNumber + 1);
       } else if (this.gameState === 'PLAYING') {
         this.gameState = 'STAGE_CLEAR';
-        this.stageClearTimer = 1.9;
+        this.stageClearTimer = 2.15;
         this.audio.playStageClear();
+        this.audio.playWaveTransition(false);
         this.callbacks.onStateChange('STAGE_CLEAR');
         this.reviveDownedAllies(0.45);
         for (const p of this.players) {
@@ -1627,27 +2552,36 @@ export class StickFighterEngine {
           p.hp = Math.min(maxHp, p.hp + healAmt);
           this.fireTriggers(p, 'onStageClear', p.x, p.y - 34);
         }
-        this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.42, 'STAGE CLEAR +20% HP', 0x10b981, 30);
+        this.emitRewardEvent(
+          'stage',
+          `STAGE ${this.waveNumber} CLEARED!`,
+          `${this.stage.title.toUpperCase()} CONQUERED`,
+          800 + this.waveNumber * 250,
+          ['★', '💎', '★'],
+          '+20% VITALITY RESTORED · ADVANCING',
+          '#10b981',
+          true,
+        );
+        this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.42, 'STAGE CLEAR +20% HP', 0x10b981, 32);
         this.pushHudSnapshot();
       }
     }
   }
 
   private updateCoopRevive(dt: number): void {
-    const p1 = this.players[0];
-    const p2 = this.players[1];
-    if (!p1 || !p2) return;
-
-    const pairs: [PlayerEntity, PlayerEntity][] = [
-      [p1, p2],
-      [p2, p1],
-    ];
-
-    for (const [downedP, helper] of pairs) {
+    for (const downedP of this.players) {
       if (!downedP.downed) continue;
 
       downedP.bleedoutTimer -= dt;
-      if (!helper.downed && Math.hypot(helper.x - downedP.x, helper.y - downedP.y) < 82) {
+      const hasStandingHelper = this.players.some(
+        (helper) =>
+          helper.id !== downedP.id &&
+          !helper.downed &&
+          helper.hp > 0 &&
+          Math.hypot(helper.x - downedP.x, helper.y - downedP.y) < 82,
+      );
+
+      if (hasStandingHelper) {
         downedP.reviveProgress += dt / 1.5;
         if (downedP.reviveProgress >= 1) {
           downedP.downed = false;
@@ -1672,6 +2606,7 @@ export class StickFighterEngine {
   }
 
   private updatePlayer(p: PlayerEntity, dt: number): void {
+    if (p.pvpEliminated) return;
     if (p.lastPickupTimer > 0) {
       p.lastPickupTimer -= dt;
       if (p.lastPickupTimer <= 0) p.lastPickupLabel = null;
@@ -1703,7 +2638,12 @@ export class StickFighterEngine {
     if (p.input.lightBuffer > 0) p.input.lightBuffer -= dt;
     if (p.input.heavyBuffer > 0) p.input.heavyBuffer -= dt;
     if (p.input.specialBuffer > 0) p.input.specialBuffer -= dt;
+    if (p.input.shootBuffer > 0) p.input.shootBuffer -= dt;
     if (p.dashCooldown > 0) p.dashCooldown -= dt;
+    if (p.shootCooldown > 0) p.shootCooldown -= dt;
+    if (p.gunFlashTimer > 0) p.gunFlashTimer -= dt;
+    if (p.lowGravityTimer > 0) p.lowGravityTimer -= dt;
+    if (p.overdriveTimer > 0) p.overdriveTimer -= dt;
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.parryWindowTimer > 0) p.parryWindowTimer -= dt;
     if (p.parryFlashTimer > 0) p.parryFlashTimer -= dt;
@@ -1722,8 +2662,18 @@ export class StickFighterEngine {
       return;
     }
 
-    const moveSpeed = p.stats.getStat('moveSpeed');
-    const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed'));
+    const moveSpeed = p.stats.getStat('moveSpeed') * (p.overdriveTimer > 0 ? 1.18 : 1.0);
+    const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed') * (p.overdriveTimer > 0 ? 1.25 : 1.0));
+
+    // Dedicated Ranged Fire (Hold or Tap Shoot)
+    const wantShoot = this.isPlayerShootHeld(p) || p.input.shootBuffer > 0;
+    if (wantShoot && p.shootCooldown <= 0 && p.action !== 'dash' && p.action !== 'special') {
+      p.input.shootBuffer = 0;
+      if (moveDir !== 0 && !isAttackAction(p.action)) {
+        p.facing = moveDir as 1 | -1;
+      }
+      this.fireRangedWeapon(p);
+    }
 
     // Dash
     if (
@@ -1785,7 +2735,7 @@ export class StickFighterEngine {
       this.emitRing(p.x, p.y - 36, p.colorOption.neonHex, 255 * sizeScale);
       this.emitSparks(p.x, p.y - 36, p.colorOption.softHex, 24, 420);
       this.addCameraShake(0, 12);
-      this.spawnPlayerProjectiles(p, 1.5);
+      this.spawnPlayerProjectiles(p, 1.5, true);
     }
 
     // Air Slam
@@ -1817,10 +2767,10 @@ export class StickFighterEngine {
       if (moveDir !== 0) p.facing = moveDir as 1 | -1;
       this.startPlayerAttack(p, 'heavy');
       this.audio.playWhoosh(0.8, 0.3);
-      this.spawnPlayerProjectiles(p, 1.0);
+      this.spawnPlayerProjectiles(p, 1.0, p.stats.getStat('pierceAll') >= 1);
     }
 
-    // Light 3-hit Combo
+    // Light 3-hit Combo (Weapon-Differentiated)
     if (p.input.lightBuffer > 0 && p.action !== 'special' && p.action !== 'airSlam') {
       const startupScaled = (p.currentMove?.startup ?? 0.06) / atkSpeed;
       if (!isAttackAction(p.action)) {
@@ -1860,11 +2810,11 @@ export class StickFighterEngine {
           this.emitDust(p.x, p.y, -1);
           this.addCameraShake(0, 10);
           this.audio.playImpact(true, false);
-          this.spawnPlayerProjectiles(p, 1.1);
+          this.spawnPlayerProjectiles(p, 1.1, p.stats.getStat('pierceAll') >= 1);
           p.action = 'idle';
           p.currentMove = null;
         } else {
-          this.applyPhysics(p, dt, false);
+          this.applyPhysics(p, dt, false, p.lowGravityTimer > 0 ? 0.34 : 1);
           return;
         }
       } else {
@@ -1873,6 +2823,30 @@ export class StickFighterEngine {
 
         if (p.actionTimer >= activeStart && p.actionTimer <= activeEnd) {
           this.performMoveHitbox(p, m, false);
+
+          // Dual Daggers twin-cross rapid double hit mid-swing
+          if (
+            p.meleeWeapon === 'dual_daggers' &&
+            p.action === 'light1' &&
+            p.twinStrikePending &&
+            p.actionTimer >= (activeStart + activeEnd) * 0.55
+          ) {
+            p.twinStrikePending = false;
+            p.moveHitIds.clear();
+            this.performMoveHitbox(p, m, false);
+          }
+
+          // Umbrella Canopy Bash (light1) deflects / destroys incoming enemy projectiles
+          if (p.meleeWeapon === 'umbrella' && p.action === 'light1') {
+            for (let pi = this.enemyProjectiles.length - 1; pi >= 0; pi--) {
+              const ep = this.enemyProjectiles[pi];
+              if (Math.hypot(ep.x - (p.x + p.facing * 26), ep.y - (p.y - 34)) < 110) {
+                this.emitSparks(ep.x, ep.y, 0x38bdf8, 10, 260);
+                p.energy = Math.min(p.maxEnergy, p.energy + 8);
+                this.enemyProjectiles.splice(pi, 1);
+              }
+            }
+          }
         }
 
         if (p.actionTimer < activeStart + 0.04) {
@@ -1888,9 +2862,9 @@ export class StickFighterEngine {
           this.startPlayerAttack(p, next);
           this.audio.playWhoosh(next === 'light3' ? 0.92 : 1.15, 0.28);
           if (next === 'light3') {
-            this.spawnPlayerProjectiles(p, 0.9);
+            this.fireMeleeFinisherEffect(p);
           }
-          this.applyPhysics(p, dt, false);
+          this.applyPhysics(p, dt, false, p.lowGravityTimer > 0 ? 0.34 : 1);
           return;
         }
 
@@ -1899,7 +2873,7 @@ export class StickFighterEngine {
           p.currentMove = null;
           p.comboQueue = null;
         } else {
-          this.applyPhysics(p, dt, false);
+          this.applyPhysics(p, dt, false, p.lowGravityTimer > 0 ? 0.34 : 1);
           return;
         }
       }
@@ -1944,7 +2918,7 @@ export class StickFighterEngine {
     }
 
     const wasGrounded = p.grounded;
-    this.applyPhysics(p, dt, downHeld);
+    this.applyPhysics(p, dt, downHeld, p.lowGravityTimer > 0 ? 0.34 : 1);
     if (!wasGrounded && p.grounded) {
       this.audio.playLand();
       this.emitDust(p.x, p.y, 1);
@@ -1965,23 +2939,175 @@ export class StickFighterEngine {
     p: PlayerEntity,
     id: 'light1' | 'light2' | 'light3' | 'heavy' | 'airSlam' | 'special',
   ): void {
-    const move = PLAYER_MOVES[id];
-    const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed'));
+    const move = resolvePlayerMove(PLAYER_MOVES[id], p.meleeWeapon);
+    const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed') * (p.overdriveTimer > 0 ? 1.25 : 1.0));
     p.action = id;
     p.actionTimer = 0;
     p.actionDuration = (move.startup + move.active + move.recovery) / atkSpeed;
     p.currentMove = move;
     p.moveHitIds.clear();
     p.comboQueue = null;
+    p.twinStrikePending = p.meleeWeapon === 'dual_daggers' && id === 'light1';
+
+    if (id === 'light2' && p.meleeWeapon === 'staff') {
+      p.vy = Math.min(p.vy, -255);
+      p.grounded = false;
+    } else if (id === 'light2' && p.meleeWeapon === 'umbrella') {
+      p.lowGravityTimer = 0.72;
+      if (!p.grounded) {
+        p.vy = Math.min(p.vy, -190);
+      }
+    }
+
+    // Directional piercing wave if Vector Rail-Pierce is active on basic strikes
+    if (p.stats.getStat('pierceAll') >= 1 && (id === 'light1' || id === 'light2')) {
+      this.spawnDirectionalPiercingBeam(p, 0.55, 'slash');
+    }
   }
 
-  private spawnPlayerProjectiles(p: PlayerEntity, dmgMult: number): void {
+  private fireMeleeFinisherEffect(p: PlayerEntity): void {
+    this.spawnPlayerProjectiles(p, 0.9, p.stats.getStat('pierceAll') >= 1);
+
+    if (p.meleeWeapon === 'sword') {
+      this.spawnDirectionalPiercingBeam(p, 1.05, 'slash');
+    } else if (p.meleeWeapon === 'staff') {
+      this.emitRing(p.x, p.y - 34, p.colorOption.neonHex, 145 * p.stats.getStat('size'));
+      this.spawnDirectionalPiercingBeam(p, 0.85, 'slash');
+    } else if (p.meleeWeapon === 'umbrella') {
+      const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+      const baseDmg = Math.max(5, Math.round(p.stats.getStat('damage') * 0.62));
+      for (let i = -1; i <= 1; i++) {
+        const ang = i * 0.16;
+        this.playerProjectiles.push({
+          ownerSlot: p.slot,
+          x: p.x + p.facing * 24,
+          y: p.y - 36,
+          vx: Math.cos(ang) * 860 * p.facing,
+          vy: Math.sin(ang) * 860,
+          damage: baseDmg,
+          color: p.colorOption.neonHex,
+          life: 1.05,
+          radius: 7,
+          bouncesLeft: bounces,
+          pierceAll: true,
+          isRanged: false,
+          knockbackX: 120,
+          kind: 'needle',
+          hitIds: new Set<number>(),
+        });
+      }
+    } else if (p.meleeWeapon === 'dual_daggers') {
+      const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+      const baseDmg = Math.max(5, Math.round(p.stats.getStat('damage') * 0.72));
+      for (let i = 0; i < 2; i++) {
+        const ang = (i === 0 ? -0.07 : 0.07);
+        this.playerProjectiles.push({
+          ownerSlot: p.slot,
+          x: p.x + p.facing * 24,
+          y: p.y - 34 + (i === 0 ? -6 : 6),
+          vx: Math.cos(ang) * 940 * p.facing,
+          vy: Math.sin(ang) * 940,
+          damage: baseDmg,
+          color: p.colorOption.neonHex,
+          life: 1.0,
+          radius: 7,
+          bouncesLeft: bounces,
+          pierceAll: true,
+          isRanged: false,
+          knockbackX: 110,
+          kind: 'kunai',
+          hitIds: new Set<number>(),
+        });
+      }
+    }
+  }
+
+  private spawnDirectionalPiercingBeam(
+    p: PlayerEntity,
+    dmgMult: number,
+    kind: 'slash' | 'bullet' | 'pellet' | 'kunai' | 'needle',
+  ): void {
+    const speed = Math.max(820, p.stats.getStat('projectileSpeed'));
+    const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+    const sizeMult = p.stats.getStat('size');
+    const baseDmg = Math.max(5, Math.round(p.stats.getStat('damage') * 0.8 * dmgMult));
+    this.playerProjectiles.push({
+      ownerSlot: p.slot,
+      x: p.x + p.facing * 28,
+      y: p.y - 36,
+      vx: speed * p.facing,
+      vy: 0,
+      damage: baseDmg,
+      color: p.colorOption.neonHex,
+      life: 1.35 * p.stats.getStat('duration'),
+      radius: 17 * sizeMult,
+      bouncesLeft: bounces,
+      pierceAll: true,
+      isRanged: false,
+      knockbackX: 190,
+      kind,
+      hitIds: new Set<number>(),
+    });
+  }
+
+  private fireRangedWeapon(p: PlayerEntity): void {
+    const def = getRangedWeaponDef(p.rangedWeapon);
+    const fireRateMult = Math.max(
+      0.45,
+      p.stats.getStat('fireRate') * (p.overdriveTimer > 0 ? 1.42 : 1.0),
+    );
+    p.shootCooldown = def.fireCooldown / fireRateMult;
+    p.gunFlashTimer = 0.095;
+    p.shotCounter += 1;
+
+    const multishotBonus = Math.max(0, Math.floor(p.stats.getStat('multishot')));
+    const totalShots = def.projectilesPerShot + multishotBonus;
+    const speed = def.projectileSpeed * (p.stats.getStat('projectileSpeed') / 640);
+    const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+    const pierceAll = p.stats.getStat('pierceAll') >= 1;
+    const rangedDmgMult = p.stats.getStat('rangedDamage');
+    const sizeMult = p.stats.getStat('size');
+    const rawDmg = p.stats.getStat('damage') * def.damageRatio * rangedDmgMult;
+    const dmg = Math.max(2, Math.round(rawDmg));
+
+    for (let i = 0; i < totalShots; i++) {
+      const spread =
+        totalShots === 1
+          ? (Math.random() - 0.5) * def.spreadRadians
+          : ((i / (totalShots - 1)) - 0.5) * def.spreadRadians + (Math.random() - 0.5) * 0.035;
+      const yOffset = def.akimboAlternating ? (i % 2 === 0 ? -42 : -30) : -36;
+      const xOffset = p.facing * (def.id === 'machine_gun' ? 30 : 24);
+      this.playerProjectiles.push({
+        ownerSlot: p.slot,
+        x: p.x + xOffset,
+        y: p.y + yOffset,
+        vx: Math.cos(spread) * speed * p.facing,
+        vy: Math.sin(spread) * speed,
+        damage: dmg,
+        color: p.colorOption.neonHex,
+        life: def.life * p.stats.getStat('duration'),
+        radius: def.radius * Math.min(1.45, sizeMult),
+        bouncesLeft: bounces,
+        pierceAll,
+        isRanged: true,
+        knockbackX: def.knockbackX,
+        kind: def.id === 'fast_shotgun' ? 'pellet' : 'bullet',
+        hitIds: new Set<number>(),
+      });
+    }
+
+    this.audio.playGunshot(def.id);
+    this.emitSparks(p.x + p.facing * 28, p.y - 36, 0xfef08a, def.id === 'fast_shotgun' ? 8 : 4, 240);
+  }
+
+  private spawnPlayerProjectiles(p: PlayerEntity, dmgMult: number, forcePierce = false): void {
     const count = Math.floor(p.stats.getStat('projectileCount'));
     if (count <= 0) return;
 
     const speed = p.stats.getStat('projectileSpeed');
     const bounces = Math.floor(p.stats.getStat('projectileBounces'));
     const sizeMult = p.stats.getStat('size');
+    const pierceAll = forcePierce || p.stats.getStat('pierceAll') >= 1;
     const baseDmg = Math.max(4, Math.round(p.stats.getStat('damage') * 0.72 * dmgMult));
 
     for (let i = 0; i < count; i++) {
@@ -1998,6 +3124,10 @@ export class StickFighterEngine {
         life: 1.5 * p.stats.getStat('duration'),
         radius: 14 * sizeMult,
         bouncesLeft: bounces,
+        pierceAll,
+        isRanged: false,
+        knockbackX: 170,
+        kind: 'slash',
         hitIds: new Set<number>(),
       });
     }
@@ -2005,14 +3135,24 @@ export class StickFighterEngine {
 
   private performMoveHitbox(attacker: PlayerEntity, move: MoveSpec, forceArea: boolean): void {
     const sizeScale = attacker.stats.getStat('size');
-    const hitCenterX = attacker.x + (move.isArea || forceArea ? 0 : attacker.facing * move.offsetX * sizeScale);
+    const reachScale = attacker.stats.getStat('meleeReach');
+    const hitCenterX =
+      attacker.x +
+      (move.isArea || forceArea ? 0 : attacker.facing * move.offsetX * sizeScale * reachScale);
     const hitCenterY = attacker.y + move.offsetY;
-    const rx = move.rangeX * sizeScale;
+    const rx = move.rangeX * sizeScale * reachScale;
     const ry = move.rangeY * sizeScale;
 
     if (this.mode === 'pvp') {
       for (const defender of this.players) {
-        if (defender.id === attacker.id || attacker.moveHitIds.has(defender.id)) continue;
+        if (
+          defender.id === attacker.id ||
+          defender.pvpEliminated ||
+          defender.hp <= 0 ||
+          attacker.moveHitIds.has(defender.id)
+        ) {
+          continue;
+        }
         const dx = Math.abs(defender.x - hitCenterX);
         const dy = Math.abs((defender.y - 34) - hitCenterY);
         if (dx <= rx + 20 && dy <= ry + 26) {
@@ -2035,7 +3175,14 @@ export class StickFighterEngine {
   }
 
   private applyHitToPvpPlayer(attacker: PlayerEntity, defender: PlayerEntity, move: MoveSpec): void {
-    if (defender.invulnTimer > 0 || this.gameState !== 'PLAYING') return;
+    if (
+      defender.invulnTimer > 0 ||
+      defender.pvpEliminated ||
+      defender.hp <= 0 ||
+      this.gameState !== 'PLAYING'
+    ) {
+      return;
+    }
 
     const dir = defender.x >= attacker.x ? 1 : -1;
 
@@ -2108,7 +3255,40 @@ export class StickFighterEngine {
     }
 
     if (defender.hp <= 0) {
-      this.handlePvpRoundKO(attacker, defender, dir * move.knockbackX * 1.15, move.knockbackY - 140);
+      defender.pvpEliminated = true;
+      defender.blockHeld = false;
+      defender.currentMove = null;
+      const alivePlayers = this.players.filter((pl) => !pl.pvpEliminated && pl.hp > 0);
+      if (alivePlayers.length <= 1) {
+        const roundWinner = alivePlayers[0] ?? attacker;
+        this.handlePvpRoundKO(
+          roundWinner,
+          defender,
+          dir * move.knockbackX * 1.15,
+          move.knockbackY - 140,
+        );
+      } else {
+        this.ragdolls.push(
+          new VerletRagdoll(
+            defender.rig,
+            dir * move.knockbackX * 1.1,
+            move.knockbackY - 140,
+            defender.colorOption.neonHex,
+            3.4,
+            1,
+          ),
+        );
+        this.emitRing(defender.x, defender.y - 34, defender.colorOption.neonHex, 110);
+        this.emitInk(defender.x, defender.y - 34, defender.colorOption.neonHex, 16);
+        this.spawnFloatingText(
+          defender.x,
+          defender.y - 84,
+          `P${defender.slot} KO!`,
+          defender.colorOption.neonHex,
+          32,
+        );
+        this.audio.playImpact(true, true);
+      }
     }
   }
 
@@ -2138,26 +3318,40 @@ export class StickFighterEngine {
 
   private finishPvpMatch(): void {
     this.gameState = 'GAME_OVER';
+    const sorted = [...this.players].sort((a, b) => {
+      if (b.pvpWins !== a.pvpWins) return b.pvpWins - a.pvpWins;
+      if (b.hp !== a.hp) return b.hp - a.hp;
+      return a.slot - b.slot;
+    });
+    const winner = sorted[0] ?? this.players[0];
     const p1 = this.players[0];
-    const p2 = this.players[1];
-    const winnerSlot: 1 | 2 = p1.pvpWins >= p2.pvpWins ? 1 : 2;
+    const p2 = this.players[1] ?? p1;
+    const standings: PvpStanding[] = sorted.map((pl) => ({
+      slot: pl.slot,
+      colorHex: pl.colorOption.hex,
+      colorName: pl.colorOption.name,
+      wins: pl.pvpWins,
+    }));
+
     this.callbacks.onStateChange('GAME_OVER');
     this.pushHudSnapshot();
     this.callbacks.onGameOver({
       mode: 'pvp',
+      playerCount: this.players.length,
       kills: 0,
-      score: Math.max(p1.pvpWins, p2.pvpWins),
+      score: winner.pvpWins,
       maxCombo: 0,
       elapsedSeconds: Math.floor(this.elapsedSeconds),
       waveOrStage: this.pvpRound,
       stageTitle: this.stage.title,
-      finalDamage: Math.round(p1.stats.getStat('damage')),
-      finalMaxHp: Math.round(p1.stats.getStat('maxHp')),
-      finalArmorPct: Math.round(p1.stats.getDamageReduction() * 100),
+      finalDamage: Math.round(winner.stats.getStat('damage')),
+      finalMaxHp: Math.round(winner.stats.getStat('maxHp')),
+      finalArmorPct: Math.round(winner.stats.getDamageReduction() * 100),
       isNewBestScore: false,
       isNewBestProgress: false,
-      pvpWinnerSlot: winnerSlot,
-      pvpWins: [p1.pvpWins, p2.pvpWins],
+      pvpWinnerSlot: winner.slot,
+      pvpWins: this.players.map((pl) => pl.pvpWins),
+      pvpStandings: standings,
       p1ColorName: p1.colorOption.name,
       p2ColorName: p2.colorOption.name,
     });
@@ -2196,7 +3390,19 @@ export class StickFighterEngine {
     this.combo += 1;
     this.comboTimer = this.maxComboDuration;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.score += Math.round(damage * (1 + this.combo * 0.08));
+    this.scoreMultiplier = Math.max(this.scoreMultiplier, 1 + Math.floor(this.combo / 10) * 0.25);
+    this.score += Math.round(damage * (1 + this.combo * 0.08) * this.scoreMultiplier);
+    e.lastAttackerSlot = attacker.slot;
+
+    // Bleed / Burn DoTs from weapon combos & upgrades
+    const bleedStat = attacker.stats.getStat('bleedPower');
+    if (bleedStat > 0 || (attacker.meleeWeapon === 'dual_daggers' && move.id === 'light2')) {
+      const dps = Math.max(8, bleedStat + (attacker.meleeWeapon === 'dual_daggers' ? damage * 0.25 : 0));
+      e.bleedTimer = 3.2;
+      e.bleedDps = Math.max(e.bleedDps, dps);
+    }
+
+    this.checkComboStreakReward(attacker);
 
     const isHeavy = move.damageMult >= 1.4 || isCrit;
     this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? move.hitstop * 1.25 : move.hitstop);
@@ -2226,6 +3432,28 @@ export class StickFighterEngine {
 
     if (e.hp <= 0) {
       this.killEnemy(attacker, e, dir * move.knockbackX * 1.1, move.knockbackY - 120);
+    }
+  }
+
+  private checkComboStreakReward(attacker: PlayerEntity): void {
+    const milestones = [15, 30, 50, 75, 100];
+    for (const m of milestones) {
+      if (this.combo >= m && this.lastStreakMilestone < m) {
+        this.lastStreakMilestone = m;
+        this.scoreMultiplier = Math.max(this.scoreMultiplier, 1 + m * 0.03);
+        this.audio.playJackpotFanfare(m >= 50 ? 'mega' : 'bonus');
+        this.emitRewardEvent(
+          'streak',
+          `${m}X STREAK FEVER!`,
+          `COMBO MULTIPLIER LOCKED AT x${this.scoreMultiplier.toFixed(1)}`,
+          m * 45,
+          m >= 50 ? ['7', '🔥', '7'] : ['⚡', '★', '⚡'],
+          'KEEP THE CHAIN ALIVE!',
+          attacker.colorOption.hex,
+          m >= 50,
+        );
+        break;
+      }
     }
   }
 
@@ -2352,7 +3580,13 @@ export class StickFighterEngine {
     this.kills += 1;
     const killBonus =
       e.archetype === 'boss' ? 1200 : e.archetype === 'brute' ? 280 : e.archetype === 'striker' ? 200 : 120;
-    this.score += Math.round(killBonus * (1 + this.getTeamCurse() * 0.4));
+    this.score += Math.round(killBonus * (1 + this.getTeamCurse() * 0.4) * this.scoreMultiplier);
+
+    const jackpotGain = e.archetype === 'boss' ? 50 : e.archetype === 'brute' ? 18 : 11;
+    this.jackpotMeter = Math.min(100, this.jackpotMeter + jackpotGain);
+    if (this.jackpotMeter >= 100 && this.mode !== 'pvp') {
+      this.triggerJackpotSpin(killer);
+    }
 
     this.ragdolls.push(
       new VerletRagdoll(e.rig, impulseVx, impulseVy, e.color, e.archetype === 'brute' ? 4.5 : 3.2, e.scale),
@@ -2370,6 +3604,22 @@ export class StickFighterEngine {
     if (e.archetype === 'boss' || isFinalStoryKill) {
       this.slowMoTimer = 0.48;
       this.addCameraShake(impulseVx > 0 ? 12 : -12, 8);
+      if (e.archetype === 'boss') {
+        this.audio.playJackpotFanfare('jackpot');
+        this.triggerColorExplosionRain(e.x, e.y - 40, [0xf43f5e, 0xfacc15, 0x38bdf8, 0xffffff], 1.35);
+        this.emitRewardEvent(
+          'boss',
+          'BOSS ANNIHILATED!',
+          `${e.name.toUpperCase()} DEFEATED`,
+          2000,
+          ['7', '⚔', '7'],
+          'JACKPOT BOON UNLOCKED',
+          '#f43f5e',
+          true,
+        );
+      }
+    } else {
+      this.checkStatAndKillMilestones(killer);
     }
 
     this.maybeSpawnDrop(e);
@@ -2431,6 +3681,27 @@ export class StickFighterEngine {
       if (e.hp <= 0) continue;
       if (e.flashWhiteTimer > 0) e.flashWhiteTimer -= dt;
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
+
+      // Burn & Bleed DoT Ticks
+      if (e.burnTimer > 0 || e.bleedTimer > 0) {
+        if (e.burnTimer > 0) e.burnTimer -= dt;
+        if (e.bleedTimer > 0) e.bleedTimer -= dt;
+        e.dotTickAccum += dt;
+        if (e.dotTickAccum >= 0.35) {
+          e.dotTickAccum -= 0.35;
+          const tickDmg = Math.max(1, Math.round(((e.burnTimer > 0 ? e.burnDps : 0) + (e.bleedTimer > 0 ? e.bleedDps : 0)) * 0.35));
+          e.hp -= tickDmg;
+          e.flashWhiteTimer = 0.05;
+          const dotColor = e.burnTimer > 0 ? 0xf97316 : 0xf43f5e;
+          this.emitSparks(e.x, e.y - 32 * e.scale, dotColor, 3, 95);
+          this.spawnFloatingText(e.x + (Math.random() - 0.5) * 14, e.y - 54 * e.scale, `${tickDmg}`, dotColor, 18);
+          if (e.hp <= 0) {
+            const killer = this.players.find((pl) => pl.slot === e.lastAttackerSlot) ?? this.players[0];
+            this.killEnemy(killer, e, e.facing * 120, -140);
+            continue;
+          }
+        }
+      }
 
       if (e.hitstunTimer > 0) {
         e.hitstunTimer -= dt;
@@ -2693,8 +3964,10 @@ export class StickFighterEngine {
 
     if (p.hp <= 0) {
       if (this.players.length > 1) {
-        const partner = this.players.find((other) => other.id !== p.id);
-        if (partner && !partner.downed && partner.hp > 0) {
+        const standingAlly = this.players.find(
+          (other) => other.id !== p.id && !other.downed && other.hp > 0,
+        );
+        if (standingAlly) {
           p.downed = true;
           p.bleedoutTimer = 12;
           p.reviveProgress = 0;
@@ -2718,6 +3991,7 @@ export class StickFighterEngine {
     const p1 = this.players[0];
     const baseSummary = {
       mode: this.mode,
+      playerCount: this.players.length,
       kills: this.kills,
       score: this.score,
       maxCombo: this.maxCombo,
@@ -2800,26 +4074,77 @@ export class StickFighterEngine {
       const owner = this.players.find((pl) => pl.slot === proj.ownerSlot) ?? this.players[0];
 
       if (this.mode === 'pvp') {
-        const opp = this.players.find((pl) => pl.slot !== proj.ownerSlot);
-        if (opp && !proj.hitIds.has(opp.id) && Math.hypot(opp.x - proj.x, (opp.y - 34) - proj.y) < proj.radius + 22) {
-          proj.hitIds.add(opp.id);
-          this.applyHitToPvpPlayer(owner, opp, PLAYER_MOVES.light2);
-          this.emitSparks(proj.x, proj.y, proj.color, 8, 220);
+        for (const opp of this.players) {
+          if (
+            opp.slot === proj.ownerSlot ||
+            opp.pvpEliminated ||
+            opp.hp <= 0 ||
+            proj.hitIds.has(opp.id)
+          ) {
+            continue;
+          }
+          if (Math.hypot(opp.x - proj.x, (opp.y - 34) - proj.y) < proj.radius + 22) {
+            proj.hitIds.add(opp.id);
+            this.applyHitToPvpPlayer(owner, opp, PLAYER_MOVES.light2);
+            this.emitSparks(proj.x, proj.y, proj.color, 8, 220);
+            if (!proj.pierceAll && proj.isRanged) {
+              this.playerProjectiles.splice(i, 1);
+              break;
+            }
+          }
         }
       } else {
+        let consumed = false;
         for (const e of [...this.enemies]) {
           if (e.hp <= 0 || proj.hitIds.has(e.id)) continue;
           if (Math.hypot(e.x - proj.x, (e.y - 34 * e.scale) - proj.y) < proj.radius + 24 * e.scale) {
             proj.hitIds.add(e.id);
-            e.hp -= proj.damage;
+            const critRoll = Math.random() < owner.stats.getStat('critChance');
+            const critMult = critRoll ? owner.stats.getStat('critDamage') : 1;
+            const dealt = Math.max(1, Math.round(proj.damage * critMult));
+            e.hp -= dealt;
             e.flashWhiteTimer = 0.08;
-            e.vx = (proj.vx >= 0 ? 1 : -1) * 140;
-            this.emitSparks(proj.x, proj.y, proj.color, 7, 210);
-            this.spawnFloatingText(e.x, e.y - 68 * e.scale, `${proj.damage}`, proj.color, 22);
+            e.lastAttackerSlot = owner.slot;
+            const dir = proj.vx >= 0 ? 1 : -1;
+            e.vx = dir * proj.knockbackX * (e.archetype === 'boss' ? 0.25 : 0.7);
+            if (e.poise === 0) {
+              e.hitstunTimer = Math.max(e.hitstunTimer, 0.14);
+            }
+
+            // Burn DoT from Tracer Ignition
+            const burnPow = owner.stats.getStat('burnPower');
+            if (burnPow > 0 && proj.isRanged) {
+              e.burnTimer = 3.0;
+              e.burnDps = Math.max(e.burnDps, burnPow);
+            }
+
+            owner.energy = Math.min(owner.maxEnergy, owner.energy + (proj.isRanged ? 2.5 : 5));
+            this.combo += 1;
+            this.comboTimer = this.maxComboDuration;
+            this.maxCombo = Math.max(this.maxCombo, this.combo);
+            this.scoreMultiplier = Math.max(this.scoreMultiplier, 1 + Math.floor(this.combo / 10) * 0.25);
+            this.score += Math.round(dealt * (1 + this.combo * 0.06) * this.scoreMultiplier);
+            this.checkComboStreakReward(owner);
+
+            this.emitSparks(proj.x, proj.y, proj.pierceAll ? 0xfacc15 : proj.color, proj.pierceAll ? 10 : 6, 210);
+            this.spawnFloatingText(
+              e.x,
+              e.y - 68 * e.scale,
+              proj.pierceAll ? `${dealt}>>` : critRoll ? `${dealt}!` : `${dealt}`,
+              critRoll ? 0xfbbf24 : proj.color,
+              critRoll ? 26 : 21,
+            );
             if (e.hp <= 0) {
-              this.killEnemy(owner, e, e.vx * 1.4, -150);
+              this.killEnemy(owner, e, dir * 240, -150);
+            }
+            if (!proj.pierceAll && proj.isRanged) {
+              consumed = true;
+              break;
             }
           }
+        }
+        if (consumed) {
+          this.playerProjectiles.splice(i, 1);
         }
       }
     }
@@ -2835,6 +4160,8 @@ export class StickFighterEngine {
       for (const p of this.players) {
         if (
           !p.downed &&
+          !p.pvpEliminated &&
+          p.hp > 0 &&
           p.grounded &&
           p.invulnTimer <= 0 &&
           p.x >= h.x &&
@@ -2943,6 +4270,7 @@ export class StickFighterEngine {
     this.emitRing(pk.x, pk.y, color, 46);
     this.emitSparks(pk.x, pk.y, color, 10, 200);
     this.spawnFloatingText(p.x, p.y - 84, label, color, 26);
+    this.checkStatAndKillMilestones(p);
   }
 
   private triggerLevelUpDraft(): void {
@@ -2950,6 +4278,9 @@ export class StickFighterEngine {
     this.level += 1;
     this.xpToNext = Math.round(this.xpToNext * 1.32 + 24);
     this.audio.playLevelUp();
+    this.audio.playWaveTransition(false);
+    this.score += this.level * 250;
+    this.drawStaticArena();
 
     this.draftQueue = [];
     for (const p of this.players) {
@@ -2987,9 +4318,10 @@ export class StickFighterEngine {
     },
     dt: number,
     downHeld: boolean,
+    gravityMult = 1,
   ): void {
     const prevY = ent.y;
-    const gravity = 1750;
+    const gravity = 1750 * gravityMult;
     ent.vy += gravity * dt;
     ent.x += ent.vx * dt;
     ent.y += ent.vy * dt;
@@ -3056,6 +4388,91 @@ export class StickFighterEngine {
         pt.vx *= 0.4;
         pt.vy = 0;
       }
+    }
+  }
+
+  private updateColorRain(dt: number): void {
+    if (this.colorRainParticles.length === 0) return;
+    const vh = this.app?.screen.height ?? window.innerHeight;
+    for (let i = this.colorRainParticles.length - 1; i >= 0; i--) {
+      const pt = this.colorRainParticles[i];
+      pt.life -= dt;
+      if (pt.life <= 0 || pt.y > vh + 50) {
+        this.colorRainParticles.splice(i, 1);
+        continue;
+      }
+      if (pt.kind === 'burst') {
+        pt.vx *= Math.pow(0.24, dt);
+        pt.vy += 420 * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+      } else {
+        pt.x += (pt.vx + Math.sin(this.worldTime * 4.5 + pt.flutterPhase) * 38) * dt;
+        pt.y += pt.vy * dt;
+      }
+      pt.rot += pt.vRot * dt;
+    }
+  }
+
+  private syncMmtmLayer(): void {
+    if (!this.app) return;
+    const showMmtm = this.mmtmEnabled && Boolean(this.mmtmCanvas) && Boolean(this.mmtmTexture);
+    this.mmtmSprite.visible = showMmtm;
+    if (!showMmtm || !this.mmtmCanvas || !this.mmtmTexture) return;
+
+    const cw = Math.max(1, this.mmtmCanvas.width);
+    const ch = Math.max(1, this.mmtmCanvas.height);
+    const src = this.mmtmTexture.source;
+    if (src.pixelWidth !== cw || src.pixelHeight !== ch) {
+      src.resize(cw, ch, 1);
+      this.mmtmTexture.update();
+    }
+    src.update();
+
+    const vw = this.app.screen.width;
+    const vh = this.app.screen.height;
+    const groundScreenY = Math.max(
+      1,
+      Math.min(vh, this.worldContainer.y + this.stage.floorY * this.worldContainer.scale.y),
+    );
+    const texW = Math.max(1, this.mmtmTexture.orig.width);
+    const texH = Math.max(1, this.mmtmTexture.orig.height);
+
+    this.mmtmSprite.position.set(0, 0);
+    this.mmtmSprite.scale.set(vw / texW, groundScreenY / texH);
+    const modeScale = this.mmtmMode === 'theater' ? 0.65 : 0.72;
+    this.mmtmSprite.alpha = Math.max(0.28, Math.min(0.78, this.mmtmOverlayOpacity * modeScale));
+    this.mmtmSprite.filters = [];
+  }
+
+  private renderColorRainOverlay(): void {
+    const g = this.foregroundRainGraphics;
+    g.clear();
+    for (const pt of this.ambientParticles) {
+      const t = pt.life / pt.maxLife;
+      const shiftCol = hsvToHex(pt.hueOffset + this.worldTime * 0.18, 0.92, 1);
+      const fade = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 5 + 0.15);
+      g.circle(pt.x, pt.y, pt.size * 2.6).fill({ color: shiftCol, alpha: fade * 0.36 });
+      g.moveTo(pt.x, pt.y).lineTo(pt.x - pt.vx * 0.045, pt.y - pt.vy * 0.045);
+      g.stroke({ width: pt.size, color: shiftCol, alpha: fade * 0.88, cap: 'round' });
+    }
+    if (this.colorRainParticles.length === 0) return;
+    for (const pt of this.colorRainParticles) {
+      const alpha = Math.min(1, pt.life / Math.max(0.25, pt.maxLife * 0.35));
+      const cos = Math.cos(pt.rot);
+      const sin = Math.sin(pt.rot);
+      const hw = pt.w * 0.5;
+      const hh = pt.h * 0.5;
+      g.poly([
+        pt.x + (-hw * cos - -hh * sin),
+        pt.y + (-hw * sin + -hh * cos),
+        pt.x + (hw * cos - -hh * sin),
+        pt.y + (hw * sin + -hh * cos),
+        pt.x + (hw * cos - hh * sin),
+        pt.y + (hw * sin + hh * cos),
+        pt.x + (-hw * cos - hh * sin),
+        pt.y + (-hw * sin + hh * cos),
+      ]).fill({ color: pt.color, alpha: alpha * 0.92 });
     }
   }
 
@@ -3203,7 +4620,9 @@ export class StickFighterEngine {
 
     const trackedEntities = this.isOnlineMode
       ? [...this.onlinePlayers.values()].map((p) => ({ x: p.renderX, y: p.renderY }))
-      : this.players;
+      : this.gameState === 'TITLE_MENU'
+        ? this.players
+        : this.players.filter((p) => !p.pvpEliminated && (p.hp > 0 || p.downed));
 
     if (trackedEntities.length > 0) {
       minX = Math.min(...trackedEntities.map((p) => p.x));
@@ -3213,9 +4632,10 @@ export class StickFighterEngine {
 
     const midX = (minX + maxX) * 0.5;
     const spanX = maxX - minX;
+    const minZoom = trackedEntities.length >= 3 ? 0.78 : 0.84;
     const targetZoom =
       trackedEntities.length > 1 && this.gameState !== 'TITLE_MENU'
-        ? Math.max(0.84, Math.min(1.06, 1.08 - (spanX / ARENA_WIDTH) * 0.28))
+        ? Math.max(minZoom, Math.min(1.06, 1.08 - (spanX / ARENA_WIDTH) * 0.28))
         : 1;
     this.camZoom += (targetZoom - this.camZoom) * Math.min(1, dt * 5);
 
@@ -3236,6 +4656,133 @@ export class StickFighterEngine {
       (vw - ARENA_WIDTH * effectiveScale) * 0.5 + (this.camOffsetX + this.shakeX + jx) * effectiveScale;
     this.worldContainer.y =
       (vh - ARENA_HEIGHT * effectiveScale) * 0.5 + (this.camOffsetY + this.shakeY + jy) * effectiveScale;
+
+    this.backdropContainer.scale.set(effectiveScale);
+    this.backdropContainer.x = this.worldContainer.x;
+    this.backdropContainer.y = this.worldContainer.y;
+  }
+
+  private drawGraffitiBackdrop(bg: Graphics, pal: StageConfig['palette']): void {
+    // Deterministic seeded PRNG per wave / stage / level so graffiti stays steady on the wall and changes on transitions
+    let seed =
+      ((this.stage.stageNumber * 73856093) ^
+        (this.waveNumber * 19349663) ^
+        (this.level * 83492791) ^
+        ((this.stage.themeIndex + 1) * 2971215073)) >>>
+      0;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const sprayPalette = [
+      pal.accent,
+      pal.hazardColor,
+      pal.platformStroke,
+      0x38bdf8,
+      0xfacc15,
+      0xf43f5e,
+      0xa855f7,
+      0x10b981,
+    ];
+    const floorY = this.stage.floorY;
+
+    // 1. Wide spray-paint mist clouds + vertical paint drips (purely abstract)
+    const cloudCount = 7;
+    for (let i = 0; i < cloudCount; i++) {
+      const cx = 130 + rand() * (ARENA_WIDTH - 260);
+      const cy = 110 + rand() * (floorY - 210);
+      const col = sprayPalette[Math.floor(rand() * sprayPalette.length)];
+      const baseR = 48 + rand() * 78;
+
+      bg.circle(cx, cy, baseR).fill({ color: col, alpha: 0.08 });
+      bg.circle(cx + (rand() - 0.5) * 30, cy + (rand() - 0.5) * 24, baseR * 0.56).fill({
+        color: col,
+        alpha: 0.13,
+      });
+
+      // Spray satellite dots + paint drips
+      for (let d = 0; d < 10; d++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = baseR * (0.45 + rand() * 0.75);
+        bg.circle(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, 2.2 + rand() * 4.5).fill({
+          color: col,
+          alpha: 0.24,
+        });
+      }
+      const dripCount = 2 + Math.floor(rand() * 3);
+      for (let dr = 0; dr < dripCount; dr++) {
+        const dx = cx + (rand() - 0.5) * baseR * 0.9;
+        const dy = cy + baseR * 0.3;
+        const dLen = 30 + rand() * 85;
+        bg.moveTo(dx, dy).lineTo(dx, Math.min(floorY - 12, dy + dLen));
+        bg.stroke({ width: 2.5 + rand() * 2.5, color: col, alpha: 0.28, cap: 'round' });
+      }
+    }
+
+    // 2. Geometric wildstyle stencil emblems (broken concentric targets, stars, diamonds — zero words)
+    const motifCount = 4;
+    for (let m = 0; m < motifCount; m++) {
+      const mx = 190 + ((m + 0.35 + rand() * 0.4) / motifCount) * (ARENA_WIDTH - 380);
+      const my = 150 + rand() * (floorY - 270);
+      const sz = 42 + rand() * 52;
+      const col = sprayPalette[(m + Math.floor(rand() * 3)) % sprayPalette.length];
+      const kind = Math.floor(rand() * 4);
+
+      if (kind === 0) {
+        // Broken concentric target rings + crosshairs
+        const startA = rand() * Math.PI;
+        bg.arc(mx, my, sz, startA, startA + Math.PI * 1.45);
+        bg.stroke({ width: 6, color: col, alpha: 0.26, cap: 'round' });
+        bg.arc(mx, my, sz * 0.62, startA + 1.2, startA + 1.2 + Math.PI * 1.35);
+        bg.stroke({ width: 3.5, color: 0xffffff, alpha: 0.2, cap: 'round' });
+      } else if (kind === 1) {
+        // Jagged wildstyle lightning / chevron ribbon
+        const dir = rand() < 0.5 ? 1 : -1;
+        bg.moveTo(mx - sz * dir, my + sz * 0.45)
+          .lineTo(mx - sz * 0.15 * dir, my - sz * 0.5)
+          .lineTo(mx + sz * 0.2 * dir, my + sz * 0.12)
+          .lineTo(mx + sz * dir, my - sz * 0.48);
+        bg.stroke({ width: 9, color: 0x05070c, alpha: 0.55, cap: 'round', join: 'round' });
+        bg.moveTo(mx - sz * dir, my + sz * 0.45)
+          .lineTo(mx - sz * 0.15 * dir, my - sz * 0.5)
+          .lineTo(mx + sz * 0.2 * dir, my + sz * 0.12)
+          .lineTo(mx + sz * dir, my - sz * 0.48);
+        bg.stroke({ width: 4.5, color: col, alpha: 0.36, cap: 'round', join: 'round' });
+      } else if (kind === 2) {
+        // Abstract tilted 5-point crown / geometric polygon
+        const pts: number[] = [];
+        const sides = 5 + Math.floor(rand() * 3);
+        const rot = rand() * Math.PI * 2;
+        for (let k = 0; k < sides; k++) {
+          const r = k % 2 === 0 ? sz : sz * 0.52;
+          const a = rot + (k * Math.PI * 2) / sides;
+          pts.push(mx + Math.cos(a) * r, my + Math.sin(a) * r);
+        }
+        bg.poly(pts).fill({ color: col, alpha: 0.12 });
+        bg.poly(pts).stroke({ width: 3.5, color: col, alpha: 0.32 });
+      } else {
+        // Diagonal spray-hatch stripes + halftone corner dots
+        for (let s = -2; s <= 2; s++) {
+          const off = s * 16;
+          bg.moveTo(mx - sz * 0.7 + off, my + sz * 0.55).lineTo(
+            mx + sz * 0.2 + off,
+            my - sz * 0.65,
+          );
+        }
+        bg.stroke({ width: 5, color: col, alpha: 0.24, cap: 'round' });
+      }
+    }
+
+    // 3. Sweeping abstract spray-arc swoosh across the back wall
+    const swooshCol = sprayPalette[Math.floor(rand() * sprayPalette.length)];
+    const yLeft = 170 + rand() * 210;
+    const yMid = 120 + rand() * 260;
+    const yRight = 180 + rand() * 220;
+    bg.moveTo(90, yLeft).quadraticCurveTo(ARENA_WIDTH * 0.5, yMid, ARENA_WIDTH - 90, yRight);
+    bg.stroke({ width: 10, color: swooshCol, alpha: 0.16, cap: 'round' });
+    bg.moveTo(140, yLeft + 18).quadraticCurveTo(ARENA_WIDTH * 0.5, yMid + 22, ARENA_WIDTH - 140, yRight + 16);
+    bg.stroke({ width: 3, color: 0xffffff, alpha: 0.15, cap: 'round' });
   }
 
   private drawStaticArena(): void {
@@ -3255,23 +4802,29 @@ export class StickFighterEngine {
     for (let y = 120; y < this.stage.floorY; y += 120) {
       bg.moveTo(0, y).lineTo(ARENA_WIDTH, y);
     }
-    bg.stroke({ width: 1, color: pal.gridColor, alpha: 0.38 });
+    bg.stroke({ width: 1, color: pal.gridColor, alpha: 0.36 });
 
     const pillarXs = [150, 440, 920, 1210];
     for (const px of pillarXs) {
-      bg.rect(px - 22, 40, 44, this.stage.floorY - 40).fill({ color: pal.pillarColor, alpha: 0.65 });
+      bg.rect(px - 22, 40, 44, this.stage.floorY - 40).fill({
+        color: pal.pillarColor,
+        alpha: 0.68,
+      });
       bg.moveTo(px - 22, 40).lineTo(px - 22, this.stage.floorY);
       bg.moveTo(px + 22, 40).lineTo(px + 22, this.stage.floorY);
-      bg.stroke({ width: 1.5, color: pal.gridColor, alpha: 0.6 });
+      bg.stroke({ width: 1.5, color: pal.gridColor, alpha: 0.62 });
     }
 
     bg.moveTo(0, this.stage.floorY - 120).lineTo(ARENA_WIDTH, this.stage.floorY - 120);
     bg.stroke({ width: 1, color: pal.accent, alpha: 0.18 });
 
+    // Random abstract street-art graffiti per level/stage/wave (no text/words)
+    this.drawGraffitiBackdrop(bg, pal);
+
     const pg = this.platformGraphics;
     pg.clear();
-    pg.rect(-300, this.stage.floorY, ARENA_WIDTH + 600, 320).fill({ color: pal.floorColor });
-    pg.moveTo(0, this.stage.floorY).lineTo(ARENA_WIDTH, this.stage.floorY);
+    pg.rect(-1200, this.stage.floorY, ARENA_WIDTH + 2400, 1200).fill({ color: pal.floorColor });
+    pg.moveTo(-1200, this.stage.floorY).lineTo(ARENA_WIDTH + 1200, this.stage.floorY);
     pg.stroke({ width: 2.5, color: pal.platformStroke, alpha: 0.9 });
 
     for (const plat of this.stage.platforms) {
@@ -3282,6 +4835,9 @@ export class StickFighterEngine {
   }
 
   private renderFrame(dt: number): void {
+    this.syncMmtmLayer();
+    this.renderColorRainOverlay();
+
     const g = this.fighterGraphics;
     const glow = this.glowBlurGraphics;
     const trail = this.trailGraphics;
@@ -3441,7 +4997,7 @@ export class StickFighterEngine {
     }
 
     for (const p of this.players) {
-      if (p.hp <= 0 && !p.downed && this.gameState !== 'TITLE_MENU') continue;
+      if (p.pvpEliminated || (p.hp <= 0 && !p.downed && this.gameState !== 'TITLE_MENU')) continue;
       drawShadow(p.x, p.y, 1);
 
       if (p.downed) {
@@ -3460,6 +5016,9 @@ export class StickFighterEngine {
         lineWidth: 3.4,
         scale: 1,
         archetype: 'player',
+        meleeWeapon: p.meleeWeapon,
+        rangedWeapon: p.rangedWeapon,
+        gunFlashTimer: p.gunFlashTimer,
       };
 
       updateRigAndDraw(
@@ -3496,12 +5055,34 @@ export class StickFighterEngine {
       }
     }
 
-    // Player energy slash projectiles
+    // Player energy slashes, piercing beams, bullets, pellets, kunai & needles
     for (const proj of this.playerProjectiles) {
       const ang = Math.atan2(proj.vy, proj.vx);
-      glow.circle(proj.x, proj.y, proj.radius * 1.4).fill({ color: proj.color, alpha: 0.45 });
-      fx.arc(proj.x, proj.y, proj.radius, ang - 0.9, ang + 0.9);
-      fx.stroke({ width: 3.5, color: 0xffffff, alpha: 0.95, cap: 'round' });
+      if (proj.kind === 'bullet' || proj.kind === 'pellet') {
+        const tailLen = proj.kind === 'pellet' ? 0.018 : 0.024;
+        glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 2.4 : 1.7)).fill({
+          color: proj.pierceAll ? 0xfacc15 : proj.color,
+          alpha: 0.55,
+        });
+        fx.moveTo(proj.x - proj.vx * tailLen, proj.y - proj.vy * tailLen).lineTo(proj.x, proj.y);
+        fx.stroke({
+          width: proj.kind === 'pellet' ? 3.2 : 3.8,
+          color: proj.pierceAll ? 0xfef08a : 0xffffff,
+          alpha: 0.96,
+          cap: 'round',
+        });
+      } else if (proj.kind === 'kunai' || proj.kind === 'needle') {
+        glow.circle(proj.x, proj.y, proj.radius * 1.9).fill({ color: proj.color, alpha: 0.55 });
+        fx.moveTo(proj.x - Math.cos(ang) * 14, proj.y - Math.sin(ang) * 14).lineTo(proj.x + Math.cos(ang) * 10, proj.y + Math.sin(ang) * 10);
+        fx.stroke({ width: 3.2, color: 0xffffff, alpha: 0.98, cap: 'round' });
+      } else {
+        glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 1.7 : 1.4)).fill({
+          color: proj.pierceAll ? 0xfacc15 : proj.color,
+          alpha: 0.48,
+        });
+        fx.arc(proj.x, proj.y, proj.radius, ang - 0.95, ang + 0.95);
+        fx.stroke({ width: proj.pierceAll ? 4.4 : 3.5, color: 0xffffff, alpha: 0.96, cap: 'round' });
+      }
     }
 
     // Enemy projectiles
@@ -3551,8 +5132,11 @@ export class StickFighterEngine {
       mode: this.mode,
       players: this.players.map((p) => ({
         slot: p.slot,
+        inputSource: p.inputSource,
         colorHex: p.colorOption.hex,
         colorName: p.colorOption.name,
+        meleeWeapon: p.meleeWeapon,
+        rangedWeapon: p.rangedWeapon,
         hp: Math.ceil(p.hp),
         maxHp: Math.round(p.stats.getStat('maxHp')),
         shield: Math.ceil(p.shield),
@@ -3565,6 +5149,7 @@ export class StickFighterEngine {
         critChancePct: Math.round(p.stats.getStat('critChance') * 100),
         cursePct: Math.round(p.stats.getStat('curse') * 100),
         downed: p.downed,
+        pvpEliminated: p.pvpEliminated,
         bleedoutRemaining: Math.max(0, Math.ceil(p.bleedoutTimer)),
         reviveProgress: p.reviveProgress,
         pvpWins: p.pvpWins,
@@ -3576,6 +5161,11 @@ export class StickFighterEngine {
       maxCombo: this.maxCombo,
       kills: this.kills,
       score: this.score,
+      scoreMultiplier: this.scoreMultiplier,
+      jackpotMeter: this.jackpotMeter,
+      stageAccentHex: numberToHex(this.stage.palette.accent),
+      stageBgHex: numberToHex(this.stage.palette.bgTop),
+      activeReward: this.activeReward,
       elapsedSeconds: Math.floor(this.elapsedSeconds),
       waveOrStage: this.waveNumber,
       stageTitle: this.stage.title,
@@ -3629,6 +5219,25 @@ export class StickFighterEngine {
   }
 
   private tickOnline(rawDt: number): void {
+    this.gamepadPoller.pollAll();
+    const padIdx = this.getEffectivePadIndex(this.onlineInputSource, 1) ?? 0;
+    const pad = this.gamepadPoller.getPadFrame(padIdx);
+    if (pad) {
+      if (pad.pausePressed && (this.gameState === 'PLAYING' || this.onlineLocalPaused)) {
+        this.togglePause();
+      } else if (this.gameState === 'DRAFT_PICK' && this.onlineLastSnapshot?.draftPrompt) {
+        if (pad.navLeftPressed) this.callbacks.onDraftGamepadNav?.('left');
+        if (pad.navRightPressed) this.callbacks.onDraftGamepadNav?.('right');
+        if (pad.confirmPressed) this.callbacks.onDraftGamepadNav?.('confirm');
+      } else if (this.gameState === 'PLAYING' && !this.onlineLocalPaused) {
+        if (pad.jumpPressed) this.onlinePendingActions.push('jump');
+        if (pad.dashPressed) this.onlinePendingActions.push('dash');
+        if (pad.lightPressed) this.onlinePendingActions.push('light');
+        if (pad.heavyPressed) this.onlinePendingActions.push('heavy');
+        if (pad.specialPressed) this.onlinePendingActions.push('special');
+      }
+    }
+
     this.onlineInputSendTimer += rawDt;
     if (this.onlineInputSendTimer >= 1 / 30) {
       this.onlineInputSendTimer = 0;
@@ -3671,8 +5280,10 @@ export class StickFighterEngine {
       }
     }
 
+    this.updateAmbientParticles(rawDt);
     this.updateRagdolls(rawDt);
     this.updateParticles(rawDt);
+    this.updateColorRain(rawDt);
     this.updateLightningBolts(rawDt);
     this.updateAfterimages(rawDt);
     this.updateFloatingLabels(rawDt);
@@ -3681,6 +5292,9 @@ export class StickFighterEngine {
   }
 
   private renderOnlineFrame(dt: number): void {
+    this.syncMmtmLayer();
+    this.renderColorRainOverlay();
+
     const g = this.fighterGraphics;
     const glow = this.glowBlurGraphics;
     const trail = this.trailGraphics;
@@ -3958,6 +5572,7 @@ export class StickFighterEngine {
 
   private pushOnlineHudSnapshot(snap: OnlineMatchSnapshot): void {
     const bossEntity = snap.enemies.find((e) => e.archetype === 'boss') ?? null;
+    const scoreMultiplier = Number((1 + Math.min(4.0, Math.floor(snap.combo / 5) * 0.25)).toFixed(2));
 
     this.callbacks.onHudUpdate({
       gameState: this.onlineLocalPaused ? 'PAUSED' : snap.gameState,
@@ -3969,6 +5584,8 @@ export class StickFighterEngine {
           nickname: p.nickname,
           colorHex: col.hex,
           colorName: col.name,
+          meleeWeapon: 'sword',
+          rangedWeapon: 'dual_handguns',
           hp: p.hp,
           maxHp: p.maxHp,
           shield: p.shield,
@@ -3993,6 +5610,11 @@ export class StickFighterEngine {
       maxCombo: snap.maxCombo,
       kills: snap.kills,
       score: snap.score,
+      scoreMultiplier,
+      jackpotMeter: 0,
+      stageAccentHex: numberToHex(this.stage.palette.accent),
+      stageBgHex: numberToHex(this.stage.palette.bgTop),
+      activeReward: null,
       elapsedSeconds: snap.elapsedSeconds,
       waveOrStage: snap.waveOrStage,
       stageTitle: snap.stageTitle,

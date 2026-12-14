@@ -44,10 +44,15 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   }
 }
 
-export async function fetchLeaderboard(
+export interface LeaderboardResponse {
+  entries: PublicLeaderboardEntry[];
+  databaseConfigured: boolean;
+}
+
+export async function fetchLeaderboardWithStatus(
   category: LeaderboardCategory,
   limit = 25,
-): Promise<PublicLeaderboardEntry[]> {
+): Promise<LeaderboardResponse> {
   const params = new URLSearchParams({
     category,
     limit: String(limit),
@@ -56,8 +61,37 @@ export async function fetchLeaderboard(
   if (!res.ok) {
     throw new Error(await parseError(res, 'Failed to load leaderboard.'));
   }
-  const data = (await res.json()) as { entries: PublicLeaderboardEntry[] };
+  const data = (await res.json()) as {
+    entries: PublicLeaderboardEntry[];
+    databaseConfigured?: boolean;
+  };
+  return {
+    entries: data.entries ?? [],
+    databaseConfigured: data.databaseConfigured !== false,
+  };
+}
+
+export async function fetchLeaderboard(
+  category: LeaderboardCategory,
+  limit = 25,
+): Promise<PublicLeaderboardEntry[]> {
+  const data = await fetchLeaderboardWithStatus(category, limit);
   return data.entries;
+}
+
+export async function fetchServerHealth(): Promise<{
+  ok: boolean;
+  databaseConfigured: boolean;
+}> {
+  const res = await fetch('/api/health');
+  if (!res.ok) {
+    throw new Error('Server health check failed.');
+  }
+  const data = (await res.json()) as { ok: boolean; databaseConfigured?: boolean };
+  return {
+    ok: Boolean(data.ok),
+    databaseConfigured: Boolean(data.databaseConfigured),
+  };
 }
 
 export async function fetchProfile(): Promise<PlayerProfile> {
@@ -82,7 +116,19 @@ export async function saveNickname(nickname: string): Promise<PlayerProfile> {
 }
 
 export async function submitRunToLeaderboard(
-  summary: RunSummary,
+  summary: Pick<
+    RunSummary,
+    | 'mode'
+    | 'score'
+    | 'kills'
+    | 'maxCombo'
+    | 'elapsedSeconds'
+    | 'waveOrStage'
+    | 'finalLevel'
+    | 'finalDamage'
+    | 'finalMaxHp'
+    | 'finalArmorPct'
+  >,
 ): Promise<{ runId: number; profile: PlayerProfile }> {
   const res = await authFetch('/api/runs', {
     method: 'POST',
@@ -91,7 +137,7 @@ export async function submitRunToLeaderboard(
       score: summary.score,
       kills: summary.kills,
       maxCombo: summary.maxCombo,
-      elapsedSeconds: summary.elapsedSeconds,
+      elapsedSeconds: Math.max(1, Math.round(summary.elapsedSeconds)),
       waveOrStage: summary.waveOrStage,
       finalLevel: summary.finalLevel ?? 1,
       finalDamage: summary.finalDamage,

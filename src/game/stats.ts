@@ -9,12 +9,19 @@ export type StatId =
   | 'lifesteal'
   // Offense & Combo Scaling
   | 'damage'
+  | 'rangedDamage'
   | 'attackSpeed'
+  | 'fireRate'
   | 'critChance'
   | 'critDamage'
   | 'eliteDamage'
+  | 'bleedPower'
+  | 'burnPower'
   // Stick-Fighter Physics & Hitboxes
   | 'size'
+  | 'meleeReach'
+  | 'pierceAll'
+  | 'multishot'
   | 'projectileCount'
   | 'projectileBounces'
   | 'projectileSpeed'
@@ -73,11 +80,18 @@ export function createBaseStats(isPvp = false): ComputedStats {
     thorns: 0,
     lifesteal: 0,
     damage: 18,
+    rangedDamage: 1.0,
     attackSpeed: 1.0,
+    fireRate: 1.0,
     critChance: 0.12,
     critDamage: 1.65,
     eliteDamage: 1.0,
+    bleedPower: 0,
+    burnPower: 0,
     size: 1.0,
+    meleeReach: 1.0,
+    pierceAll: 0,
+    multishot: 0,
     projectileCount: 0,
     projectileBounces: 0,
     projectileSpeed: 640,

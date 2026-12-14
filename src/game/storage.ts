@@ -1,6 +1,15 @@
-import type { FighterColorId, LocalRecords, RunSummary } from './types';
+import type { InputSourceId } from './gamepad';
+import type { FighterColorId, LocalRecords, LocalRunEntry, RunSummary } from './types';
+import type { MeleeWeaponId, RangedWeaponId } from './weapons';
 
 const STORAGE_KEY = 'strikevector_records_v1';
+const LOCAL_RUNS_KEY = 'strikevector_local_runs_v1';
+const MAX_LOCAL_RUNS = 100;
+
+const DEFAULT_PLAYER_COLORS: FighterColorId[] = ['cyan', 'red', 'green', 'yellow'];
+const DEFAULT_PLAYER_INPUTS: InputSourceId[] = ['keyboard_p1', 'keyboard_p2', 'gamepad:1', 'gamepad:2'];
+const DEFAULT_MELEE_WEAPONS: MeleeWeaponId[] = ['sword', 'staff', 'umbrella', 'dual_daggers'];
+const DEFAULT_RANGED_WEAPONS: RangedWeaponId[] = ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'];
 
 const DEFAULT_RECORDS: LocalRecords = {
   survivalBestTime: 0,
@@ -18,6 +27,10 @@ const DEFAULT_RECORDS: LocalRecords = {
   muted: false,
   p1Color: 'cyan',
   p2Color: 'red',
+  playerColors: [...DEFAULT_PLAYER_COLORS],
+  playerInputs: [...DEFAULT_PLAYER_INPUTS],
+  playerMeleeWeapons: [...DEFAULT_MELEE_WEAPONS],
+  playerRangedWeapons: [...DEFAULT_RANGED_WEAPONS],
 };
 
 export function loadRecords(): LocalRecords {
@@ -25,9 +38,32 @@ export function loadRecords(): LocalRecords {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_RECORDS };
     const parsed = JSON.parse(raw) as Partial<LocalRecords>;
+    const playerColors = Array.isArray(parsed.playerColors) && parsed.playerColors.length >= 4
+      ? parsed.playerColors.slice(0, 4)
+      : [
+          parsed.p1Color ?? 'cyan',
+          parsed.p2Color && parsed.p2Color !== parsed.p1Color ? parsed.p2Color : 'red',
+          'green' as FighterColorId,
+          'yellow' as FighterColorId,
+        ];
+    const playerInputs = Array.isArray(parsed.playerInputs) && parsed.playerInputs.length >= 4
+      ? parsed.playerInputs.slice(0, 4)
+      : [...DEFAULT_PLAYER_INPUTS];
+    const playerMeleeWeapons =
+      Array.isArray(parsed.playerMeleeWeapons) && parsed.playerMeleeWeapons.length >= 4
+        ? parsed.playerMeleeWeapons.slice(0, 4)
+        : [...DEFAULT_MELEE_WEAPONS];
+    const playerRangedWeapons =
+      Array.isArray(parsed.playerRangedWeapons) && parsed.playerRangedWeapons.length >= 4
+        ? parsed.playerRangedWeapons.slice(0, 4)
+        : [...DEFAULT_RANGED_WEAPONS];
     return {
       ...DEFAULT_RECORDS,
       ...parsed,
+      playerColors,
+      playerInputs,
+      playerMeleeWeapons,
+      playerRangedWeapons,
     };
   } catch {
     return { ...DEFAULT_RECORDS };
@@ -106,10 +142,133 @@ export function setMutedPreference(muted: boolean): LocalRecords {
 export function setFighterColorsPreference(
   p1Color: FighterColorId,
   p2Color: FighterColorId,
+  playerColors?: FighterColorId[],
 ): LocalRecords {
   const records = loadRecords();
   records.p1Color = p1Color;
   records.p2Color = p2Color;
+  if (playerColors) {
+    records.playerColors = playerColors.slice(0, 4);
+  }
   saveRecords(records);
   return records;
 }
+
+export function setPlayerInputsPreference(playerInputs: InputSourceId[]): LocalRecords {
+  const records = loadRecords();
+  records.playerInputs = playerInputs.slice(0, 4);
+  saveRecords(records);
+  return records;
+}
+
+export function setPlayerWeaponsPreference(
+  playerMeleeWeapons: MeleeWeaponId[],
+  playerRangedWeapons: RangedWeaponId[],
+): LocalRecords {
+  const records = loadRecords();
+  records.playerMeleeWeapons = playerMeleeWeapons.slice(0, 4);
+  records.playerRangedWeapons = playerRangedWeapons.slice(0, 4);
+  saveRecords(records);
+  return records;
+}
+
+export function loadLocalRuns(): LocalRunEntry[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_RUNS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed as LocalRunEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalRuns(runs: LocalRunEntry[]): void {
+  try {
+    window.localStorage.setItem(LOCAL_RUNS_KEY, JSON.stringify(runs.slice(0, MAX_LOCAL_RUNS)));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function recordLocalRun(
+  summary: RunSummary,
+  callsign?: string,
+  synced = false,
+): LocalRunEntry | null {
+  if (summary.mode === 'pvp') return null;
+
+  let storedName = 'Local Fighter';
+  try {
+    storedName = window.localStorage.getItem('strikevector_callsign') || 'Local Fighter';
+  } catch {
+    // ignore storage restrictions
+  }
+
+  const entry: LocalRunEntry = {
+    id: `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    mode: summary.mode,
+    playerCount: summary.playerCount,
+    callsign: callsign?.trim() || storedName,
+    score: Math.round(summary.score),
+    kills: Math.round(summary.kills),
+    maxCombo: Math.round(summary.maxCombo),
+    elapsedSeconds: Math.max(1, Math.round(summary.elapsedSeconds)),
+    waveOrStage: Math.max(1, Math.round(summary.waveOrStage)),
+    finalLevel: Math.max(1, Math.round(summary.finalLevel ?? 1)),
+    finalDamage: Math.max(1, Math.round(summary.finalDamage)),
+    finalMaxHp: Math.max(50, Math.round(summary.finalMaxHp)),
+    finalArmorPct: Math.max(0, Math.min(95, Math.round(summary.finalArmorPct))),
+    createdAt: new Date().toISOString(),
+    synced,
+    lastError: null,
+  };
+
+  const prev = loadLocalRuns();
+  // Keep unsynced runs prioritized if trimming at MAX_LOCAL_RUNS
+  const next = [entry, ...prev];
+  if (next.length > MAX_LOCAL_RUNS) {
+    const unsynced = next.filter((r) => !r.synced);
+    const syncedRuns = next.filter((r) => r.synced);
+    saveLocalRuns([...unsynced, ...syncedRuns].slice(0, MAX_LOCAL_RUNS));
+  } else {
+    saveLocalRuns(next);
+  }
+
+  return entry;
+}
+
+export function updateLocalRunSyncState(
+  runId: string,
+  synced: boolean,
+  lastError: string | null = null,
+  callsign?: string,
+): LocalRunEntry[] {
+  const runs = loadLocalRuns();
+  const next = runs.map((r) =>
+    r.id === runId
+      ? {
+          ...r,
+          synced,
+          lastError,
+          callsign: callsign || r.callsign,
+        }
+      : r,
+  );
+  saveLocalRuns(next);
+  return next;
+}
+
+export function deleteLocalRun(runId: string): LocalRunEntry[] {
+  const next = loadLocalRuns().filter((r) => r.id !== runId);
+  saveLocalRuns(next);
+  return next;
+}
+
+export function clearSyncedLocalRuns(): LocalRunEntry[] {
+  const next = loadLocalRuns().filter((r) => !r.synced);
+  saveLocalRuns(next);
+  return next;
+}
+

@@ -1,4 +1,6 @@
+import type { InputSourceId } from './gamepad';
 import type { DraftOption } from './perks';
+import type { MeleeWeaponId, RangedWeaponId } from './weapons';
 
 export type GameMode =
   | 'survival'
@@ -124,17 +126,37 @@ export interface StageConfig {
   hasBoss: boolean;
 }
 
+export type PlayerSlot = 1 | 2 | 3 | 4;
+
 export interface BossHudInfo {
   name: string;
   hp: number;
   maxHp: number;
 }
 
+export type RewardEventKind = 'wave' | 'stage' | 'level' | 'boss' | 'jackpot' | 'streak' | 'milestone';
+
+export interface RewardEventPayload {
+  id: number;
+  kind: RewardEventKind;
+  title: string;
+  subtitle: string;
+  bonusScore: number;
+  reels: [string, string, string];
+  rewardEffect?: string;
+  accentHex: string;
+  fullScreen: boolean;
+  rainColors?: string[];
+}
+
 export interface PlayerHudInfo {
-  slot: 1 | 2;
+  slot: PlayerSlot;
   nickname?: string;
+  inputSource?: InputSourceId;
   colorHex: string;
   colorName: string;
+  meleeWeapon?: MeleeWeaponId;
+  rangedWeapon?: RangedWeaponId;
   hp: number;
   maxHp: number;
   shield: number;
@@ -147,6 +169,7 @@ export interface PlayerHudInfo {
   critChancePct: number;
   cursePct: number;
   downed: boolean;
+  pvpEliminated?: boolean;
   bleedoutRemaining: number;
   reviveProgress: number;
   pvpWins: number;
@@ -155,7 +178,7 @@ export interface PlayerHudInfo {
 }
 
 export interface DraftPromptState {
-  playerSlot: 1 | 2;
+  playerSlot: PlayerSlot;
   playerColorHex: string;
   playerColorName: string;
   level: number;
@@ -164,8 +187,13 @@ export interface DraftPromptState {
 
 export interface RunOptions {
   mode: GameMode;
+  playerCount?: PlayerSlot;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
+  playerColors?: FighterColorId[];
+  playerInputs?: InputSourceId[];
+  playerMeleeWeapons?: MeleeWeaponId[];
+  playerRangedWeapons?: RangedWeaponId[];
   pvpRoundsToWin: number;
   pvpThemeIndex: number;
 }
@@ -179,6 +207,11 @@ export interface HudSnapshot {
   maxCombo: number;
   kills: number;
   score: number;
+  scoreMultiplier?: number;
+  jackpotMeter?: number;
+  stageAccentHex?: string;
+  stageBgHex?: string;
+  activeReward?: RewardEventPayload | null;
   elapsedSeconds: number;
   waveOrStage: number;
   stageTitle: string;
@@ -186,16 +219,24 @@ export interface HudSnapshot {
   boss: BossHudInfo | null;
   pvpRound: number;
   pvpRoundsToWin: number;
-  roundWinnerSlot: 1 | 2 | null;
+  roundWinnerSlot: PlayerSlot | null;
   xp: number;
   xpToNext: number;
   level: number;
   draftPrompt: DraftPromptState | null;
-  draftWaitingSlot?: 1 | 2 | null;
+  draftWaitingSlot?: PlayerSlot | null;
+}
+
+export interface PvpStanding {
+  slot: PlayerSlot;
+  colorName: string;
+  colorHex: string;
+  wins: number;
 }
 
 export interface RunSummary {
   mode: GameMode;
+  playerCount?: number;
   kills: number;
   score: number;
   maxCombo: number;
@@ -208,10 +249,30 @@ export interface RunSummary {
   finalLevel?: number;
   isNewBestScore: boolean;
   isNewBestProgress: boolean;
-  pvpWinnerSlot?: 1 | 2;
-  pvpWins?: [number, number];
+  pvpWinnerSlot?: PlayerSlot;
+  pvpWins?: number[];
+  pvpStandings?: PvpStanding[];
   p1ColorName?: string;
   p2ColorName?: string;
+}
+
+export interface LocalRunEntry {
+  id: string;
+  mode: Exclude<GameMode, 'pvp'>;
+  playerCount?: number;
+  callsign: string;
+  score: number;
+  kills: number;
+  maxCombo: number;
+  elapsedSeconds: number;
+  waveOrStage: number;
+  finalLevel: number;
+  finalDamage: number;
+  finalMaxHp: number;
+  finalArmorPct: number;
+  createdAt: string;
+  synced: boolean;
+  lastError?: string | null;
 }
 
 export interface LocalRecords {
@@ -230,4 +291,8 @@ export interface LocalRecords {
   muted: boolean;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
+  playerColors?: FighterColorId[];
+  playerInputs?: InputSourceId[];
+  playerMeleeWeapons?: MeleeWeaponId[];
+  playerRangedWeapons?: RangedWeaponId[];
 }

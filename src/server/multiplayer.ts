@@ -2620,7 +2620,10 @@ class OnlineRoom {
           radius: pp.radius,
         })),
         draftPrompt: personalDraft,
-        draftWaitingSlot: activeDraft ? activeDraft.playerSlot : null,
+        draftWaitingSlot:
+          activeDraft && (activeDraft.playerSlot === 1 || activeDraft.playerSlot === 2)
+            ? activeDraft.playerSlot
+            : null,
         summary: this.finalSummary,
       };
 

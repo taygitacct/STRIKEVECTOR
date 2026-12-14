@@ -175,16 +175,69 @@ export const PERK_DATABASE: PerkDefinition[] = [
 
   // --- TECHNIQUES ---
   {
-    id: 'tech_ricochet_slashes',
-    name: 'Ricochet Waves',
+    id: 'tech_directional_pierce',
+    name: 'Vector Rail-Pierce',
     category: 'technique',
-    maxLevel: 4,
-    baseWeight: 42,
-    tags: ['projectile', 'technique'],
-    description: 'Adds +1 Energy Slash and +{val} wall/floor bounces.',
+    maxLevel: 5,
+    baseWeight: 54,
+    tags: ['pierce', 'ranged', 'melee'],
+    description: '+{val}% Damage. Attacks & shots pierce through ALL enemies in facing direction.',
     modifiers: [
-      { stat: 'projectileBounces', op: 'flatAdd', value: 2, scalesWithRarity: false },
+      { stat: 'damage', op: 'percentAdd', value: 0.2, scalesWithRarity: true },
+      { stat: 'pierceAll', op: 'flatAdd', value: 1, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'tech_blade_beam',
+    name: 'Horizon Slash Wave',
+    category: 'technique',
+    maxLevel: 6,
+    baseWeight: 50,
+    tags: ['melee', 'pierce', 'projectile'],
+    description: 'Melee finishers fire +{val} piercing directional energy wave forward.',
+    modifiers: [
       { stat: 'projectileCount', op: 'flatAdd', value: 1, scalesWithRarity: false },
+      { stat: 'pierceAll', op: 'flatAdd', value: 1, scalesWithRarity: false },
+      { stat: 'meleeReach', op: 'percentAdd', value: 0.12, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'tech_akimbo_overclock',
+    name: 'Overclocked Barrels',
+    category: 'technique',
+    maxLevel: 8,
+    baseWeight: 52,
+    tags: ['ranged', 'speed'],
+    description: 'Boosts Gun Fire Rate by +{val}% and Ranged Damage by +22%.',
+    modifiers: [
+      { stat: 'fireRate', op: 'percentAdd', value: 0.25, scalesWithRarity: true },
+      { stat: 'rangedDamage', op: 'percentAdd', value: 0.22, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'tech_split_barrels',
+    name: 'Twin Chamber',
+    category: 'technique',
+    maxLevel: 5,
+    baseWeight: 46,
+    tags: ['ranged', 'multishot'],
+    description: 'Fires +{val} extra bullet or pellet per shot across all ranged weapons.',
+    modifiers: [
+      { stat: 'multishot', op: 'flatAdd', value: 1, scalesWithRarity: false },
+      { stat: 'projectileCount', op: 'flatAdd', value: 1, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'tech_tempered_reach',
+    name: 'Tempered Reach',
+    category: 'technique',
+    maxLevel: 8,
+    baseWeight: 52,
+    tags: ['melee', 'aoe'],
+    description: 'Extends Melee Weapon Reach by +{val}% and boosts Attack Speed by +12%.',
+    modifiers: [
+      { stat: 'meleeReach', op: 'percentAdd', value: 0.22, scalesWithRarity: true },
+      { stat: 'attackSpeed', op: 'percentAdd', value: 0.12, scalesWithRarity: false },
     ],
   },
   {
@@ -208,6 +261,45 @@ export const PERK_DATABASE: PerkDefinition[] = [
   },
 
   // --- RELICS ---
+  {
+    id: 'relic_incendiary_rounds',
+    name: 'Tracer Ignition',
+    category: 'relic',
+    maxLevel: 6,
+    baseWeight: 46,
+    tags: ['ranged', 'burn'],
+    description: 'Inflicts +{val} Burn DoT per second on shots & boosts Ranged Damage by +18%.',
+    modifiers: [
+      { stat: 'burnPower', op: 'flatAdd', value: 14, scalesWithRarity: true },
+      { stat: 'rangedDamage', op: 'percentAdd', value: 0.18, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'relic_siphoning_edge',
+    name: 'Crimson Edge',
+    category: 'relic',
+    maxLevel: 6,
+    baseWeight: 46,
+    tags: ['melee', 'bleed'],
+    description: 'Melee strikes inflict +{val} Bleed DoT per second and +8% Lifesteal.',
+    modifiers: [
+      { stat: 'bleedPower', op: 'flatAdd', value: 14, scalesWithRarity: true },
+      { stat: 'lifesteal', op: 'flatAdd', value: 0.08, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'relic_ricochet_barrels',
+    name: 'Tungsten Ricochet',
+    category: 'relic',
+    maxLevel: 4,
+    baseWeight: 42,
+    tags: ['ranged', 'projectile'],
+    description: 'Shots & slash waves bounce +{val} times and gain +28% Crit Damage.',
+    modifiers: [
+      { stat: 'projectileBounces', op: 'flatAdd', value: 2, scalesWithRarity: false },
+      { stat: 'critDamage', op: 'flatAdd', value: 0.28, scalesWithRarity: false },
+    ],
+  },
   {
     id: 'relic_overcrit_fork',
     name: 'Kinetic Tuning Fork',

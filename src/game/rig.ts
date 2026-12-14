@@ -1,5 +1,6 @@
 import { Graphics } from 'pixi.js';
 import type { EnemyArchetype, FighterAction } from './types';
+import type { MeleeWeaponId, RangedWeaponId } from './weapons';
 
 export interface Vec2 {
   x: number;
@@ -22,6 +23,9 @@ export interface StickAppearance {
   lineWidth: number;
   scale: number;
   archetype?: EnemyArchetype | 'player';
+  meleeWeapon?: MeleeWeaponId;
+  rangedWeapon?: RangedWeaponId;
+  gunFlashTimer?: number;
 }
 
 export interface RigState {
@@ -604,6 +608,131 @@ export function updateRigAndDraw(
       g.lineTo(rig.scarfNodes[i].x, rig.scarfNodes[i].y + 8 * s + i * 2.5);
     }
     g.stroke({ width: 5 * s, color: appearance.glowColor, alpha: 0.85, cap: 'round', join: 'round' });
+  }
+
+  // Equipped Melee & Ranged Weapons for players
+  if (appearance.archetype === 'player') {
+    const mw = appearance.meleeWeapon ?? 'sword';
+    const rw = appearance.rangedWeapon ?? 'dual_handguns';
+    const shootingNow = (appearance.gunFlashTimer ?? 0) > 0;
+    const isMeleeSwinging =
+      action === 'light1' ||
+      action === 'light2' ||
+      action === 'light3' ||
+      action === 'heavy' ||
+      action === 'airSlam';
+    const fh = frontArm.end;
+    const fe = frontArm.mid;
+    const bh = backArm.end;
+    const be = backArm.mid;
+    const handAngle = Math.atan2(fh.y - fe.y, fh.x - fe.x);
+    const backAngle = Math.atan2(bh.y - be.y, bh.x - be.x);
+
+    if (shootingNow) {
+      // Draw ranged weapon aim & bright muzzle flash
+      const muzzleDist = rw === 'machine_gun' ? 24 * s : rw === 'fast_shotgun' ? 26 * s : 14 * s;
+      const mx = fh.x + facing * muzzleDist;
+      const my = fh.y - 2 * s;
+
+      g.moveTo(fh.x, fh.y - 2 * s).lineTo(mx, my);
+      g.stroke({
+        width: (rw === 'fast_shotgun' ? 4.4 : rw === 'machine_gun' ? 3.8 : 3.0) * s,
+        color: 0xe2e8f0,
+        alpha: 0.98,
+        cap: 'round',
+      });
+
+      if (rw === 'dual_handguns') {
+        const bmx = bh.x + facing * 13 * s;
+        const bmy = bh.y - 2 * s;
+        g.moveTo(bh.x, bh.y - 2 * s).lineTo(bmx, bmy);
+        g.stroke({ width: 2.8 * s, color: 0xe2e8f0, alpha: 0.92, cap: 'round' });
+        glowG.circle(bmx, bmy, 7 * s).fill({ color: 0xfef08a, alpha: 0.72 });
+      }
+
+      glowG.circle(mx, my, 9 * s).fill({ color: 0xfef08a, alpha: 0.82 });
+      glowG.moveTo(mx, my).lineTo(mx + facing * 14 * s, my);
+      glowG.stroke({ width: 3 * s, color: appearance.glowColor, alpha: 0.75, cap: 'round' });
+    } else if (mw === 'sword') {
+      const bladeAngle = isMeleeSwinging ? handAngle - facing * 0.15 : handAngle - facing * 0.45;
+      const tipX = fh.x + Math.cos(bladeAngle) * 34 * s;
+      const tipY = fh.y + Math.sin(bladeAngle) * 34 * s;
+      g.moveTo(fh.x, fh.y).lineTo(tipX, tipY);
+      g.stroke({ width: 2.8 * s, color: 0xf8fafc, alpha: 0.98, cap: 'round' });
+      glowG.moveTo(fh.x, fh.y).lineTo(tipX, tipY);
+      glowG.stroke({ width: 6.2 * s, color: appearance.glowColor, alpha: isMeleeSwinging ? 0.85 : 0.42, cap: 'round' });
+      // Crossguard
+      const gx = Math.cos(bladeAngle + Math.PI / 2) * 5.5 * s;
+      const gy = Math.sin(bladeAngle + Math.PI / 2) * 5.5 * s;
+      g.moveTo(fh.x - gx, fh.y - gy).lineTo(fh.x + gx, fh.y + gy);
+      g.stroke({ width: 2.4 * s, color: appearance.glowColor, alpha: 0.95, cap: 'round' });
+    } else if (mw === 'staff') {
+      const staffAngle = isMeleeSwinging
+        ? action === 'light3'
+          ? time * 26 * facing
+          : handAngle
+        : -0.55 * facing;
+      const halfLen = 28 * s;
+      const ax = fh.x - Math.cos(staffAngle) * halfLen * 0.72;
+      const ay = fh.y - Math.sin(staffAngle) * halfLen * 0.72;
+      const bx = fh.x + Math.cos(staffAngle) * halfLen * 1.15;
+      const by = fh.y + Math.sin(staffAngle) * halfLen * 1.15;
+      g.moveTo(ax, ay).lineTo(bx, by);
+      g.stroke({ width: 3.2 * s, color: 0xe2e8f0, alpha: 0.96, cap: 'round' });
+      glowG.moveTo(ax, ay).lineTo(bx, by);
+      glowG.stroke({ width: 6.5 * s, color: appearance.glowColor, alpha: isMeleeSwinging ? 0.8 : 0.36, cap: 'round' });
+      glowG.circle(ax, ay, 4.2 * s).fill({ color: appearance.glowColor, alpha: 0.85 });
+      glowG.circle(bx, by, 4.8 * s).fill({ color: appearance.glowColor, alpha: 0.9 });
+    } else if (mw === 'umbrella') {
+      const openCanopy = isMeleeSwinging || action === 'fall' || action === 'block';
+      const uAngle = openCanopy
+        ? action === 'fall'
+          ? -Math.PI / 2
+          : handAngle
+        : handAngle - facing * 0.25;
+      const tipX = fh.x + Math.cos(uAngle) * 32 * s;
+      const tipY = fh.y + Math.sin(uAngle) * 32 * s;
+      g.moveTo(fh.x, fh.y).lineTo(tipX, tipY);
+      g.stroke({ width: 2.5 * s, color: 0xf1f5f9, alpha: 0.96, cap: 'round' });
+
+      if (openCanopy) {
+        const perp = uAngle + Math.PI / 2;
+        const ribBaseX = fh.x + Math.cos(uAngle) * 20 * s;
+        const ribBaseY = fh.y + Math.sin(uAngle) * 20 * s;
+        const span = 18 * s;
+        const leftEdgeX = ribBaseX + Math.cos(perp) * span;
+        const leftEdgeY = ribBaseY + Math.sin(perp) * span;
+        const rightEdgeX = ribBaseX - Math.cos(perp) * span;
+        const rightEdgeY = ribBaseY - Math.sin(perp) * span;
+        g.poly([tipX, tipY, leftEdgeX, leftEdgeY, rightEdgeX, rightEdgeY]).fill({
+          color: appearance.glowColor,
+          alpha: 0.72,
+        });
+        g.poly([tipX, tipY, leftEdgeX, leftEdgeY, rightEdgeX, rightEdgeY]).stroke({
+          width: 2.2 * s,
+          color: 0xffffff,
+          alpha: 0.92,
+        });
+        glowG.poly([tipX, tipY, leftEdgeX, leftEdgeY, rightEdgeX, rightEdgeY]).fill({
+          color: appearance.glowColor,
+          alpha: 0.45,
+        });
+      } else {
+        glowG.moveTo(fh.x + Math.cos(uAngle) * 14 * s, fh.y + Math.sin(uAngle) * 14 * s).lineTo(tipX, tipY);
+        glowG.stroke({ width: 5.5 * s, color: appearance.glowColor, alpha: 0.65, cap: 'round' });
+      }
+    } else if (mw === 'dual_daggers') {
+      const fTipX = fh.x + Math.cos(handAngle) * 17 * s;
+      const fTipY = fh.y + Math.sin(handAngle) * 17 * s;
+      const bTipX = bh.x + Math.cos(backAngle) * 16 * s;
+      const bTipY = bh.y + Math.sin(backAngle) * 16 * s;
+      g.moveTo(fh.x, fh.y).lineTo(fTipX, fTipY);
+      g.moveTo(bh.x, bh.y).lineTo(bTipX, bTipY);
+      g.stroke({ width: 2.5 * s, color: 0xf8fafc, alpha: 0.98, cap: 'round' });
+      glowG.moveTo(fh.x, fh.y).lineTo(fTipX, fTipY);
+      glowG.moveTo(bh.x, bh.y).lineTo(bTipX, bTipY);
+      glowG.stroke({ width: 5.4 * s, color: appearance.glowColor, alpha: isMeleeSwinging ? 0.9 : 0.46, cap: 'round' });
+    }
   }
 
   // Subtle weapon/fist highlight on active attack frames

@@ -3,34 +3,76 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Check,
   Copy,
+  Gamepad2,
   Globe,
   LogIn,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
+  Shuffle,
+  Sparkles,
   Trophy,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { MmtmBackground } from './components/MmtmBackground';
+import { MmtmControlsPanel } from './components/MmtmControlsPanel';
 import { FIGHTER_COLORS } from './game/colors';
 import { StickFighterEngine } from './game/engine';
+import {
+  formatInputSourceLabel,
+  listConnectedGamepads,
+  parseGamepadIndex,
+  type ConnectedGamepadInfo,
+  type InputSourceId,
+} from './game/gamepad';
+import {
+  DEFAULT_MMTM_SETTINGS,
+  loadMmtmSettings,
+  saveMmtmSettings,
+  type MmtmMode,
+  type MmtmSettings,
+} from './game/mmtm';
 import { STAGE_THEMES } from './game/stages';
 import { RARITY_COLORS } from './game/stats';
-import { loadRecords, setFighterColorsPreference, setMutedPreference } from './game/storage';
+import {
+  clearSyncedLocalRuns,
+  deleteLocalRun,
+  loadLocalRuns,
+  loadRecords,
+  recordLocalRun,
+  setFighterColorsPreference,
+  setMutedPreference,
+  setPlayerInputsPreference,
+  setPlayerWeaponsPreference,
+  updateLocalRunSyncState,
+} from './game/storage';
 import type {
   FighterColorId,
   GameMode,
   GameState,
   HudSnapshot,
   LocalRecords,
+  LocalRunEntry,
   PlayerHudInfo,
+  PlayerSlot,
   RunSummary,
 } from './game/types';
 import {
+  getMeleeWeaponDef,
+  getRangedWeaponDef,
+  MELEE_WEAPONS,
+  RANGED_WEAPONS,
+  type MeleeWeaponId,
+  type RangedWeaponId,
+} from './game/weapons';
+import {
   fetchProfile,
+  fetchServerHealth,
   submitRunToLeaderboard,
   type LeaderboardCategory,
   type PlayerProfile,
@@ -63,7 +105,15 @@ function formatOnlineModeLabel(mode: OnlineMode): string {
   }
 }
 
-type MenuTab = 'survival' | 'story' | 'roguelike' | 'coop' | 'pvp' | 'online';
+function shortInputLabel(source?: InputSourceId): string {
+  if (!source) return '';
+  if (source === 'keyboard_p1' || source === 'auto') return 'KB WASD';
+  if (source === 'keyboard_p2') return 'KB Arrows';
+  const idx = parseGamepadIndex(source);
+  return idx !== null ? `Pad #${idx + 1}` : '';
+}
+
+type MenuTab = 'survival' | 'story' | 'roguelike' | 'coop' | 'pvp' | 'online' | 'mmtm';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE_MENU',
@@ -71,8 +121,11 @@ const INITIAL_HUD: HudSnapshot = {
   players: [
     {
       slot: 1,
+      inputSource: 'keyboard_p1',
       colorHex: '#38bdf8',
       colorName: 'Neon Blue',
+      meleeWeapon: 'sword',
+      rangedWeapon: 'dual_handguns',
       hp: 100,
       maxHp: 100,
       shield: 0,
@@ -85,6 +138,7 @@ const INITIAL_HUD: HudSnapshot = {
       critChancePct: 12,
       cursePct: 0,
       downed: false,
+      pvpEliminated: false,
       bleedoutRemaining: 0,
       reviveProgress: 0,
       pvpWins: 0,
@@ -97,6 +151,11 @@ const INITIAL_HUD: HudSnapshot = {
   maxCombo: 0,
   kills: 0,
   score: 0,
+  scoreMultiplier: 1,
+  jackpotMeter: 0,
+  stageAccentHex: '#ef4444',
+  stageBgHex: '#0b0d12',
+  activeReward: null,
   elapsedSeconds: 0,
   waveOrStage: 1,
   stageTitle: 'Ash Ink Dojo',
@@ -116,12 +175,16 @@ function PlayerVitalCard({
   isPvp,
   isRoguelike,
   isOnline,
+  isMultiPlayer,
+  compact,
   roundsToWin,
 }: {
   player: PlayerHudInfo;
   isPvp: boolean;
   isRoguelike: boolean;
   isOnline: boolean;
+  isMultiPlayer: boolean;
+  compact?: boolean;
   roundsToWin: number;
 }) {
   const hpPct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
@@ -131,47 +194,70 @@ function PlayerVitalCard({
       : 0;
   const energyPct = Math.max(0, Math.min(100, (player.energy / Math.max(1, player.maxEnergy)) * 100));
   const surgeReady = player.energy >= player.maxEnergy;
-  const surgeKey = !isOnline && player.slot === 2 ? 'KP3' : 'L';
+  const isPad = parseGamepadIndex(player.inputSource ?? 'keyboard_p1') !== null;
+  const surgeKey = isPad ? 'RT' : !isOnline && player.inputSource === 'keyboard_p2' ? 'KP3' : 'L';
+  const inputTag = isMultiPlayer && !isOnline ? shortInputLabel(player.inputSource) : '';
 
   return (
-    <div className="w-60 md:w-72 bg-[#0e1118]/82 backdrop-blur-sm border border-slate-800/90 rounded-lg p-3">
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-xs font-semibold tracking-wide flex items-center gap-1.5 truncate" style={{ color: player.colorHex }}>
+    <div
+      className={`${
+        compact
+          ? 'w-72 md:w-[325px] p-3.5'
+          : 'w-80 lg:w-[380px] xl:w-[408px] p-4'
+      } bg-[#0e1118]/86 backdrop-blur-sm border border-slate-800/90 rounded-xl shadow-xl ${
+        player.pvpEliminated ? 'opacity-55' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between mb-2 gap-2">
+        <span
+          className={`${
+            compact ? 'text-xs' : 'text-sm'
+          } font-bold tracking-wide flex items-center gap-1.5 truncate`}
+          style={{ color: player.colorHex }}
+        >
           <span>P{player.slot}</span>
-          <span className="text-slate-400 font-normal truncate">
-            · {player.nickname || player.colorName}
+          <span className="text-slate-300 font-medium truncate">
+            · {player.nickname || inputTag || player.colorName}
           </span>
         </span>
-        {player.downed ? (
-          <span className="font-mono-num text-xs font-bold text-rose-400">
-            DOWNED ({player.bleedoutRemaining}s)
+        {player.pvpEliminated ? (
+          <span className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold text-rose-400 shrink-0`}>
+            KO
+          </span>
+        ) : player.downed ? (
+          <span className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold text-rose-400 shrink-0`}>
+            DOWN ({player.bleedoutRemaining}s)
           </span>
         ) : (
-          <span className="font-mono-num text-xs font-bold text-slate-100">
+          <span className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-extrabold text-white shrink-0`}>
             {player.hp} / {player.maxHp} HP
           </span>
         )}
       </div>
 
-      <div className="h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800 relative">
+      <div
+        className={`${
+          compact ? 'h-3' : 'h-4'
+        } w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800 relative`}
+      >
         <div
           className="h-full transition-[width] duration-100 ease-out"
           style={{
-            width: `${player.downed ? 0 : hpPct}%`,
+            width: `${player.downed || player.pvpEliminated ? 0 : hpPct}%`,
             backgroundColor: hpPct > 30 ? player.colorHex : '#ef4444',
           }}
         />
       </div>
 
       {player.maxShield > 0 && (
-        <div className="mt-1 flex items-center gap-2">
-          <div className="h-1 flex-1 bg-slate-900 rounded-sm overflow-hidden">
+        <div className="mt-1.5 flex items-center gap-2">
+          <div className={`${compact ? 'h-1.5' : 'h-2'} flex-1 bg-slate-900 rounded-sm overflow-hidden`}>
             <div
               className="h-full bg-sky-300 transition-[width] duration-100"
               style={{ width: `${shieldPct}%` }}
             />
           </div>
-          <span className="font-mono-num text-[11px] text-sky-300">
+          <span className="font-mono-num text-xs font-semibold text-sky-300">
             SHD {player.shield}
           </span>
         </div>
@@ -185,16 +271,22 @@ function PlayerVitalCard({
         </div>
       )}
 
-      <div className="flex items-baseline justify-between mt-2 mb-1">
-        <span className="text-xs text-slate-400">Vector Surge</span>
+      <div className="flex items-baseline justify-between mt-2.5 mb-1">
+        <span className={`${compact ? 'text-xs' : 'text-sm'} text-slate-300 font-medium`}>
+          Vector Surge
+        </span>
         <span
-          className="font-mono-num text-xs font-bold"
+          className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold`}
           style={{ color: surgeReady ? player.colorHex : '#94a3b8' }}
         >
           {surgeReady ? `READY [${surgeKey}]` : `${player.energy}%`}
         </span>
       </div>
-      <div className="h-1.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800">
+      <div
+        className={`${
+          compact ? 'h-2' : 'h-2.5'
+        } w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800`}
+      >
         <div
           className="h-full transition-[width] duration-100 ease-out"
           style={{
@@ -206,13 +298,13 @@ function PlayerVitalCard({
       </div>
 
       {isPvp ? (
-        <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-300">
-          <span>Rounds Won</span>
-          <div className="flex items-center gap-1.5 font-mono-num">
+        <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs md:text-sm text-slate-200">
+          <span>Rounds</span>
+          <div className="flex items-center gap-2 font-mono-num">
             {Array.from({ length: roundsToWin }).map((_, idx) => (
               <span
                 key={idx}
-                className="w-3.5 h-2 rounded-xs border border-slate-700"
+                className="w-4 h-2.5 rounded-xs border border-slate-700"
                 style={{
                   backgroundColor: idx < player.pvpWins ? player.colorHex : 'transparent',
                 }}
@@ -221,18 +313,25 @@ function PlayerVitalCard({
           </div>
         </div>
       ) : (
-        <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-2 text-xs text-slate-300 font-mono-num">
+        <div
+          className={`mt-2.5 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-2 ${
+            compact ? 'text-xs' : 'text-sm'
+          } text-slate-200 font-mono-num`}
+        >
           <span>DMG {player.baseDamage}</span>
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span>ARM {player.armorPct}%</span>
-          {isRoguelike && (
+          {(isRoguelike || !compact) && (
             <>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span>CRIT {player.critChancePct}%</span>
             </>
           )}
+          <span className={`w-full mt-1 ${compact ? 'text-[11px]' : 'text-xs'} text-sky-300/95 font-sans font-medium truncate`}>
+            {getMeleeWeaponDef(player.meleeWeapon).shortLabel} · {getRangedWeaponDef(player.rangedWeapon).shortLabel}
+          </span>
           {player.lastPickupLabel && (
-            <span className="w-full mt-1 text-amber-300 font-semibold truncate">
+            <span className="w-full mt-0.5 text-xs md:text-sm text-amber-300 font-semibold truncate">
               + {player.lastPickupLabel}
             </span>
           )}
@@ -246,25 +345,32 @@ function ColorSwatchPicker({
   label,
   selected,
   disabledColor,
+  disabledColors,
+  compact,
   onSelect,
 }: {
-  label: string;
+  label?: string;
   selected: FighterColorId;
   disabledColor?: FighterColorId;
+  disabledColors?: FighterColorId[];
+  compact?: boolean;
   onSelect: (id: FighterColorId) => void;
 }) {
   return (
     <div>
-      <div className="flex items-baseline justify-between mb-2">
-        <span className="text-xs font-semibold text-slate-200">{label}</span>
-        <span className="text-xs text-slate-400">
-          {FIGHTER_COLORS.find((c) => c.id === selected)?.name}
-        </span>
-      </div>
-      <div className="grid grid-cols-6 gap-2">
+      {label && (
+        <div className="flex items-baseline justify-between mb-1.5">
+          <span className="text-xs font-semibold text-slate-200">{label}</span>
+          <span className="text-xs text-slate-400">
+            {FIGHTER_COLORS.find((c) => c.id === selected)?.name}
+          </span>
+        </div>
+      )}
+      <div className={`grid grid-cols-6 ${compact ? 'gap-1.5' : 'gap-2'}`}>
         {FIGHTER_COLORS.map((col) => {
           const isSelected = col.id === selected;
-          const isTaken = disabledColor === col.id;
+          const isTaken =
+            disabledColor === col.id || Boolean(disabledColors?.includes(col.id));
           return (
             <button
               key={col.id}
@@ -272,8 +378,10 @@ function ColorSwatchPicker({
               disabled={isTaken}
               onClick={() => onSelect(col.id)}
               title={isTaken ? `${col.name} (In Use)` : col.name}
-              aria-label={`${label}: ${col.name}`}
-              className={`h-10 rounded-md border flex items-center justify-center transition-all cursor-pointer ${
+              aria-label={`${label ?? 'Color'}: ${col.name}`}
+              className={`${
+                compact ? 'h-8' : 'h-10'
+              } rounded-md border flex items-center justify-center transition-all cursor-pointer ${
                 isSelected
                   ? 'border-white bg-slate-800 scale-[1.03]'
                   : isTaken
@@ -282,7 +390,7 @@ function ColorSwatchPicker({
               }`}
             >
               <span
-                className="w-4 h-4 rounded-xs"
+                className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} rounded-xs`}
                 style={{
                   backgroundColor: col.hex,
                   boxShadow: isSelected ? `0 0 12px ${col.hex}` : 'none',
@@ -296,24 +404,196 @@ function ColorSwatchPicker({
   );
 }
 
+const INPUT_OPTIONS: InputSourceId[] = [
+  'keyboard_p1',
+  'keyboard_p2',
+  'gamepad:0',
+  'gamepad:1',
+  'gamepad:2',
+  'gamepad:3',
+];
+
+function ControllerSlotSelector({
+  slotIndex,
+  value,
+  colorHex,
+  colorName,
+  connectedPads,
+  detectingSlot,
+  onStartDetect,
+  onCancelDetect,
+  onChange,
+  showKeyboardOptions = true,
+  allowAuto = false,
+}: {
+  slotIndex: number;
+  value: InputSourceId;
+  colorHex: string;
+  colorName: string;
+  connectedPads: ConnectedGamepadInfo[];
+  detectingSlot: number | null;
+  onStartDetect: (slotIndex: number) => void;
+  onCancelDetect: () => void;
+  onChange: (source: InputSourceId) => void;
+  showKeyboardOptions?: boolean;
+  allowAuto?: boolean;
+}) {
+  const isDetecting = detectingSlot === slotIndex;
+  const padIdx = parseGamepadIndex(value);
+  const matchedPad = padIdx !== null ? connectedPads.find((p) => p.index === padIdx) : null;
+
+  const options = INPUT_OPTIONS.filter((opt) => {
+    if (!showKeyboardOptions && (opt === 'keyboard_p1' || opt === 'keyboard_p2')) return false;
+    return true;
+  });
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2 min-w-0">
+        <span
+          className="w-2.5 h-2.5 rounded-xs shrink-0"
+          style={{ backgroundColor: colorHex }}
+        />
+        <span className="text-xs font-semibold text-white">P{slotIndex + 1}</span>
+        <span className="text-xs text-slate-400 truncate">· {colorName}</span>
+        {matchedPad && (
+          <span
+            className={`text-[11px] truncate ${
+              matchedPad.isActiveNow ? 'text-emerald-400 font-semibold' : 'text-sky-400'
+            }`}
+          >
+            · {matchedPad.displayName}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <select
+          aria-label={`Player ${slotIndex + 1} Input Controller`}
+          value={value}
+          onChange={(e) => onChange(e.target.value as InputSourceId)}
+          className="h-7 px-2 rounded bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-slate-200 cursor-pointer"
+        >
+          {allowAuto && <option value="auto">Keyboard + Pad #1</option>}
+          {options.map((opt) => {
+            const pIdx = parseGamepadIndex(opt);
+            const pad = pIdx !== null ? connectedPads.find((g) => g.index === pIdx) : null;
+            const suffix =
+              pIdx !== null ? (pad ? ` · Connected` : ` · Ready`) : '';
+            return (
+              <option key={opt} value={opt}>
+                {formatInputSourceLabel(opt)}
+                {suffix}
+              </option>
+            );
+          })}
+        </select>
+
+        {isDetecting ? (
+          <button
+            type="button"
+            onClick={onCancelDetect}
+            className="h-7 px-2.5 rounded bg-amber-500 text-slate-950 text-[11px] font-bold animate-pulse cursor-pointer whitespace-nowrap"
+          >
+            Press Any Button…
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onStartDetect(slotIndex)}
+            title="Press any button on an XInput controller to assign it to this player"
+            className="h-7 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <Gamepad2 className="w-3 h-3 text-sky-400" />
+            <span>Detect</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<StickFighterEngine | null>(null);
+  const mmtmCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [records, setRecords] = useState<LocalRecords>(() => loadRecords());
+  const [localRuns, setLocalRuns] = useState<LocalRunEntry[]>(() => loadLocalRuns());
+  const [dbAvailable, setDbAvailable] = useState<boolean>(true);
+  const dbAvailableRef = useRef(true);
+
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [draftCursor, setDraftCursor] = useState<0 | 1 | 2>(0);
+  const draftCursorRef = useRef<0 | 1 | 2>(0);
 
   const [menuTab, setMenuTab] = useState<MenuTab>('survival');
   const [coopSubMode, setCoopSubMode] = useState<
     'coop_survival' | 'coop_story' | 'coop_roguelike'
   >('coop_roguelike');
-  const [p1Color, setP1Color] = useState<FighterColorId>(() => loadRecords().p1Color);
-  const [p2Color, setP2Color] = useState<FighterColorId>(() => {
+  const [localPlayerCount, setLocalPlayerCount] = useState<2 | 3 | 4>(2);
+
+  const [playerColors, setPlayerColors] = useState<
+    [FighterColorId, FighterColorId, FighterColorId, FighterColorId]
+  >(() => {
     const rec = loadRecords();
-    return rec.p2Color === rec.p1Color ? 'red' : rec.p2Color;
+    const base = rec.playerColors;
+    if (base && base.length >= 4) {
+      return [base[0], base[1], base[2], base[3]];
+    }
+    const c1 = rec.p1Color;
+    const c2 = rec.p2Color === c1 ? 'red' : rec.p2Color;
+    const unused = FIGHTER_COLORS.map((c) => c.id).filter((id) => id !== c1 && id !== c2);
+    return [c1, c2, unused[0] ?? 'green', unused[1] ?? 'yellow'];
   });
+
+  const [playerInputs, setPlayerInputs] = useState<
+    [InputSourceId, InputSourceId, InputSourceId, InputSourceId]
+  >(() => {
+    const rec = loadRecords();
+    const saved = rec.playerInputs;
+    if (saved && saved.length >= 4) {
+      return [saved[0], saved[1], saved[2], saved[3]];
+    }
+    return ['keyboard_p1', 'keyboard_p2', 'gamepad:1', 'gamepad:2'];
+  });
+
+  const [playerMeleeWeapons, setPlayerMeleeWeapons] = useState<
+    [MeleeWeaponId, MeleeWeaponId, MeleeWeaponId, MeleeWeaponId]
+  >(() => {
+    const rec = loadRecords();
+    const saved = rec.playerMeleeWeapons;
+    if (saved && saved.length >= 4) {
+      return [saved[0], saved[1], saved[2], saved[3]];
+    }
+    return ['sword', 'staff', 'umbrella', 'dual_daggers'];
+  });
+
+  const [playerRangedWeapons, setPlayerRangedWeapons] = useState<
+    [RangedWeaponId, RangedWeaponId, RangedWeaponId, RangedWeaponId]
+  >(() => {
+    const rec = loadRecords();
+    const saved = rec.playerRangedWeapons;
+    if (saved && saved.length >= 4) {
+      return [saved[0], saved[1], saved[2], saved[3]];
+    }
+    return ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'];
+  });
+
+  const [mmtmSettings, setMmtmSettings] = useState<MmtmSettings>(() => loadMmtmSettings());
+  const [effectiveMmtmMode, setEffectiveMmtmMode] = useState<MmtmMode>(
+    () => loadMmtmSettings().mode,
+  );
+  const [displayScore, setDisplayScore] = useState(0);
+  const [scoreFlash, setScoreFlash] = useState(false);
+
+  const [connectedPads, setConnectedPads] = useState<ConnectedGamepadInfo[]>(() =>
+    listConnectedGamepads(),
+  );
+  const [detectingSlot, setDetectingSlot] = useState<number | null>(null);
+
   const [pvpRoundsToWin, setPvpRoundsToWin] = useState<2 | 3>(2);
   const [pvpThemeIndex, setPvpThemeIndex] = useState<number>(0);
 
@@ -327,6 +607,10 @@ export default function App() {
     'idle' | 'submitting' | 'submitted' | 'error'
   >('idle');
   const [submissionMessage, setSubmissionMessage] = useState<string | null>(null);
+  const [lastLocalRunId, setLastLocalRunId] = useState<string | null>(null);
+  const [submittingRunId, setSubmittingRunId] = useState<string | null>(null);
+  const [submittingAll, setSubmittingAll] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Online Multiplayer state
   const onlineClientRef = useRef<OnlineClient | null>(null);
@@ -350,21 +634,206 @@ export default function App() {
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const handleSubmitRun = async (runSummary: RunSummary) => {
+  const p1Color = playerColors[0];
+  const p2Color = playerColors[1];
+
+  useEffect(() => {
+    draftCursorRef.current = draftCursor;
+  }, [draftCursor]);
+
+  useEffect(() => {
+    setDraftCursor(0);
+  }, [gameState, hud.draftPrompt?.playerSlot, hud.level]);
+
+  useEffect(() => {
+    dbAvailableRef.current = dbAvailable;
+  }, [dbAvailable]);
+
+  // Check backend database availability once on startup
+  useEffect(() => {
+    fetchServerHealth().then((health) => {
+      if (health) {
+        setDbAvailable(health.databaseConfigured);
+      } else {
+        setDbAvailable(false);
+      }
+    });
+  }, []);
+
+  // Poll connected XInput controllers & listen for connect/disconnect while in Title Menu
+  useEffect(() => {
+    if (gameState !== 'TITLE_MENU') {
+      setDetectingSlot(null);
+      return;
+    }
+
+    const refreshPads = () => {
+      const pads = listConnectedGamepads();
+      setConnectedPads(pads);
+
+      if (detectingSlot !== null) {
+        const active = pads.find((p) => p.isActiveNow);
+        if (active) {
+          const targetSource = `gamepad:${active.index}` as InputSourceId;
+          setPlayerInputs((prev) => {
+            const next: [InputSourceId, InputSourceId, InputSourceId, InputSourceId] = [
+              ...prev,
+            ] as [InputSourceId, InputSourceId, InputSourceId, InputSourceId];
+            const existingIdx = next.findIndex((s, i) => i !== detectingSlot && s === targetSource);
+            if (existingIdx !== -1) {
+              next[existingIdx] = next[detectingSlot];
+            }
+            next[detectingSlot] = targetSource;
+            setRecords(setPlayerInputsPreference(next));
+            return next;
+          });
+          setDetectingSlot(null);
+        }
+      }
+    };
+
+    refreshPads();
+    const timer = setInterval(refreshPads, detectingSlot !== null ? 70 : 280);
+    window.addEventListener('gamepadconnected', refreshPads);
+    window.addEventListener('gamepaddisconnected', refreshPads);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('gamepadconnected', refreshPads);
+      window.removeEventListener('gamepaddisconnected', refreshPads);
+    };
+  }, [gameState, detectingSlot]);
+
+  // Sync P1 preferred controller for Online mode as well
+  useEffect(() => {
+    const p1Input = playerInputs[0];
+    engineRef.current?.setOnlineInputSource(p1Input === 'keyboard_p1' ? 'auto' : p1Input);
+  }, [playerInputs]);
+
+  // Sync MMTM visual state & overlay opacity into Pixi middle layer
+  useEffect(() => {
+    const activeMode = mmtmSettings.dynamicMode ? effectiveMmtmMode : mmtmSettings.mode;
+    engineRef.current?.setMmtmVisualState(
+      mmtmSettings.enabled,
+      activeMode,
+      mmtmSettings.overlayOpacity,
+    );
+  }, [
+    mmtmSettings.enabled,
+    mmtmSettings.mode,
+    mmtmSettings.dynamicMode,
+    effectiveMmtmMode,
+    mmtmSettings.overlayOpacity,
+  ]);
+
+  // Animated rolling arcade score counter
+  useEffect(() => {
+    if (hud.score === 0) {
+      setDisplayScore(0);
+      setScoreFlash(false);
+      return;
+    }
+    if (displayScore === hud.score) {
+      const clearTimer = window.setTimeout(() => setScoreFlash(false), 240);
+      return () => window.clearTimeout(clearTimer);
+    }
+
+    setScoreFlash(true);
+    const timer = window.setInterval(() => {
+      setDisplayScore((prev) => {
+        if (prev >= hud.score) return hud.score;
+        const diff = hud.score - prev;
+        const step = Math.max(1, Math.ceil(diff * 0.28));
+        return prev + step >= hud.score ? hud.score : prev + step;
+      });
+    }, 24);
+    return () => window.clearInterval(timer);
+  }, [hud.score, displayScore]);
+
+  const submitQueuedRun = useCallback(async (runEntry: LocalRunEntry) => {
+    if (!auth.currentUser) return null;
+    const res = await submitRunToLeaderboard(runEntry);
+    updateLocalRunSyncState(runEntry.id, true);
+    setLocalRuns(loadLocalRuns());
+    setProfile(res.profile);
+    return res.profile;
+  }, []);
+
+  const handleSubmitRun = async (runSummary: RunSummary, localRunId?: string | null) => {
     if (runSummary.mode === 'pvp' || !auth.currentUser) return;
     setSubmissionState('submitting');
     setSubmissionMessage(null);
     try {
       const res = await submitRunToLeaderboard(runSummary);
       setProfile(res.profile);
+      if (localRunId) {
+        updateLocalRunSyncState(localRunId, true);
+        setLocalRuns(loadLocalRuns());
+      }
+      setDbAvailable(true);
       setSubmissionState('submitted');
       setSubmissionMessage('Run verified and posted to global leaderboards.');
     } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to post run to global leaderboards.';
+      if (localRunId) {
+        updateLocalRunSyncState(localRunId, false, msg);
+        setLocalRuns(loadLocalRuns());
+      }
       setSubmissionState('error');
       setSubmissionMessage(
-        err instanceof Error ? err.message : 'Unable to post run to global leaderboards.',
+        `${msg} Saved locally — submit later from Leaderboards.`,
       );
     }
+  };
+
+  const handleSubmitLocalRun = async (runId: string) => {
+    const entry = loadLocalRuns().find((r) => r.id === runId);
+    if (!entry || entry.synced || !auth.currentUser) return;
+    setSubmittingRunId(runId);
+    setSyncError(null);
+    try {
+      await submitQueuedRun(entry);
+      setDbAvailable(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to submit run.';
+      updateLocalRunSyncState(runId, false, msg);
+      setLocalRuns(loadLocalRuns());
+      setSyncError(msg);
+    } finally {
+      setSubmittingRunId(null);
+    }
+  };
+
+  const handleSubmitAllPending = async () => {
+    if (!auth.currentUser) return;
+    const pending = loadLocalRuns().filter((r) => !r.synced);
+    if (pending.length === 0) return;
+
+    setSubmittingAll(true);
+    setSyncError(null);
+    try {
+      for (const entry of pending) {
+        try {
+          await submitQueuedRun(entry);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Submission paused on server error.';
+          updateLocalRunSyncState(entry.id, false, msg);
+          setLocalRuns(loadLocalRuns());
+          setSyncError(msg);
+          break;
+        }
+      }
+    } finally {
+      setSubmittingAll(false);
+    }
+  };
+
+  const handleDeleteLocalRun = (runId: string) => {
+    setLocalRuns(deleteLocalRun(runId));
+  };
+
+  const handleClearSyncedRuns = () => {
+    setLocalRuns(clearSyncedLocalRuns());
   };
 
   const refreshPublicRooms = useCallback(async () => {
@@ -409,13 +878,38 @@ export default function App() {
       {
         onHudUpdate: (snap) => setHud(snap),
         onStateChange: (st) => setGameState(st),
+        onDraftGamepadNav: (action) => {
+          if (action === 'left') {
+            setDraftCursor((c) => ((c + 2) % 3) as 0 | 1 | 2);
+          } else if (action === 'right') {
+            setDraftCursor((c) => ((c + 1) % 3) as 0 | 1 | 2);
+          } else if (action === 'confirm') {
+            engineRef.current?.selectDraftChoice(draftCursorRef.current);
+          }
+        },
         onGameOver: (runSummary) => {
           setSummary(runSummary);
           setRecords(loadRecords());
           setSubmissionState('idle');
           setSubmissionMessage(null);
-          if (runSummary.mode !== 'pvp' && auth.currentUser) {
-            void handleSubmitRun(runSummary);
+          setLastLocalRunId(null);
+
+          if (runSummary.mode !== 'pvp') {
+            const saved = recordLocalRun(runSummary);
+            setLocalRuns(loadLocalRuns());
+            setLastLocalRunId(saved?.id ?? null);
+
+            if (auth.currentUser && dbAvailableRef.current) {
+              void handleSubmitRun(runSummary, saved?.id ?? null);
+            } else if (!dbAvailableRef.current) {
+              setSubmissionMessage(
+                'Online leaderboard unavailable — score saved locally for later submission.',
+              );
+            } else {
+              setSubmissionMessage(
+                'Score saved locally on this device. Sign in anytime to submit queued runs.',
+              );
+            }
           }
         },
       },
@@ -425,6 +919,11 @@ export default function App() {
     );
 
     engineRef.current = engine;
+    const initMmtm = loadMmtmSettings();
+    engine.setMmtmVisualState(initMmtm.enabled, initMmtm.mode, initMmtm.overlayOpacity);
+    if (mmtmCanvasRef.current) {
+      engine.setMmtmCanvas(mmtmCanvasRef.current);
+    }
     void engine.init().catch((err) => {
       console.error('Failed to initialize graphics renderer:', err);
     });
@@ -494,17 +993,42 @@ export default function App() {
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
-    const isTwoPlayer = menuTab === 'coop' || menuTab === 'pvp' || menuTab === 'online';
+    const isLocalMulti = menuTab === 'coop' || menuTab === 'pvp';
+    const isTwoOnline = menuTab === 'online';
+    const previewCount = (isLocalMulti ? localPlayerCount : isTwoOnline ? 2 : 1) as PlayerSlot;
     const previewTheme =
       menuTab === 'pvp'
         ? pvpThemeIndex
         : menuTab === 'online'
           ? (onlineRoom?.pvpThemeIndex ?? (onlineMode === 'online_pvp' ? pvpThemeIndex : 0))
           : 0;
-    const previewP1 = onlineRoom?.players[0]?.color ?? p1Color;
-    const previewP2 = onlineRoom?.players[1]?.color ?? p2Color;
-    engineRef.current?.setPreviewAppearance(previewP1, previewP2, isTwoPlayer, previewTheme);
-  }, [gameState, menuTab, p1Color, p2Color, pvpThemeIndex, onlineMode, onlineRoom]);
+    const previewP1 = onlineRoom?.players[0]?.color ?? playerColors[0];
+    const previewP2 = onlineRoom?.players[1]?.color ?? playerColors[1];
+    const previewColors = isTwoOnline
+      ? [previewP1, previewP2, playerColors[2], playerColors[3]]
+      : [...playerColors];
+
+    engineRef.current?.setPreviewAppearance(
+      previewP1,
+      previewP2,
+      isLocalMulti || isTwoOnline,
+      previewTheme,
+      previewColors,
+      previewCount,
+      playerMeleeWeapons,
+      playerRangedWeapons,
+    );
+  }, [
+    gameState,
+    menuTab,
+    localPlayerCount,
+    playerColors,
+    playerMeleeWeapons,
+    playerRangedWeapons,
+    pvpThemeIndex,
+    onlineMode,
+    onlineRoom,
+  ]);
 
   const persistCallsign = (name: string) => {
     setOnlineNickname(name);
@@ -515,20 +1039,104 @@ export default function App() {
     }
   };
 
-  const handleSelectP1Color = (id: FighterColorId) => {
-    let nextP2 = p2Color;
-    if (nextP2 === id) {
-      nextP2 = FIGHTER_COLORS.find((c) => c.id !== id)?.id ?? 'red';
-      setP2Color(nextP2);
+  const handleUpdateMmtm = (next: MmtmSettings) => {
+    saveMmtmSettings(next);
+    setMmtmSettings(next);
+    if (!next.dynamicMode) {
+      setEffectiveMmtmMode(next.mode);
     }
-    setP1Color(id);
-    setRecords(setFighterColorsPreference(id, nextP2));
+    engineRef.current?.setMmtmVisualState(
+      next.enabled,
+      next.dynamicMode ? effectiveMmtmMode : next.mode,
+      next.overlayOpacity,
+    );
   };
 
-  const handleSelectP2Color = (id: FighterColorId) => {
-    if (id === p1Color) return;
-    setP2Color(id);
-    setRecords(setFighterColorsPreference(p1Color, id));
+  const handleToggleMmtm = () => {
+    handleUpdateMmtm({ ...mmtmSettings, enabled: !mmtmSettings.enabled });
+  };
+
+  const handleToggleMmtmDynamic = () => {
+    const nextDynamic = !mmtmSettings.dynamicMode;
+    handleUpdateMmtm({
+      ...mmtmSettings,
+      dynamicMode: nextDynamic,
+      enabled: nextDynamic ? true : mmtmSettings.enabled,
+    });
+  };
+
+  const handleResetMmtm = () => {
+    const next = { ...DEFAULT_MMTM_SETTINGS, enabled: mmtmSettings.enabled };
+    saveMmtmSettings(next);
+    setMmtmSettings(next);
+    setEffectiveMmtmMode(next.mode);
+    engineRef.current?.setMmtmVisualState(next.enabled, next.mode, next.overlayOpacity);
+  };
+
+  const handleSelectPlayerColor = (slotIndex: number, id: FighterColorId) => {
+    setPlayerColors((prev) => {
+      const next: [FighterColorId, FighterColorId, FighterColorId, FighterColorId] = [...prev] as [
+        FighterColorId,
+        FighterColorId,
+        FighterColorId,
+        FighterColorId,
+      ];
+      const existingOwner = next.findIndex((c, idx) => idx !== slotIndex && c === id);
+      if (existingOwner !== -1) {
+        next[existingOwner] = next[slotIndex];
+      }
+      next[slotIndex] = id;
+      setRecords(setFighterColorsPreference(next[0], next[1], next));
+      return next;
+    });
+  };
+
+  const handleSelectPlayerInput = (slotIndex: number, source: InputSourceId) => {
+    setPlayerInputs((prev) => {
+      const next: [InputSourceId, InputSourceId, InputSourceId, InputSourceId] = [...prev] as [
+        InputSourceId,
+        InputSourceId,
+        InputSourceId,
+        InputSourceId,
+      ];
+      if (source !== 'auto') {
+        const conflict = next.findIndex((s, i) => i !== slotIndex && s === source);
+        if (conflict !== -1) {
+          next[conflict] = next[slotIndex];
+        }
+      }
+      next[slotIndex] = source;
+      setRecords(setPlayerInputsPreference(next));
+      return next;
+    });
+  };
+
+  const handleSelectPlayerMelee = (slotIndex: number, weaponId: MeleeWeaponId) => {
+    setPlayerMeleeWeapons((prev) => {
+      const next: [MeleeWeaponId, MeleeWeaponId, MeleeWeaponId, MeleeWeaponId] = [...prev] as [
+        MeleeWeaponId,
+        MeleeWeaponId,
+        MeleeWeaponId,
+        MeleeWeaponId,
+      ];
+      next[slotIndex] = weaponId;
+      setRecords(setPlayerWeaponsPreference(next, playerRangedWeapons));
+      return next;
+    });
+  };
+
+  const handleSelectPlayerRanged = (slotIndex: number, weaponId: RangedWeaponId) => {
+    setPlayerRangedWeapons((prev) => {
+      const next: [RangedWeaponId, RangedWeaponId, RangedWeaponId, RangedWeaponId] = [...prev] as [
+        RangedWeaponId,
+        RangedWeaponId,
+        RangedWeaponId,
+        RangedWeaponId,
+      ];
+      next[slotIndex] = weaponId;
+      setRecords(setPlayerWeaponsPreference(playerMeleeWeapons, next));
+      return next;
+    });
   };
 
   const handleStartSelectedMode = () => {
@@ -538,11 +1146,20 @@ export default function App() {
     else if (menuTab === 'coop') mode = coopSubMode;
     else if (menuTab === 'pvp') mode = 'pvp';
 
+    const isMulti = menuTab === 'coop' || menuTab === 'pvp';
+    const playerCount = isMulti ? localPlayerCount : 1;
+
     setSummary(null);
+    setDisplayScore(0);
     engineRef.current?.startRun({
       mode,
-      p1Color,
-      p2Color,
+      playerCount,
+      p1Color: playerColors[0],
+      p2Color: playerColors[1],
+      playerColors: [...playerColors],
+      playerInputs: [...playerInputs],
+      playerMeleeWeapons: [...playerMeleeWeapons],
+      playerRangedWeapons: [...playerRangedWeapons],
       pvpRoundsToWin,
       pvpThemeIndex,
     });
@@ -628,6 +1245,7 @@ export default function App() {
     setSummary(null);
     setSubmissionState('idle');
     setSubmissionMessage(null);
+    setLastLocalRunId(null);
     setRecords(loadRecords());
     engineRef.current?.returnToTitle();
   };
@@ -654,14 +1272,17 @@ export default function App() {
     setLeaderboardOpen(true);
   };
 
-  const handleSignIn = async (submitAfterSummary?: RunSummary | null) => {
+  const handleSignIn = async (
+    submitAfterSummary?: RunSummary | null,
+    localId?: string | null,
+  ) => {
     setAuthBusy(true);
     try {
       await signInWithGoogle();
       const synced = await fetchProfile();
       setProfile(synced);
       if (submitAfterSummary && submitAfterSummary.mode !== 'pvp') {
-        await handleSubmitRun(submitAfterSummary);
+        await handleSubmitRun(submitAfterSummary, localId);
       }
     } catch {
       // Popup closed or cancelled by user
@@ -686,74 +1307,196 @@ export default function App() {
     onlineRoom?.players.find((m) => m.clientId !== onlineClientId) ?? null;
   const isOnlineHost = Boolean(onlineRoom && onlineRoom.hostClientId === onlineClientId);
 
-  const isTwoPlayerHud = hud.players.length > 1;
+  const isMultiPlayerHud = hud.players.length > 1;
+  const isCompactHud = hud.players.length >= 3;
   const isPvpHud = hud.mode === 'pvp';
   const isRoguelikeHud = hud.mode === 'roguelike' || hud.mode === 'coop_roguelike';
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
+  const pendingCount = localRuns.filter((r) => !r.synced).length;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0b0d12] text-slate-100">
-      <div ref={canvasHostRef} className="absolute inset-0 w-full h-full" />
+    <div className="relative w-screen h-screen overflow-hidden bg-[#07090f] text-slate-100">
+      <MmtmBackground
+        settings={mmtmSettings}
+        audio={engineRef.current?.audio ?? null}
+        stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
+        stageBgHex={hud.stageBgHex ?? '#0b0d12'}
+        onCanvasReady={(canvas) => {
+          mmtmCanvasRef.current = canvas;
+          engineRef.current?.setMmtmCanvas(canvas);
+        }}
+        onEffectiveModeChange={setEffectiveMmtmMode}
+      />
 
-      {/* Active Gameplay HUD */}
+      <div ref={canvasHostRef} className="relative z-10 w-full h-full" />
+
+      {/* Active Gameplay HUD — Wide & Evenly Distributed Arcade Header */}
       {gameState !== 'TITLE_MENU' && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 md:p-6">
-          <div className="flex items-start justify-between gap-4">
-            {hud.players[0] && (
-              <PlayerVitalCard
-                player={hud.players[0]}
-                isPvp={isPvpHud}
-                isRoguelike={isRoguelikeHud}
-                isOnline={isOnlineSession}
-                roundsToWin={hud.pvpRoundsToWin}
-              />
-            )}
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 md:p-5">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1.1fr_1.15fr] items-start gap-3.5 w-full">
+            {/* Left Column: P1 & P3 Vital Cards */}
+            <div className="flex flex-col gap-2">
+              {hud.players[0] && (
+                <PlayerVitalCard
+                  player={hud.players[0]}
+                  isPvp={isPvpHud}
+                  isRoguelike={isRoguelikeHud}
+                  isOnline={isOnlineSession}
+                  isMultiPlayer={isMultiPlayerHud}
+                  compact={isCompactHud}
+                  roundsToWin={hud.pvpRoundsToWin}
+                />
+              )}
+              {hud.players[2] && (
+                <PlayerVitalCard
+                  player={hud.players[2]}
+                  isPvp={isPvpHud}
+                  isRoguelike={isRoguelikeHud}
+                  isOnline={isOnlineSession}
+                  isMultiPlayer={isMultiPlayerHud}
+                  compact={isCompactHud}
+                  roundsToWin={hud.pvpRoundsToWin}
+                />
+              )}
+            </div>
 
-            <div className="flex flex-col items-center gap-2">
-              <div className="bg-[#0e1118]/82 backdrop-blur-sm border border-slate-800/90 rounded-lg px-4 py-2 text-center min-w-[260px]">
-                <div className="flex items-center justify-center gap-2.5 text-xs font-medium text-slate-300">
-                  <span className="font-semibold text-slate-100">
+            {/* Center Wide Scoreboard & Stage Marquee */}
+            <div className="flex flex-col items-center gap-2 w-full">
+              <div
+                className="w-full bg-[#0b0f18]/86 backdrop-blur-md border-2 rounded-xl px-4 py-2.5 shadow-2xl transition-all duration-150"
+                style={{
+                  borderColor: scoreFlash
+                    ? '#facc15'
+                    : (hud.jackpotMeter ?? 0) >= 80
+                      ? '#f59e0b'
+                      : 'rgba(51, 65, 85, 0.9)',
+                  boxShadow: scoreFlash
+                    ? '0 0 28px rgba(250, 204, 21, 0.35)'
+                    : `0 0 24px ${(hud.stageAccentHex ?? '#38bdf8')}1f`,
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold tracking-wide text-slate-300 border-b border-slate-800/90 pb-1.5">
+                  <span className="text-white font-display text-sm tracking-wide">
                     {isPvpHud
-                      ? `${isOnlineSession ? 'Online' : 'Local'} PvP · Round ${hud.pvpRound} (First to ${hud.pvpRoundsToWin})`
+                      ? `${isOnlineSession ? 'Online' : hud.players.length > 2 ? `${hud.players.length}P ` : 'Local'} PvP · Round ${hud.pvpRound} (First to ${hud.pvpRoundsToWin})`
                       : isRoguelikeHud
-                        ? `${isOnlineSession ? 'Online Co-Op ' : isTwoPlayerHud ? 'Co-Op ' : ''}Roguelike · Stage ${hud.waveOrStage}`
+                        ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Roguelike · Stage ${hud.waveOrStage}`
                         : hud.mode === 'survival' || hud.mode === 'coop_survival'
-                          ? `${isOnlineSession ? 'Online Co-Op ' : isTwoPlayerHud ? 'Co-Op ' : ''}Survival · Wave ${hud.waveOrStage}`
-                          : `${isOnlineSession ? 'Online Co-Op ' : isTwoPlayerHud ? 'Co-Op ' : ''}Story · Stage ${hud.waveOrStage}`}
+                          ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Survival · Wave ${hud.waveOrStage}`
+                          : `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Story · Stage ${hud.waveOrStage}`}
                   </span>
-                  <span className="text-slate-600" aria-hidden="true">/</span>
-                  <span>{hud.stageTitle}</span>
-                  <span className="text-slate-600" aria-hidden="true">/</span>
-                  <span className="font-mono-num text-sky-400 font-bold">
-                    {formatTime(hud.elapsedSeconds)}
-                  </span>
-                  {isOnlineSession && onlineLatencyMs !== null && (
-                    <>
-                      <span className="text-slate-600" aria-hidden="true">/</span>
-                      <span className="font-mono-num text-emerald-400">
-                        {onlineLatencyMs}ms
-                      </span>
-                    </>
-                  )}
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="font-semibold"
+                      style={{ color: hud.stageAccentHex ?? '#38bdf8' }}
+                    >
+                      {hud.stageTitle}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="font-mono-num text-sm text-sky-300 font-bold">
+                      {formatTime(hud.elapsedSeconds)}
+                    </span>
+                    {isOnlineSession && onlineLatencyMs !== null && (
+                      <>
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="font-mono-num text-emerald-400">
+                          {onlineLatencyMs}ms
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
+
                 {!isPvpHud && (
-                  <div className="mt-1 flex items-center justify-center gap-3 text-xs text-slate-400 font-mono-num">
-                    <span>Foes: {hud.enemiesRemaining}</span>
-                    <span className="text-slate-700" aria-hidden="true">·</span>
-                    <span>Kills: {hud.kills}</span>
-                    <span className="text-slate-700" aria-hidden="true">·</span>
-                    <span>Score: {hud.score.toLocaleString()}</span>
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3 items-center text-center">
+                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-widest text-slate-400 flex items-center justify-center gap-1.5">
+                        <span>Score</span>
+                        <span className="font-mono-num text-amber-300 font-bold">
+                          x{(hud.scoreMultiplier ?? 1).toFixed(2)}
+                        </span>
+                      </div>
+                      <div
+                        className={`font-display text-2xl md:text-3xl font-black font-mono-num leading-tight transition-transform duration-100 ${
+                          scoreFlash ? 'text-amber-300 scale-105' : 'text-white'
+                        }`}
+                      >
+                        {displayScore.toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-widest text-slate-400">
+                        Combo Chain
+                      </div>
+                      <div
+                        className={`font-display text-2xl md:text-3xl font-black font-mono-num leading-tight ${
+                          hud.combo >= 15
+                            ? 'text-amber-300'
+                            : hud.combo >= 5
+                              ? 'text-sky-300'
+                              : 'text-slate-200'
+                        }`}
+                      >
+                        {hud.combo}x
+                      </div>
+                      <div className="mt-1 h-1 w-full bg-slate-900 rounded-sm overflow-hidden">
+                        <div
+                          className="h-full bg-amber-400 transition-[width] duration-75"
+                          style={{ width: `${hud.comboTimerRatio * 100}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-widest text-slate-400">
+                        Kills · Foes
+                      </div>
+                      <div className="font-display text-xl md:text-2xl font-black font-mono-num text-emerald-300 leading-tight">
+                        {hud.kills}
+                        <span className="text-slate-500 mx-1 text-base">/</span>
+                        <span className="text-rose-300 text-lg">{hud.enemiesRemaining}</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                      <div className="flex items-center justify-between text-[10px] uppercase tracking-widest">
+                        <span
+                          className={
+                            (hud.jackpotMeter ?? 0) >= 80
+                              ? 'text-amber-300 font-bold animate-pulse'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {(hud.jackpotMeter ?? 0) >= 80 ? 'Spin Ready!' : 'Jackpot'}
+                        </span>
+                        <span className="font-mono-num text-amber-300 font-bold">
+                          {Math.round(hud.jackpotMeter ?? 0)}%
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800">
+                        <div
+                          className="h-full transition-[width] duration-150"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, hud.jackpotMeter ?? 0))}%`,
+                            background:
+                              'linear-gradient(90deg, #f59e0b 0%, #fde047 65%, #ffffff 100%)',
+                          }}
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
+
                 {isRoguelikeHud && (
                   <div className="mt-2 pt-1.5 border-t border-slate-800/80">
-                    <div className="flex items-center justify-between text-[11px] font-mono-num mb-1">
-                      <span className="text-sky-400 font-bold">LEVEL {hud.level}</span>
-                      <span className="text-slate-400">
+                    <div className="flex items-center justify-between text-xs font-mono-num mb-1">
+                      <span className="text-sky-300 font-bold">LEVEL {hud.level}</span>
+                      <span className="text-slate-300">
                         {hud.xp} / {hud.xpToNext} XP
                       </span>
                     </div>
-                    <div className="h-1.5 w-full bg-slate-900 rounded-sm overflow-hidden">
+                    <div className="h-2 w-full bg-slate-900 rounded-sm overflow-hidden">
                       <div
                         className="h-full bg-sky-400 transition-[width] duration-100"
                         style={{ width: `${xpPct}%` }}
@@ -764,16 +1507,16 @@ export default function App() {
               </div>
 
               {hud.boss && (
-                <div className="w-72 md:w-96 bg-[#0e1118]/88 backdrop-blur-sm border border-rose-900/70 rounded-lg px-3.5 py-2">
+                <div className="w-80 md:w-[440px] bg-[#0e1118]/90 backdrop-blur-sm border-2 border-rose-500/75 rounded-lg px-4 py-2 shadow-[0_0_24px_rgba(244,63,94,0.3)]">
                   <div className="flex items-baseline justify-between mb-1">
-                    <span className="font-display text-sm font-bold tracking-wide text-rose-300">
+                    <span className="font-display text-base font-bold tracking-wide text-rose-300 uppercase">
                       {hud.boss.name}
                     </span>
-                    <span className="font-mono-num text-xs text-rose-200">
+                    <span className="font-mono-num text-xs font-bold text-rose-200">
                       {hud.boss.hp} / {hud.boss.maxHp}
                     </span>
                   </div>
-                  <div className="h-2 w-full bg-slate-900 rounded-sm overflow-hidden">
+                  <div className="h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden">
                     <div
                       className="h-full bg-rose-500 transition-[width] duration-75"
                       style={{
@@ -785,50 +1528,74 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-start gap-2.5">
-              {isTwoPlayerHud && hud.players[1] ? (
-                <PlayerVitalCard
-                  player={hud.players[1]}
-                  isPvp={isPvpHud}
-                  isRoguelike={isRoguelikeHud}
-                  isOnline={isOnlineSession}
-                  roundsToWin={hud.pvpRoundsToWin}
-                />
+            {/* Right Column: P2/P4 Cards (or Enlarged Solo Peak Telemetry) + Quick Controls */}
+            <div className="flex items-start justify-end gap-3">
+              {isMultiPlayerHud && hud.players[1] ? (
+                <div className="flex flex-col gap-2">
+                  <PlayerVitalCard
+                    player={hud.players[1]}
+                    isPvp={isPvpHud}
+                    isRoguelike={isRoguelikeHud}
+                    isOnline={isOnlineSession}
+                    isMultiPlayer={isMultiPlayerHud}
+                    compact={isCompactHud}
+                    roundsToWin={hud.pvpRoundsToWin}
+                  />
+                  {hud.players[3] && (
+                    <PlayerVitalCard
+                      player={hud.players[3]}
+                      isPvp={isPvpHud}
+                      isRoguelike={isRoguelikeHud}
+                      isOnline={isOnlineSession}
+                      isMultiPlayer={isMultiPlayerHud}
+                      compact={isCompactHud}
+                      roundsToWin={hud.pvpRoundsToWin}
+                    />
+                  )}
+                </div>
               ) : (
-                <div className="bg-[#0e1118]/82 backdrop-blur-sm border border-slate-800/90 rounded-lg px-3.5 py-2.5 text-right min-w-[136px]">
-                  <div className="flex items-center justify-end gap-3 text-xs text-slate-400">
-                    <span>Kills</span>
-                    <span className="font-mono-num text-base font-bold text-slate-100">{hud.kills}</span>
+                <div className="hidden sm:block w-64 md:w-[290px] bg-[#0e1118]/86 backdrop-blur-sm border border-slate-800/90 rounded-xl p-4 text-right shadow-xl">
+                  <div className="text-xs uppercase tracking-wider font-semibold text-slate-400">
+                    Run Peak &amp; Telemetry
                   </div>
-                  <div className="mt-1 flex items-center justify-end gap-2">
-                    <span className="text-xs text-slate-400">Combo</span>
-                    <span
-                      className={`font-display text-2xl font-extrabold leading-none font-mono-num ${
-                        hud.combo >= 10
-                          ? 'text-amber-400'
-                          : hud.combo >= 4
-                            ? 'text-sky-400'
-                            : 'text-slate-300'
-                      }`}
-                    >
-                      {hud.combo}x
+                  <div className="mt-1.5 flex items-baseline justify-end gap-2.5 font-mono-num">
+                    <span className="text-sm text-slate-300">Max Combo</span>
+                    <span className="font-display text-3xl font-black text-amber-300 leading-none">
+                      {hud.maxCombo}x
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1 w-full bg-slate-900 rounded-sm overflow-hidden">
-                    <div
-                      className="h-full bg-amber-400"
-                      style={{ width: `${hud.comboTimerRatio * 100}%` }}
-                    />
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 grid grid-cols-2 gap-x-3 gap-y-1 text-sm text-slate-200 font-mono-num">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400 text-xs">DMG</span>
+                      <span className="font-bold">{hud.players[0]?.baseDamage ?? 12}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400 text-xs">ARM</span>
+                      <span className="font-bold">{hud.players[0]?.armorPct ?? 0}%</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400 text-xs">CRIT</span>
+                      <span className="font-bold text-amber-300">{hud.players[0]?.critChancePct ?? 12}%</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400 text-xs">PERKS</span>
+                      <span className="font-bold text-sky-300">{hud.players[0]?.perkCount ?? 0}</span>
+                    </div>
                   </div>
+                  {hud.players[0] && (
+                    <div className="mt-2 text-xs text-sky-300/95 font-medium truncate">
+                      {getMeleeWeaponDef(hud.players[0].meleeWeapon).shortLabel} · {getRangedWeaponDef(hud.players[0].rangedWeapon).shortLabel}
+                    </div>
+                  )}
                 </div>
               )}
 
-              <div className="pointer-events-auto flex flex-col gap-1.5">
+              <div className="pointer-events-auto flex flex-col gap-2">
                 <button
                   type="button"
                   onClick={handleTogglePause}
                   aria-label="Pause Game"
-                  className="h-10 w-10 flex items-center justify-center rounded-lg bg-[#0e1118]/85 border border-slate-800 hover:border-slate-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center rounded-xl bg-[#0e1118]/86 border border-slate-800 hover:border-slate-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
                 >
                   {gameState === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
                 </button>
@@ -836,27 +1603,60 @@ export default function App() {
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={records.muted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="h-10 w-10 flex items-center justify-center rounded-lg bg-[#0e1118]/85 border border-slate-800 hover:border-slate-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  className="h-11 w-11 flex items-center justify-center rounded-xl bg-[#0e1118]/86 border border-slate-800 hover:border-slate-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
                 >
                   {records.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMmtm}
+                  title={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
+                  aria-label={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
+                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                    mmtmSettings.enabled
+                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30'
+                      : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMmtmDynamic}
+                  title={
+                    mmtmSettings.enabled && mmtmSettings.dynamicMode
+                      ? 'Dynamic MMTM Cycle Active (2.5m) — Click to disable'
+                      : 'Enable Dynamic MMTM Cycle (rotates effects every 2.5m)'
+                  }
+                  aria-label="Toggle Dynamic MMTM Mode"
+                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                    mmtmSettings.enabled && mmtmSettings.dynamicMode
+                      ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30'
+                      : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                  }`}
+                >
+                  <Shuffle className="w-4 h-4" />
                 </button>
               </div>
             </div>
           </div>
 
           <div className="flex justify-center">
-            {isTwoPlayerHud && !isOnlineSession ? (
-              <div className="bg-[#0e1118]/78 backdrop-blur-sm border border-slate-800/80 rounded-md px-4 py-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-                <span>
-                  <strong className="text-slate-200">P1:</strong> WASD · Space Jump · L-Shift Dash · J Light · K Heavy/Slam · L Surge
-                </span>
+            {isMultiPlayerHud && !isOnlineSession ? (
+              <div className="bg-[#0e1118]/78 backdrop-blur-sm border border-slate-800/80 rounded-md px-4 py-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                {hud.players.map((pl) => (
+                  <span key={pl.slot}>
+                    <strong style={{ color: pl.colorHex }}>P{pl.slot}:</strong>{' '}
+                    {shortInputLabel(pl.inputSource)}
+                  </span>
+                ))}
                 <span className="text-slate-700" aria-hidden="true">|</span>
                 <span>
-                  <strong className="text-slate-200">P2:</strong> Arrows Move/Jump/Block · Numpad 0/R-Shift Dash · Numpad 1/2/3 Attacks
+                  XInput: L-Stick Move · A Jump · X Light · Y Heavy · RB Shoot · B Dash · LB/LT Block · RT Surge
                 </span>
               </div>
             ) : (
-              <div className="bg-[#0e1118]/78 backdrop-blur-sm border border-slate-800/80 rounded-md px-4 py-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              <div className="bg-[#0e1118]/78 backdrop-blur-sm border border-slate-800/80 rounded-md px-4 py-1.5 text-xs text-slate-400 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                 {isOnlineSession && myOnlineMember && (
                   <>
                     <span className="font-semibold text-sky-300">
@@ -865,48 +1665,93 @@ export default function App() {
                     <span className="text-slate-700" aria-hidden="true">·</span>
                   </>
                 )}
-                <span>Move: A/D or Arrows</span>
+                <span>Move: A/D or L-Stick</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Jump: W/Space</span>
+                <span>Jump: W/Space/A</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Block/Parry: S</span>
+                <span>Block: S/LB/LT</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Dash: Shift</span>
+                <span>Dash: Shift/B</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Light: J / Z / Click</span>
+                <span>Light: J/X</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Launcher / Slam: K / X / R-Click</span>
+                <span>Heavy: K/Y</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Surge: L / C</span>
+                <span>Shoot: F/U/KP4/RB</span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>Surge: L/RT</span>
               </div>
             )}
           </div>
         </div>
       )}
 
+      {/* Full-Screen / Central Slot-Machine Celebration Overlay */}
+      {gameState !== 'TITLE_MENU' && (
+        <ArcadeRewardOverlay
+          reward={hud.activeReward ?? null}
+          audio={engineRef.current?.audio ?? null}
+        />
+      )}
+
       {/* Title Screen & Character Select */}
       {gameState === 'TITLE_MENU' && (
-        <div className="absolute inset-0 flex items-center justify-center p-4 md:p-6 bg-gradient-to-t from-[#0b0d12]/88 via-[#0b0d12]/55 to-[#0b0d12]/35">
-          <div className="w-full max-w-4xl bg-[#0e1118]/92 backdrop-blur-md border border-slate-800 rounded-xl p-6 md:p-8 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-800/90 pb-5">
+        <div
+          className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
+            mmtmSettings.enabled
+              ? 'bg-[#07090f]/16'
+              : 'bg-gradient-to-t from-[#0b0d12]/84 via-[#0b0d12]/50 to-[#0b0d12]/30'
+          }`}
+        >
+          <div
+            className={`w-full max-w-5xl backdrop-blur-md border border-slate-800 rounded-xl p-5 md:p-6 shadow-2xl my-auto ${
+              mmtmSettings.enabled && menuTab === 'mmtm' ? 'bg-[#0e1118]/78' : 'bg-[#0e1118]/88'
+            }`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800/90 pb-4">
               <div>
                 <p className="text-xs font-medium text-sky-400 tracking-wide">
                   WebGL2 Procedural Vector Stick Fighter
-                  <span className="text-slate-500 mx-1.5" aria-hidden="true">·</span>
-                  <span className="text-slate-300">Created by Gemini</span>
                 </p>
-                <h1 className="font-display text-5xl md:text-6xl font-extrabold tracking-tight text-white mt-0.5 leading-none">
+                <h1 className="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white mt-0.5 leading-none">
                   STRIKEVECTOR
                 </h1>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
+                  onClick={handleToggleMmtm}
+                  className={`h-10 px-3.5 flex items-center gap-2 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    mmtmSettings.enabled
+                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30'
+                      : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>MMTM: {mmtmSettings.enabled ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMmtmDynamic}
+                  title="Automatically cycle through MMTM visual effects every 2–3 minutes"
+                  className={`h-10 px-3 flex items-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    mmtmSettings.enabled && mmtmSettings.dynamicMode
+                      ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30'
+                      : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Dynamic: {mmtmSettings.enabled && mmtmSettings.dynamicMode ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleOpenLeaderboards()}
                   className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400/70 text-xs font-semibold text-amber-300 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                 >
                   <Trophy className="w-4 h-4" />
-                  <span>Leaderboards</span>
+                  <span>
+                    Leaderboards{pendingCount > 0 ? ` · ${pendingCount} Pending` : ''}
+                  </span>
                 </button>
                 {authUser && profile ? (
                   <button
@@ -939,16 +1784,17 @@ export default function App() {
               </div>
             </div>
 
-            {/* Mode Selector Segmented Tabs */}
-            <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg">
+            {/* Mode & Visuals Segmented Tabs */}
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg">
               {(
                 [
                   { id: 'survival', label: 'Survival (1P)' },
                   { id: 'story', label: 'Story (1P)' },
                   { id: 'roguelike', label: 'Roguelike (1P)' },
-                  { id: 'coop', label: 'Local Co-Op (2P)' },
-                  { id: 'pvp', label: 'Local PvP (1v1)' },
+                  { id: 'coop', label: 'Local Co-Op (2-4P)' },
+                  { id: 'pvp', label: 'Local PvP (2-4P)' },
                   { id: 'online', label: 'Online (2P)' },
+                  { id: 'mmtm', label: 'MMTM Visuals' },
                 ] as { id: MenuTab; label: string }[]
               ).map((tab) => {
                 const active = menuTab === tab.id;
@@ -959,7 +1805,9 @@ export default function App() {
                     onClick={() => setMenuTab(tab.id)}
                     className={`py-2 px-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                       active
-                        ? 'bg-slate-800 text-white border border-slate-700'
+                        ? tab.id === 'mmtm'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/60'
+                          : 'bg-slate-800 text-white border border-slate-700'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
@@ -969,7 +1817,14 @@ export default function App() {
               })}
             </div>
 
-            {menuTab === 'online' ? (
+            {menuTab === 'mmtm' ? (
+              <MmtmControlsPanel
+                settings={mmtmSettings}
+                stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
+                onChange={handleUpdateMmtm}
+                onReset={handleResetMmtm}
+              />
+            ) : menuTab === 'online' ? (
               <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
                 {onlineRoom ? (
                   <>
@@ -1231,10 +2086,10 @@ export default function App() {
                       <div>
                         <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
                           <Globe className="w-5 h-5 text-sky-400" />
-                          <span>Online Arena Lobby</span>
+                          <span>Online Arena Lobby (2P)</span>
                         </h2>
                         <p className="mt-1 text-sm text-slate-300 leading-relaxed">
-                          Host a room or join with a 6-character code for 60Hz server-authoritative PvP or Co-Op across devices.
+                          Host a 2-player room or join with a 6-character code for 60Hz server-authoritative PvP or Co-Op across devices.
                         </p>
                       </div>
 
@@ -1365,8 +2220,24 @@ export default function App() {
                       <ColorSwatchPicker
                         label="Fighter Neon Color"
                         selected={p1Color}
-                        onSelect={handleSelectP1Color}
+                        onSelect={(id) => handleSelectPlayerColor(0, id)}
                       />
+
+                      <div className="pt-2 border-t border-slate-800/80">
+                        <ControllerSlotSelector
+                          slotIndex={0}
+                          value={playerInputs[0]}
+                          colorHex={FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8'}
+                          colorName={FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue'}
+                          connectedPads={connectedPads}
+                          detectingSlot={detectingSlot}
+                          onStartDetect={setDetectingSlot}
+                          onCancelDetect={() => setDetectingSlot(null)}
+                          onChange={(src) => handleSelectPlayerInput(0, src)}
+                          showKeyboardOptions={true}
+                          allowAuto={true}
+                        />
+                      </div>
 
                       <button
                         type="button"
@@ -1422,7 +2293,7 @@ export default function App() {
                             </button>
                           </div>
 
-                          <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
+                          <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
                             {publicRooms.length === 0 ? (
                               <div className="py-3 px-3 rounded-md bg-slate-950/50 border border-slate-800/80 text-xs text-slate-500">
                                 No open public rooms yet — create one or join with a code.
@@ -1470,8 +2341,11 @@ export default function App() {
                       {menuTab === 'survival' && 'Survival Mode'}
                       {menuTab === 'story' && 'Story Endless Stages'}
                       {menuTab === 'roguelike' && 'Roguelike Ascent'}
-                      {menuTab === 'coop' && 'Local 2-Player Co-Op'}
-                      {menuTab === 'pvp' && 'Local 1v1 PvP'}
+                      {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
+                      {menuTab === 'pvp' &&
+                        (localPlayerCount === 2
+                          ? 'Local 1v1 PvP'
+                          : `Local ${localPlayerCount}P Free-For-All`)}
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
                       {menuTab === 'survival' &&
@@ -1481,10 +2355,36 @@ export default function App() {
                       {menuTab === 'roguelike' &&
                         'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Stack energy slashes, chain lightning, and overcrit multipliers.'}
                       {menuTab === 'coop' &&
-                        'Share one keyboard to fight side-by-side with shared-screen zoom, individual Perk Drafts in Roguelike, and partner revives.'}
+                        'Fight side-by-side locally using keyboard splits and XInput controllers with shared zoom, individual drafts, and ally revives.'}
                       {menuTab === 'pvp' &&
-                        'Head-to-head local duel on one keyboard. Land launchers, air slams, and frame-accurate parries to win the match.'}
+                        (localPlayerCount === 2
+                          ? 'Head-to-head local duel with keyboard or XInput gamepads. Land launchers, slams, and parries to win.'
+                          : `Free-for-all local arena brawl for ${localPlayerCount} players. Last standing fighter wins each round.`)}
                     </p>
+
+                    {(menuTab === 'coop' || menuTab === 'pvp') && (
+                      <div className="mt-4">
+                        <span className="text-xs font-semibold text-slate-300 block mb-1.5">
+                          Local Players (2P Keyboard + XInput Gamepads for 3–4P)
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {([2, 3, 4] as const).map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => setLocalPlayerCount(cnt)}
+                              className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                localPlayerCount === cnt
+                                  ? 'bg-slate-800 border-sky-500/70 text-white'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {cnt} Players
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {menuTab === 'coop' && (
                       <div className="mt-4">
@@ -1545,7 +2445,7 @@ export default function App() {
                                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                               }`}
                             >
-                              Best of 3
+                              First to 2
                             </button>
                             <button
                               type="button"
@@ -1556,7 +2456,7 @@ export default function App() {
                                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                               }`}
                             >
-                              Best of 5
+                              First to 3
                             </button>
                           </div>
                         </div>
@@ -1619,22 +2519,183 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-lg p-5 space-y-4">
-                  <ColorSwatchPicker
-                    label={menuTab === 'coop' || menuTab === 'pvp' ? 'Player 1 Neon Color' : 'Fighter Neon Color'}
-                    selected={p1Color}
-                    onSelect={handleSelectP1Color}
-                  />
+                <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-lg p-5 space-y-3.5">
+                  {menuTab === 'coop' || menuTab === 'pvp' ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80 text-xs">
+                        <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                          <Gamepad2 className="w-3.5 h-3.5 text-sky-400" />
+                          <span>
+                            XInput Gamepads Active:{' '}
+                            <strong className="font-mono-num text-white">
+                              {connectedPads.length}
+                            </strong>
+                          </span>
+                        </span>
+                        <span className="text-slate-400">
+                          Press any controller button to wake it, or click Detect
+                        </span>
+                      </div>
 
-                  {(menuTab === 'coop' || menuTab === 'pvp') && (
-                    <div className="pt-3 border-t border-slate-800/90">
+                      <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
+                        {Array.from({ length: localPlayerCount }).map((_, idx) => {
+                          const colorId = playerColors[idx];
+                          const colorObj =
+                            FIGHTER_COLORS.find((c) => c.id === colorId) ?? FIGHTER_COLORS[0];
+                          const otherUsedColors = playerColors
+                            .slice(0, localPlayerCount)
+                            .filter((__, cIdx) => cIdx !== idx);
+                          return (
+                            <div
+                              key={idx}
+                              className="p-2.5 rounded-md bg-slate-950/60 border border-slate-800/90 space-y-2"
+                            >
+                              <ControllerSlotSelector
+                                slotIndex={idx}
+                                value={playerInputs[idx]}
+                                colorHex={colorObj.hex}
+                                colorName={colorObj.name}
+                                connectedPads={connectedPads}
+                                detectingSlot={detectingSlot}
+                                onStartDetect={setDetectingSlot}
+                                onCancelDetect={() => setDetectingSlot(null)}
+                                onChange={(src) => handleSelectPlayerInput(idx, src)}
+                                showKeyboardOptions={true}
+                              />
+                              <ColorSwatchPicker
+                                selected={colorId}
+                                disabledColors={otherUsedColors}
+                                compact={true}
+                                onSelect={(id) => handleSelectPlayerColor(idx, id)}
+                              />
+                              <div className="grid grid-cols-2 gap-2 pt-1">
+                                <select
+                                  aria-label={`Player ${idx + 1} Melee Weapon`}
+                                  value={playerMeleeWeapons[idx]}
+                                  onChange={(e) =>
+                                    handleSelectPlayerMelee(idx, e.target.value as MeleeWeaponId)
+                                  }
+                                  className="h-7 px-2 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                                >
+                                  {MELEE_WEAPONS.map((w) => (
+                                    <option key={w.id} value={w.id}>
+                                      Melee: {w.shortLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  aria-label={`Player ${idx + 1} Ranged Weapon`}
+                                  value={playerRangedWeapons[idx]}
+                                  onChange={(e) =>
+                                    handleSelectPlayerRanged(idx, e.target.value as RangedWeaponId)
+                                  }
+                                  className="h-7 px-2 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                                >
+                                  {RANGED_WEAPONS.map((w) => (
+                                    <option key={w.id} value={w.id}>
+                                      Gun: {w.shortLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <>
                       <ColorSwatchPicker
-                        label="Player 2 Neon Color"
-                        selected={p2Color}
-                        disabledColor={p1Color}
-                        onSelect={handleSelectP2Color}
+                        label="Fighter Neon Color"
+                        selected={p1Color}
+                        onSelect={(id) => handleSelectPlayerColor(0, id)}
                       />
-                    </div>
+
+                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-xs font-semibold text-slate-200">
+                            Melee Weapon (3-Attack Combos)
+                          </span>
+                          <span className="text-[11px] text-sky-300">
+                            {getMeleeWeaponDef(playerMeleeWeapons[0]).name}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                          {MELEE_WEAPONS.map((w) => {
+                            const selected = playerMeleeWeapons[0] === w.id;
+                            return (
+                              <button
+                                key={w.id}
+                                type="button"
+                                title={w.tagline}
+                                onClick={() => handleSelectPlayerMelee(0, w.id)}
+                                className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  selected
+                                    ? 'bg-slate-800 border-sky-400 text-white'
+                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {w.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                          {getMeleeWeaponDef(playerMeleeWeapons[0]).comboSummary.map((line) => (
+                            <div key={line} className="truncate">
+                              {line}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-xs font-semibold text-slate-200">
+                            Ranged Firearm (F / KP4 / RB)
+                          </span>
+                          <span className="text-[11px] text-amber-300">
+                            {getRangedWeaponDef(playerRangedWeapons[0]).name}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {RANGED_WEAPONS.map((w) => {
+                            const selected = playerRangedWeapons[0] === w.id;
+                            return (
+                              <button
+                                key={w.id}
+                                type="button"
+                                title={w.tagline}
+                                onClick={() => handleSelectPlayerRanged(0, w.id)}
+                                className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  selected
+                                    ? 'bg-slate-800 border-amber-400 text-white'
+                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {w.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800/80">
+                        <ControllerSlotSelector
+                          slotIndex={0}
+                          value={playerInputs[0]}
+                          colorHex={FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8'}
+                          colorName={FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue'}
+                          connectedPads={connectedPads}
+                          detectingSlot={detectingSlot}
+                          onStartDetect={setDetectingSlot}
+                          onCancelDetect={() => setDetectingSlot(null)}
+                          onChange={(src) => handleSelectPlayerInput(0, src)}
+                          showKeyboardOptions={true}
+                          allowAuto={true}
+                        />
+                      </div>
+                    </>
                   )}
 
                   <button
@@ -1647,36 +2708,43 @@ export default function App() {
                     {menuTab === 'roguelike' && 'Start Roguelike Run'}
                     {menuTab === 'coop' &&
                       (coopSubMode === 'coop_roguelike'
-                        ? 'Start Co-Op Roguelike'
+                        ? `Start ${localPlayerCount}P Co-Op Roguelike`
                         : coopSubMode === 'coop_survival'
-                          ? 'Start Co-Op Survival'
-                          : 'Start Co-Op Story')}
-                    {menuTab === 'pvp' && 'Start PvP Match'}
+                          ? `Start ${localPlayerCount}P Co-Op Survival`
+                          : `Start ${localPlayerCount}P Co-Op Story`)}
+                    {menuTab === 'pvp' &&
+                      (localPlayerCount === 2
+                        ? 'Start PvP Match'
+                        : `Start ${localPlayerCount}P PvP Brawl`)}
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="mt-5 pt-4 border-t border-slate-800/90 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs text-slate-400">
+            <div className="mt-4 pt-3.5 border-t border-slate-800/90 flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs text-slate-400">
               {menuTab === 'coop' || menuTab === 'pvp' ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span>
-                    <strong className="text-slate-200">P1:</strong> WASD · Space · L-Shift Dash · J/K/L Attacks
+                    <strong className="text-slate-200">KB WASD:</strong> Move · Space · L-Shift Dash · J/K/L Atk · F/U Shoot
                   </span>
                   <span>
-                    <strong className="text-slate-200">P2:</strong> Arrows Move/Jump/Block · Numpad 0 Dash · Numpad 1/2/3 Attacks
+                    <strong className="text-slate-200">KB Arrows:</strong> Move/Jump/Block · Numpad 0/1/2/3/4
+                  </span>
+                  <span>
+                    <strong className="text-slate-200">XInput:</strong> L-Stick · A Jump · X/Y/RT Atk · RB Shoot · B Dash · LB/LT Block
                   </span>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-slate-200 font-medium">Controls:</span>
-                  <span>A/D Move</span>
-                  <span>W/Space Jump</span>
-                  <span>Shift Dash</span>
-                  <span>S Block/Parry</span>
-                  <span>J/Z Light</span>
-                  <span>K/X Launcher/Slam</span>
-                  <span>L/C Surge</span>
+                  <span>A/D / L-Stick Move</span>
+                  <span>W/Space/A Jump</span>
+                  <span>Shift/B Dash</span>
+                  <span>S/LB Block</span>
+                  <span>J/X Light</span>
+                  <span>K/Y Heavy</span>
+                  <span>F/KP4/RB Shoot</span>
+                  <span>L/RT Surge</span>
                 </div>
               )}
               <div className="font-mono-num text-slate-300 shrink-0">
@@ -1689,7 +2757,7 @@ export default function App() {
 
       {/* Roguelike Level-Up Draft Modal (or Waiting for Online Partner) */}
       {gameState === 'DRAFT_PICK' && !hud.draftPrompt && hud.draftWaitingSlot && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm">
           <div className="w-full max-w-md bg-[#0e1118] border border-slate-800 rounded-xl p-6 text-center shadow-2xl">
             <p className="text-xs font-semibold text-sky-400">
               Level {hud.level} Upgrade
@@ -1705,7 +2773,7 @@ export default function App() {
       )}
 
       {gameState === 'DRAFT_PICK' && hud.draftPrompt && (
-        <div className="absolute inset-0 flex items-center justify-center p-4 md:p-6 bg-black/75 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-black/75 backdrop-blur-sm">
           <div className="w-full max-w-3xl bg-[#0e1118] border border-slate-800 rounded-xl p-6 md:p-7 shadow-2xl">
             <div className="flex items-baseline justify-between border-b border-slate-800 pb-4">
               <div>
@@ -1720,19 +2788,23 @@ export default function App() {
                 </h2>
               </div>
               <span className="text-xs text-slate-400 font-mono-num">
-                Press 1, 2, or 3 (or click)
+                Press 1, 2, 3, D-Pad + A, or click
               </span>
             </div>
 
             <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
               {hud.draftPrompt.options.map((opt, idx) => {
                 const rarityCol = RARITY_COLORS[opt.rarity];
+                const isFocused = draftCursor === idx;
                 return (
                   <button
                     key={opt.perk.id}
                     type="button"
+                    onMouseEnter={() => setDraftCursor(idx as 0 | 1 | 2)}
                     onClick={() => engineRef.current?.selectDraftChoice(idx)}
-                    className="text-left bg-slate-900/85 hover:bg-slate-800/90 border rounded-lg p-4 flex flex-col justify-between transition-all cursor-pointer"
+                    className={`text-left bg-slate-900/85 hover:bg-slate-800/90 border rounded-lg p-4 flex flex-col justify-between transition-all cursor-pointer ${
+                      isFocused ? 'ring-2 ring-white/80 bg-slate-800/90' : ''
+                    }`}
                     style={{ borderColor: rarityCol }}
                   >
                     <div>
@@ -1762,8 +2834,8 @@ export default function App() {
       )}
 
       {/* Stage Clear Banner */}
-      {gameState === 'STAGE_CLEAR' && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      {gameState === 'STAGE_CLEAR' && !hud.activeReward && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
           <div className="bg-[#0e1118]/90 backdrop-blur-md border border-emerald-500/50 rounded-xl px-8 py-5 text-center shadow-2xl">
             <p className="text-xs font-semibold tracking-wider text-emerald-400">
               Stage {hud.waveOrStage} Complete
@@ -1780,7 +2852,7 @@ export default function App() {
 
       {/* PvP Round Over Banner */}
       {gameState === 'ROUND_OVER' && hud.roundWinnerSlot && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
           <div className="bg-[#0e1118]/90 backdrop-blur-md border border-slate-700 rounded-xl px-8 py-5 text-center shadow-2xl">
             <p className="text-xs font-semibold tracking-wider text-slate-400">
               Round {hud.pvpRound} Knockout
@@ -1792,7 +2864,7 @@ export default function App() {
               Player {hud.roundWinnerSlot} Wins Round
             </h2>
             <p className="text-xs text-slate-300 mt-1 font-mono-num">
-              Score: {hud.players[0]?.pvpWins ?? 0} - {hud.players[1]?.pvpWins ?? 0}
+              {hud.players.map((pl) => `P${pl.slot}: ${pl.pvpWins}`).join(' · ')}
             </p>
           </div>
         </div>
@@ -1800,7 +2872,7 @@ export default function App() {
 
       {/* Pause Modal */}
       {gameState === 'PAUSED' && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-[#0e1118] border border-slate-800 rounded-xl p-6 text-center shadow-2xl">
             <h2 className="font-display text-3xl font-bold text-white">
               {isOnlineSession ? 'Online Match Menu' : 'Game Paused'}
@@ -1821,6 +2893,13 @@ export default function App() {
                 className="w-full py-2.5 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
               >
                 {isOnlineSession ? 'Resume View' : 'Resume Fight'}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMmtm}
+                className="w-full py-2 px-4 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+              >
+                MMTM Background: {mmtmSettings.enabled ? 'ON' : 'OFF'}
               </button>
               {isOnlineSession ? (
                 <>
@@ -1866,13 +2945,13 @@ export default function App() {
 
       {/* Game Over / Match Summary Modal */}
       {gameState === 'GAME_OVER' && summary && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
           <div className="w-full max-w-lg bg-[#0e1118] border border-slate-800 rounded-xl p-6 md:p-8 shadow-2xl">
             {summary.mode === 'pvp' && summary.pvpWinnerSlot ? (
               <>
                 <div className="border-b border-slate-800 pb-4">
                   <p className="text-xs font-medium text-slate-400">
-                    Local PvP · {summary.stageTitle}
+                    Local {summary.playerCount && summary.playerCount > 2 ? `${summary.playerCount}P Free-For-All` : 'PvP'} · {summary.stageTitle}
                   </p>
                   <h2
                     className="font-display text-4xl font-extrabold mt-0.5"
@@ -1884,36 +2963,61 @@ export default function App() {
                   </h2>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4 py-5 border-b border-slate-800 font-mono-num">
-                  <div>
-                    <div className="text-xs text-slate-400">P1 ({summary.p1ColorName})</div>
-                    <div className="text-2xl font-bold text-white mt-0.5">
-                      {summary.pvpWins?.[0] ?? 0} Wins
+                {summary.pvpStandings && summary.pvpStandings.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 py-5 border-b border-slate-800 font-mono-num">
+                    {summary.pvpStandings.map((st) => (
+                      <div key={st.slot}>
+                        <div className="text-xs text-slate-400 flex items-center gap-1.5">
+                          <span
+                            className="w-2 h-2 rounded-xs shrink-0"
+                            style={{ backgroundColor: st.colorHex }}
+                          />
+                          <span>P{st.slot} ({st.colorName})</span>
+                        </div>
+                        <div className="text-2xl font-bold text-white mt-0.5">
+                          {st.wins} {st.wins === 1 ? 'Win' : 'Wins'}
+                        </div>
+                      </div>
+                    ))}
+                    <div>
+                      <div className="text-xs text-slate-400">Match Time</div>
+                      <div className="text-2xl font-bold text-sky-400 mt-0.5">
+                        {formatTime(summary.elapsedSeconds)}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-xs text-slate-400">P2 ({summary.p2ColorName})</div>
-                    <div className="text-2xl font-bold text-white mt-0.5">
-                      {summary.pvpWins?.[1] ?? 0} Wins
+                ) : (
+                  <div className="grid grid-cols-3 gap-4 py-5 border-b border-slate-800 font-mono-num">
+                    <div>
+                      <div className="text-xs text-slate-400">P1 ({summary.p1ColorName})</div>
+                      <div className="text-2xl font-bold text-white mt-0.5">
+                        {summary.pvpWins?.[0] ?? 0} Wins
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">P2 ({summary.p2ColorName})</div>
+                      <div className="text-2xl font-bold text-white mt-0.5">
+                        {summary.pvpWins?.[1] ?? 0} Wins
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">Match Time</div>
+                      <div className="text-2xl font-bold text-sky-400 mt-0.5">
+                        {formatTime(summary.elapsedSeconds)}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-xs text-slate-400">Match Time</div>
-                    <div className="text-2xl font-bold text-sky-400 mt-0.5">
-                      {formatTime(summary.elapsedSeconds)}
-                    </div>
-                  </div>
-                </div>
+                )}
               </>
             ) : (
               <>
                 <div className="border-b border-slate-800 pb-4">
                   <p className="text-xs font-medium text-rose-400">
                     {summary.mode === 'roguelike' || summary.mode === 'coop_roguelike'
-                      ? `${summary.mode === 'coop_roguelike' ? 'Co-Op ' : ''}Roguelike · Stage ${summary.waveOrStage} (Lv.${summary.finalLevel ?? 1})`
+                      ? `${summary.mode === 'coop_roguelike' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Roguelike · Stage ${summary.waveOrStage} (Lv.${summary.finalLevel ?? 1})`
                       : summary.mode === 'survival' || summary.mode === 'coop_survival'
-                        ? `${summary.mode === 'coop_survival' ? 'Co-Op ' : ''}Survival · Wave ${summary.waveOrStage}`
-                        : `${summary.mode === 'coop_story' ? 'Co-Op ' : ''}Story · Stage ${summary.waveOrStage} (${summary.stageTitle})`}
+                        ? `${summary.mode === 'coop_survival' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Survival · Wave ${summary.waveOrStage}`
+                        : `${summary.mode === 'coop_story' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Story · Stage ${summary.waveOrStage} (${summary.stageTitle})`}
                   </p>
                   <h2 className="font-display text-4xl font-extrabold text-white mt-0.5">
                     Fighter Down
@@ -1961,32 +3065,29 @@ export default function App() {
 
             {summary.mode !== 'pvp' && (
               <div className="mt-2 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                {authUser ? (
-                  <span
-                    className={
-                      submissionState === 'submitted'
-                        ? 'text-emerald-400 font-medium'
-                        : submissionState === 'error'
-                          ? 'text-rose-400'
-                          : 'text-slate-400'
-                    }
-                  >
-                    {submissionState === 'submitting'
-                      ? 'Verifying & posting run to global leaderboard...'
-                      : submissionMessage || 'Ready to post run.'}
-                  </span>
-                ) : (
-                  <span className="text-slate-400">
-                    Sign in to post verified runs to global leaderboards.
-                  </span>
-                )}
+                <span
+                  className={
+                    submissionState === 'submitted'
+                      ? 'text-emerald-400 font-medium'
+                      : submissionState === 'error'
+                        ? 'text-rose-400'
+                        : 'text-slate-400'
+                  }
+                >
+                  {submissionState === 'submitting'
+                    ? 'Verifying & posting run to global leaderboard...'
+                    : submissionMessage ||
+                      (authUser
+                        ? 'Ready to post run.'
+                        : 'Saved locally on this device. Sign in anytime to post.')}
+                </span>
 
                 <div className="flex items-center gap-2">
-                  {!authUser && (
+                  {!authUser && dbAvailable && (
                     <button
                       type="button"
                       disabled={authBusy}
-                      onClick={() => void handleSignIn(summary)}
+                      onClick={() => void handleSignIn(summary, lastLocalRunId)}
                       className="py-1.5 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                     >
                       {authBusy ? 'Signing In...' : 'Sign In & Post'}
@@ -1995,7 +3096,7 @@ export default function App() {
                   {authUser && submissionState === 'error' && (
                     <button
                       type="button"
-                      onClick={() => void handleSubmitRun(summary)}
+                      onClick={() => void handleSubmitRun(summary, lastLocalRunId)}
                       className="py-1.5 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Retry Post
@@ -2077,10 +3178,23 @@ export default function App() {
         isSignedIn={Boolean(authUser)}
         profile={profile}
         authBusy={authBusy}
+        dbAvailable={dbAvailable}
+        localRuns={localRuns}
+        localRecords={records}
+        submittingRunId={submittingRunId}
+        submittingAll={submittingAll}
+        syncError={syncError}
         onClose={() => setLeaderboardOpen(false)}
-        onSignIn={() => void handleSignIn(gameState === 'GAME_OVER' ? summary : null)}
+        onSignIn={() =>
+          void handleSignIn(gameState === 'GAME_OVER' ? summary : null, lastLocalRunId)
+        }
         onSignOut={() => void handleSignOut()}
         onProfileUpdated={(updated) => setProfile(updated)}
+        onSubmitLocalRun={(runId) => void handleSubmitLocalRun(runId)}
+        onSubmitAllPending={() => void handleSubmitAllPending()}
+        onDeleteLocalRun={handleDeleteLocalRun}
+        onClearSyncedRuns={handleClearSyncedRuns}
+        onDbStatusDetected={(available) => setDbAvailable(available)}
       />
     </div>
   );

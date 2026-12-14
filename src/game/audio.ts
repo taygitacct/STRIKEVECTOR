@@ -3,14 +3,35 @@ import type { PickupType } from './types';
 const BGM_TRACKS = [
   '/assets/aistudio/Game-Music-001_1ba3bbc7.mp3',
   '/assets/aistudio/Game-Music-002_d50a59c2.mp3',
+  '/assets/music/arcade-01-neon-brawler.mp3',
+  '/assets/music/arcade-02-cyber-dojo.mp3',
+  '/assets/music/arcade-03-boss-overdrive.mp3',
+  '/assets/music/arcade-04-starlight-stage.mp3',
+  '/assets/music/arcade-05-crimson-gauntlet.mp3',
+  '/assets/music/arcade-06-hyper-combo.mp3',
 ] as const;
+
+export interface AudioTelemetry {
+  left: number;
+  right: number;
+  bass: number;
+  mid: number;
+  treble: number;
+  pulse: number;
+  isLiveAudio: boolean;
+}
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqBins: Uint8Array<ArrayBuffer> | null = null;
+  private bgmSource: MediaElementAudioSourceNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private destroyed = false;
+  private visualPulse = 0;
+  private lastTelemetryTime = 0;
 
   private bgm: HTMLAudioElement | null = null;
   private bgmQueue: number[] = [];
@@ -56,12 +77,25 @@ export class AudioEngine {
       const audio = new Audio();
       audio.preload = 'auto';
       audio.loop = false;
-      audio.volume = this.bgmVolume;
+      audio.volume = this.bgmSource ? 1 : this.bgmVolume;
       audio.muted = this.muted;
       audio.src = BGM_TRACKS[this.pickNextTrackIndex()];
       audio.addEventListener('ended', this.handleBgmEnded);
       audio.addEventListener('error', this.handleBgmError);
       this.bgm = audio;
+    }
+    if (this.ctx && this.analyser && !this.bgmSource) {
+      try {
+        const src = this.ctx.createMediaElementSource(this.bgm);
+        const bgmGain = this.ctx.createGain();
+        bgmGain.gain.value = 0.58;
+        src.connect(bgmGain);
+        bgmGain.connect(this.master ?? this.analyser);
+        this.bgm.volume = 1;
+        this.bgmSource = src;
+      } catch {
+        // Fallback: HTMLAudioElement plays directly if media source already attached or unsupported
+      }
     }
     return this.bgm;
   }
@@ -71,7 +105,7 @@ export class AudioEngine {
     const bgm = this.ensureBgm();
     if (!bgm) return;
     bgm.muted = false;
-    bgm.volume = this.bgmVolume;
+    bgm.volume = this.bgmSource ? 1 : this.bgmVolume;
     if (bgm.paused) {
       const playPromise = bgm.play();
       if (playPromise && typeof playPromise.catch === 'function') {
@@ -113,9 +147,16 @@ export class AudioEngine {
         comp.attack.value = 0.002;
         comp.release.value = 0.12;
 
+        const analyser = this.ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.72;
+        this.analyser = analyser;
+        this.freqBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : 0.42;
-        this.master.connect(comp);
+        this.master.connect(analyser);
+        analyser.connect(comp);
         comp.connect(this.ctx.destination);
 
         const sampleRate = this.ctx.sampleRate;
@@ -132,6 +173,66 @@ export class AudioEngine {
       void this.ctx.resume().catch(() => {});
     }
     this.startOrResumeBgm();
+  }
+
+  public triggerVisualPulse(strength: number): void {
+    this.visualPulse = Math.min(1.4, Math.max(this.visualPulse, strength));
+  }
+
+  public getAudioTelemetry(nowMs = performance.now()): AudioTelemetry {
+    const dt = this.lastTelemetryTime > 0 ? Math.min(0.1, (nowMs - this.lastTelemetryTime) / 1000) : 0.016;
+    this.lastTelemetryTime = nowMs;
+    this.visualPulse = Math.max(0, this.visualPulse - dt * 2.6);
+
+    const t = nowMs * 0.001;
+    const ambientBass = Math.max(0, 0.22 + 0.16 * Math.sin(t * 2.9) + 0.08 * Math.sin(t * 6.3));
+    const ambientMid = Math.max(0, 0.18 + 0.14 * Math.cos(t * 3.7));
+    const ambientTreble = Math.max(0, 0.14 + 0.12 * Math.sin(t * 5.2));
+
+    if (this.analyser && this.freqBins && this.ctx && this.ctx.state === 'running' && !this.muted) {
+      this.analyser.getByteFrequencyData(this.freqBins);
+      const bins = this.freqBins;
+      const n = bins.length;
+      let bassSum = 0;
+      let midSum = 0;
+      let trebleSum = 0;
+      const bEnd = Math.max(1, Math.floor(n * 0.14));
+      const mEnd = Math.max(bEnd + 1, Math.floor(n * 0.48));
+      for (let i = 0; i < n; i++) {
+        const v = bins[i] / 255;
+        if (i < bEnd) bassSum += v;
+        else if (i < mEnd) midSum += v;
+        else trebleSum += v;
+      }
+      const bass = Math.min(1, (bassSum / bEnd) * 1.15);
+      const mid = Math.min(1, (midSum / Math.max(1, mEnd - bEnd)) * 1.25);
+      const treble = Math.min(1, (trebleSum / Math.max(1, n - mEnd)) * 1.45);
+      const liveLevel = Math.min(1, Math.max(bass * 0.65 + mid * 0.35, this.visualPulse * 0.72));
+      if (liveLevel > 0.025) {
+        const stereoSplit = 0.08 * Math.sin(t * 4.2);
+        return {
+          left: Math.max(0, Math.min(1, liveLevel + stereoSplit + mid * 0.12)),
+          right: Math.max(0, Math.min(1, liveLevel - stereoSplit + treble * 0.14)),
+          bass: Math.min(1, Math.max(bass, this.visualPulse * 0.85)),
+          mid,
+          treble,
+          pulse: this.visualPulse,
+          isLiveAudio: true,
+        };
+      }
+    }
+
+    const pulseLeft = Math.min(1, Math.max(ambientBass, this.visualPulse));
+    const pulseRight = Math.min(1, Math.max(ambientMid * 1.1, this.visualPulse * 0.92));
+    return {
+      left: pulseLeft,
+      right: pulseRight,
+      bass: Math.min(1, Math.max(ambientBass, this.visualPulse)),
+      mid: ambientMid,
+      treble: ambientTreble,
+      pulse: this.visualPulse,
+      isLiveAudio: false,
+    };
   }
 
   public destroy(): void {
@@ -151,6 +252,7 @@ export class AudioEngine {
   }
 
   public playWhoosh(pitch = 1, intensity = 0.25): void {
+    this.triggerVisualPulse(0.28);
     if (this.muted || !this.ctx || !this.master || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
 
@@ -176,6 +278,7 @@ export class AudioEngine {
   }
 
   public playImpact(heavy = false, crit = false): void {
+    this.triggerVisualPulse(heavy ? 0.92 : crit ? 0.8 : 0.56);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
 
@@ -232,6 +335,7 @@ export class AudioEngine {
   }
 
   public playParry(): void {
+    this.triggerVisualPulse(0.85);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const freqs = [980, 1470, 2210];
@@ -317,6 +421,7 @@ export class AudioEngine {
   }
 
   public playSpecial(): void {
+    this.triggerVisualPulse(1.25);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const notes = [220, 330, 440, 660];
@@ -345,7 +450,45 @@ export class AudioEngine {
     this.playImpact(true, true);
   }
 
+  public playGunshot(kind: 'dual_handguns' | 'machine_gun' | 'fast_shotgun'): void {
+    this.triggerVisualPulse(kind === 'fast_shotgun' ? 0.78 : kind === 'dual_handguns' ? 0.46 : 0.34);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = kind === 'fast_shotgun' ? 'sawtooth' : kind === 'machine_gun' ? 'square' : 'triangle';
+    const startF = kind === 'fast_shotgun' ? 280 : kind === 'machine_gun' ? 420 : 540;
+    const dur = kind === 'fast_shotgun' ? 0.14 : kind === 'machine_gun' ? 0.06 : 0.085;
+    osc.frequency.setValueAtTime(startF, now);
+    osc.frequency.exponentialRampToValueAtTime(65, now + dur);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(kind === 'fast_shotgun' ? 0.42 : kind === 'machine_gun' ? 0.2 : 0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = kind === 'fast_shotgun' ? 1100 : kind === 'machine_gun' ? 2100 : 1750;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(kind === 'fast_shotgun' ? 0.38 : 0.2, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.9);
+      nSrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.master);
+      nSrc.start(now);
+      nSrc.stop(now + dur);
+    }
+  }
+
   public playPickup(type: PickupType): void {
+    this.triggerVisualPulse(0.45);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const seqMap: Record<PickupType, number[]> = {
@@ -375,28 +518,30 @@ export class AudioEngine {
   }
 
   public playStageClear(): void {
+    this.triggerVisualPulse(1.1);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
-    const chord = [440, 554.37, 659.25, 880];
+    const chord = [440, 554.37, 659.25, 880, 1108.73];
     chord.forEach((freq, i) => {
       if (!this.ctx || !this.master) return;
       const osc = this.ctx.createOscillator();
       osc.type = 'triangle';
-      const t = now + i * 0.06;
+      const t = now + i * 0.055;
       osc.frequency.setValueAtTime(freq, t);
 
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.18, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      g.gain.setValueAtTime(0.19, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
 
       osc.connect(g);
       g.connect(this.master);
       osc.start(t);
-      osc.stop(t + 0.4);
+      osc.stop(t + 0.45);
     });
   }
 
   public playLevelUp(): void {
+    this.triggerVisualPulse(1.0);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const chord = [523.25, 659.25, 783.99, 1046.5];
@@ -418,7 +563,96 @@ export class AudioEngine {
     });
   }
 
+  public playWaveTransition(isBossOrStage: boolean): void {
+    this.triggerVisualPulse(isBossOrStage ? 1.25 : 0.95);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const arp = isBossOrStage
+      ? [293.66, 369.99, 440, 587.33, 880]
+      : [392, 493.88, 587.33, 783.99];
+    arp.forEach((freq, i) => {
+      if (!this.ctx || !this.master) return;
+      const osc = this.ctx.createOscillator();
+      osc.type = i === arp.length - 1 ? 'sawtooth' : 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t + 0.28);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 2600;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    });
+  }
+
+  public playSlotTick(): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(760 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.035);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  public playJackpotFanfare(tier: 'bonus' | 'mega' | 'jackpot'): void {
+    this.triggerVisualPulse(tier === 'jackpot' ? 1.4 : 1.1);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const notes =
+      tier === 'jackpot'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0]
+        : tier === 'mega'
+          ? [440, 554.37, 659.25, 880, 1108.73, 1318.5]
+          : [523.25, 659.25, 783.99, 1046.5];
+
+    notes.forEach((freq, i) => {
+      if (!this.ctx || !this.master) return;
+      const t = now + i * 0.055;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const bell = this.ctx.createOscillator();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(freq * 2, t);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.11, t);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+
+      osc.connect(g);
+      bell.connect(bg);
+      g.connect(this.master);
+      bg.connect(this.master);
+      osc.start(t);
+      bell.start(t);
+      osc.stop(t + 0.47);
+      bell.stop(t + 0.37);
+    });
+  }
+
   public playZap(): void {
+    this.triggerVisualPulse(0.45);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
