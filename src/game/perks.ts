@@ -464,3 +464,110 @@ export function rollDraftChoices(
 
   return picked;
 }
+
+export const SOULS_BLESSING_DATABASE: PerkDefinition[] = [
+  {
+    id: 'souls_vigor',
+    name: 'Ember of Vigor',
+    category: 'tome',
+    maxLevel: 20,
+    baseWeight: 95,
+    tags: ['souls', 'survival'],
+    description: 'Increases Max HP by +{val} and restores 40 HP.',
+    modifiers: [{ stat: 'maxHp', op: 'flatAdd', value: 35, scalesWithRarity: true }],
+  },
+  {
+    id: 'souls_endurance',
+    name: 'Knight’s Endurance',
+    category: 'tome',
+    maxLevel: 15,
+    baseWeight: 95,
+    tags: ['souls', 'speed'],
+    description: '+{val}% Attack & Stamina tempo, and +10% Move Speed.',
+    modifiers: [
+      { stat: 'attackSpeed', op: 'percentAdd', value: 0.14, scalesWithRarity: true },
+      { stat: 'moveSpeed', op: 'percentAdd', value: 0.1, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'souls_strength',
+    name: 'Greatsword Strength',
+    category: 'tome',
+    maxLevel: 20,
+    baseWeight: 95,
+    tags: ['souls', 'offense'],
+    description: 'Permanently boosts Melee Damage by +{val}%.',
+    modifiers: [{ stat: 'damage', op: 'percentAdd', value: 0.18, scalesWithRarity: true }],
+  },
+  {
+    id: 'souls_poise',
+    name: 'Havel’s Iron Poise',
+    category: 'relic',
+    maxLevel: 12,
+    baseWeight: 80,
+    tags: ['souls', 'defense'],
+    description: 'Increases Armor Rating by +{val} and reinforces guard stability.',
+    modifiers: [{ stat: 'armor', op: 'flatAdd', value: 0.2, scalesWithRarity: true }],
+  },
+  {
+    id: 'souls_riposte',
+    name: 'Hornet Riposte Ring',
+    category: 'technique',
+    maxLevel: 10,
+    baseWeight: 85,
+    tags: ['souls', 'crit'],
+    description: '+{val}% Critical Chance and deadlier parry ripostes.',
+    modifiers: [
+      { stat: 'critChance', op: 'flatAdd', value: 0.1, scalesWithRarity: true },
+      { stat: 'critDamage', op: 'flatAdd', value: 0.3, scalesWithRarity: false },
+    ],
+  },
+  {
+    id: 'souls_estus',
+    name: 'Undead Estus Shard',
+    category: 'relic',
+    maxLevel: 5,
+    baseWeight: 72,
+    tags: ['souls', 'flask'],
+    description: 'Grants +1 Max Crimson Flask charge and refills all Flasks.',
+    modifiers: [{ stat: 'hpRegen', op: 'flatAdd', value: 0.6, scalesWithRarity: false }],
+  },
+  {
+    id: 'souls_bloodlust',
+    name: 'Ring of the Evil Eye',
+    category: 'relic',
+    maxLevel: 8,
+    baseWeight: 70,
+    tags: ['souls', 'sustain'],
+    description: 'Restores +{val}% Lifesteal on melee hits and slays.',
+    modifiers: [{ stat: 'lifesteal', op: 'flatAdd', value: 0.06, scalesWithRarity: true }],
+  },
+];
+
+export function rollSoulsDraftChoices(
+  ownedLevels: Record<string, number>,
+  floorNumber: number,
+  count = 3,
+): DraftOption[] {
+  const pool = SOULS_BLESSING_DATABASE.filter(
+    (p) => (ownedLevels[p.id] ?? 0) < p.maxLevel,
+  );
+  const available = [...pool];
+  const picked: DraftOption[] = [];
+  const luckBonus = Math.min(0.45, floorNumber * 0.015);
+
+  while (picked.length < count && available.length > 0) {
+    const idx = Math.floor(Math.random() * available.length);
+    const perk = available.splice(idx, 1)[0];
+    const rarity = rollRarityForDraft(perk.category, luckBonus);
+    const currentLevel = ownedLevels[perk.id] ?? 0;
+    picked.push({
+      perk,
+      rarity,
+      currentLevel,
+      nextLevel: currentLevel + 1,
+      formattedDescription: formatPerkDescription(perk, rarity),
+    });
+  }
+  return picked;
+}

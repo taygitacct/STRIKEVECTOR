@@ -5,11 +5,16 @@ import type { RewardEventPayload } from '../game/types';
 interface ArcadeRewardOverlayProps {
   reward: RewardEventPayload | null;
   audio: AudioEngine | null;
+  reducedFlashing?: boolean;
 }
 
 const REEL_SYMBOLS = ['7', '⚡', '★', '💎', '🔥', '⚔'];
 
-export function ArcadeRewardOverlay({ reward, audio }: ArcadeRewardOverlayProps) {
+export function ArcadeRewardOverlay({
+  reward,
+  audio,
+  reducedFlashing = false,
+}: ArcadeRewardOverlayProps) {
   const [lockedCount, setLockedCount] = useState(0);
   const [spinSymbols, setSpinSymbols] = useState<[string, string, string]>(['7', '⚡', '★']);
 
@@ -53,7 +58,7 @@ export function ArcadeRewardOverlay({ reward, audio }: ArcadeRewardOverlayProps)
 
   const isJackpot = reward.kind === 'jackpot' || reward.kind === 'boss';
   const isMilestone = reward.kind === 'milestone';
-  const showMarqueeFrame = reward.fullScreen;
+  const showMarqueeFrame = reward.fullScreen && !reducedFlashing;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none">
@@ -133,24 +138,30 @@ export function ArcadeRewardOverlay({ reward, audio }: ArcadeRewardOverlayProps)
       {/* Main Kinetic Slot-Machine / Level-Up Celebration Banner */}
       <div
         key={reward.id}
-        className={`absolute left-1/2 -translate-x-1/2 animate-jackpot-pop ${
+        className={`absolute left-1/2 -translate-x-1/2 ${
+          reducedFlashing ? '' : 'animate-jackpot-pop '
+        }${
           reward.fullScreen ? 'top-[19%] w-[min(92vw,660px)]' : 'top-[18%] w-[min(90vw,540px)]'
         }`}
       >
         <div
-          className="relative overflow-hidden rounded-2xl border-2 bg-[#090c14]/88 backdrop-blur-md px-6 py-4 text-center shadow-[0_0_60px_rgba(0,0,0,0.85)]"
+          className="relative overflow-hidden rounded-2xl border-2 bg-[#090c14]/92 backdrop-blur-md px-6 py-4 text-center shadow-[0_0_40px_rgba(0,0,0,0.85)]"
           style={{
             borderColor: isJackpot || isMilestone ? '#facc15' : reward.accentHex,
-            boxShadow: `0 0 42px ${reward.accentHex}55, inset 0 0 26px ${reward.accentHex}22`,
+            boxShadow: reducedFlashing
+              ? '0 0 28px rgba(0,0,0,0.75)'
+              : `0 0 42px ${reward.accentHex}55, inset 0 0 26px ${reward.accentHex}22`,
           }}
         >
           {/* Sweeping Neon Shine */}
-          <div
-            className="animate-sweep-bar absolute inset-y-0 left-0 w-1/3 opacity-25"
-            style={{
-              background: `linear-gradient(90deg, transparent, ${reward.accentHex}, transparent)`,
-            }}
-          />
+          {!reducedFlashing && (
+            <div
+              className="animate-sweep-bar absolute inset-y-0 left-0 w-1/3 opacity-25"
+              style={{
+                background: `linear-gradient(90deg, transparent, ${reward.accentHex}, transparent)`,
+              }}
+            />
+          )}
 
           {/* 3-Reel Slot Machine Display */}
           <div className="relative z-10 flex items-center justify-center gap-2.5 mb-2.5">

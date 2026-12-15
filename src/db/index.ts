@@ -44,3 +44,12 @@ export const db: NodePgDatabase<typeof schema> = pool
       },
     ) as NodePgDatabase<typeof schema>);
 
+export async function closeDatabasePool(): Promise<void> {
+  if (global._postgresPool) {
+    const activePool = global._postgresPool;
+    global._postgresPool = undefined;
+    await activePool.end();
+  }
+}
+
+

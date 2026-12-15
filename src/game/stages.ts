@@ -139,8 +139,8 @@ export function buildStoryStage(stageNumber: number): StageConfig {
 
   const hasBoss = stageNumber % 3 === 0;
   const enemyCount = hasBoss
-    ? 4 + Math.min(8, Math.floor(stageNumber * 0.9))
-    : 5 + Math.min(14, Math.floor(stageNumber * 1.4));
+    ? 10 + Math.round(stageNumber * 2.2)
+    : 13 + Math.round(stageNumber * 3.1);
 
   const cycle = Math.floor((stageNumber - 1) / STAGE_THEMES.length) + 1;
   const title = cycle > 1 ? `${palette.name} II${'I'.repeat(Math.min(3, cycle - 2))}` : palette.name;
@@ -157,6 +157,142 @@ export function buildStoryStage(stageNumber: number): StageConfig {
     hazards,
     enemyCount,
     hasBoss,
+  };
+}
+
+export const DARK_SOULS_THEMES: StagePalette[] = [
+  {
+    name: 'Catacombs of Ash',
+    bgTop: 0x070709,
+    bgBottom: 0x121014,
+    gridColor: 0x1e1920,
+    pillarColor: 0x161217,
+    floorColor: 0x141115,
+    platformFill: 0x221c24,
+    platformStroke: 0x78716c,
+    accent: 0xd97706,
+    hazardColor: 0xea580c,
+  },
+  {
+    name: 'Weeping Ossuary',
+    bgTop: 0x06080b,
+    bgBottom: 0x0f1419,
+    gridColor: 0x1a222b,
+    pillarColor: 0x12171d,
+    floorColor: 0x11151b,
+    platformFill: 0x1d242e,
+    platformStroke: 0x94a3b8,
+    accent: 0x64748b,
+    hazardColor: 0xf59e0b,
+  },
+  {
+    name: 'Sunken Blood Chapel',
+    bgTop: 0x0b0507,
+    bgBottom: 0x18090e,
+    gridColor: 0x2b121a,
+    pillarColor: 0x1d0b11,
+    floorColor: 0x19090e,
+    platformFill: 0x291119,
+    platformStroke: 0xb91c1c,
+    accent: 0xdc2626,
+    hazardColor: 0xef4444,
+  },
+  {
+    name: 'Hellgate Forge',
+    bgTop: 0x0c0605,
+    bgBottom: 0x1c0d08,
+    gridColor: 0x31180e,
+    pillarColor: 0x21100a,
+    floorColor: 0x1b0d08,
+    platformFill: 0x2d170f,
+    platformStroke: 0xea580c,
+    accent: 0xf97316,
+    hazardColor: 0xfb923c,
+  },
+  {
+    name: 'The Black Abyss',
+    bgTop: 0x030305,
+    bgBottom: 0x0a070d,
+    gridColor: 0x1c1226,
+    pillarColor: 0x100b16,
+    floorColor: 0x0b080f,
+    platformFill: 0x1a1224,
+    platformStroke: 0x991b1b,
+    accent: 0xef4444,
+    hazardColor: 0xf59e0b,
+  },
+];
+
+export const DARK_SOULS_MAX_FLOORS = 30;
+
+function seededRand(seed: number): () => number {
+  let s = (seed ^ 0x9e3779b9) >>> 0;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+export function buildDarkSoulsStage(floorNumber: number): StageConfig {
+  const safeFloor = Math.max(1, Math.min(DARK_SOULS_MAX_FLOORS, floorNumber));
+  const themeIndex = Math.min(
+    DARK_SOULS_THEMES.length - 1,
+    Math.floor((safeFloor - 1) / 6),
+  );
+  const palette = DARK_SOULS_THEMES[themeIndex];
+  const rng = seededRand(safeFloor * 7919 + 1337);
+  const hasBoss = safeFloor === 10 || safeFloor === 20 || safeFloor === 30;
+  const isBonfireFloor = safeFloor > 1 && safeFloor % 5 === 1;
+
+  const platforms: PlatformDef[] = [];
+  const hazards: HazardDef[] = [];
+
+  if (safeFloor === 30) {
+    // Abyssal Sovereign Throne Room — clean duel arena with high flanking perches
+    platforms.push(
+      { x: 140, y: 492, w: 220, h: 14, oneWay: true },
+      { x: 1000, y: 492, w: 220, h: 14, oneWay: true },
+    );
+  } else {
+    const platCount = hasBoss ? 2 : 2 + Math.floor(rng() * 3); // 2 to 4 gothic stone ledges
+    const usedBands: number[] = [];
+    for (let i = 0; i < platCount; i++) {
+      const w = 180 + Math.round(rng() * 140);
+      const x = 110 + Math.round((i / Math.max(1, platCount - 1)) * (ARENA_WIDTH - 220 - w) + (rng() - 0.5) * 90);
+      const clampedX = Math.max(95, Math.min(ARENA_WIDTH - 95 - w, x));
+      let y = 355 + Math.round(rng() * 175);
+      if (usedBands.some((prevY) => Math.abs(prevY - y) < 62)) {
+        y = y < 440 ? 508 : 372;
+      }
+      usedBands.push(y);
+      platforms.push({ x: clampedX, y, w, h: 14, oneWay: true });
+    }
+    if (!hasBoss && safeFloor >= 8 && rng() < 0.65) {
+      const hx = 240 + Math.round(rng() * 720);
+      hazards.push({ x: hx, y: FLOOR_Y, w: 120, damage: 18 + Math.floor(safeFloor * 0.6), interval: 4.8 });
+    }
+  }
+
+  // 1-2 deadly foes per regular floor (or 1 major gatekeeper / final boss on 10, 20, 30)
+  const enemyCount = hasBoss ? 1 : safeFloor >= 12 && (safeFloor % 2 === 0 || rng() < 0.55) ? 2 : 1;
+
+  return {
+    stageNumber: safeFloor,
+    themeIndex,
+    title: `${palette.name} · Floor ${safeFloor}/${DARK_SOULS_MAX_FLOORS}`,
+    palette,
+    arenaWidth: ARENA_WIDTH,
+    arenaHeight: ARENA_HEIGHT,
+    floorY: FLOOR_Y,
+    platforms,
+    hazards,
+    enemyCount,
+    hasBoss,
+    isDarkSouls: true,
+    isBonfireFloor,
+    diabloSeed: safeFloor * 7919 + 1337,
   };
 }
 

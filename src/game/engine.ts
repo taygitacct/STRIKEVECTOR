@@ -9,13 +9,28 @@ import {
   Texture,
 } from 'pixi.js';
 import { AudioEngine } from './audio';
+import {
+  DARK_SOULS_BOSSES,
+  pickCreatorBoss,
+  type BossProfileDef,
+} from './bosses';
 import { getFighterColor } from './colors';
 import { PLAYER_MOVES, isAttackAction } from './combat';
+import {
+  DEFAULT_DARK_SOULS_CONTROLS,
+  getDifficultyConfig,
+  getThreatTierCount,
+  getThreatTierMultipliers,
+  isThreatTierMilestone,
+  type DarkSoulsControlsConfig,
+  type DifficultyId,
+} from './difficulty';
 import { GamepadPoller, parseGamepadIndex, type InputSourceId } from './gamepad';
 import { numberToHex } from './mmtm';
 import {
   PERK_DATABASE,
   rollDraftChoices,
+  rollSoulsDraftChoices,
   type DraftOption,
   type TriggerEffect,
   type TriggerEvent,
@@ -30,12 +45,19 @@ import {
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  DARK_SOULS_MAX_FLOORS,
+  buildDarkSoulsStage,
   buildPvpStage,
   buildStoryStage,
   buildSurvivalStage,
 } from './stages';
 import { StatsManager } from './stats';
 import { commitRunRecords } from './storage';
+import {
+  computePlayerPowerScore,
+  getTransformSpecByTier,
+  resolveTransformTierFromPower,
+} from './transformations';
 import {
   getRangedWeaponDef,
   resolvePlayerMove,
@@ -207,6 +229,7 @@ interface PlayerInputBuffer {
   heavyBuffer: number;
   specialBuffer: number;
   shootBuffer: number;
+  flaskBuffer: number;
 }
 
 interface PlayerEntity {
@@ -228,6 +251,14 @@ interface PlayerEntity {
   timeSinceDamage: number;
   energy: number;
   maxEnergy: number;
+  stamina: number;
+  maxStamina: number;
+  staminaRegenDelay: number;
+  flaskCharges: number;
+  maxFlaskCharges: number;
+  souls: number;
+  transformTier: number;
+  backstepCooldown: number;
   stats: StatsManager;
   ownedPerks: Record<string, number>;
   triggers: TriggerEffect[];
@@ -269,6 +300,7 @@ interface EnemyEntity {
   id: number;
   archetype: EnemyArchetype;
   name: string;
+  bossProfile?: BossProfileDef;
   x: number;
   y: number;
   vx: number;
@@ -291,6 +323,7 @@ interface EnemyEntity {
   pendingAttack: 'melee' | 'heavy' | 'lunge' | 'bolt' | 'bossSlam' | 'bossCombo' | null;
   attackCooldown: number;
   hitstunTimer: number;
+  staggerTimer: number;
   flashWhiteTimer: number;
   didHitPlayerThisSwing: boolean;
   bleedTimer: number;
@@ -350,10 +383,21 @@ export class StickFighterEngine {
 
   // Simulation state
   private mmtmEnabled = false;
+  private reducedFlashing = false;
+  private difficulty: DifficultyId = 'easy';
+  private darkSoulsControls: DarkSoulsControlsConfig = { ...DEFAULT_DARK_SOULS_CONTROLS };
+  private bossCounter = 0;
+  private transformCutsceneTimer = 0;
+  private transformFocusPlayer: PlayerEntity | null = null;
+  private darkSoulsVictory = false;
+  private flasksUsed = 0;
+  private soulsCollected = 0;
   private gameState: GameState = 'TITLE_MENU';
   private mode: GameMode = 'survival';
   private lastRunOptions: RunOptions = {
     mode: 'survival',
+    difficulty: 'easy',
+    darkSoulsControls: { ...DEFAULT_DARK_SOULS_CONTROLS },
     playerCount: 1,
     p1Color: 'cyan',
     p2Color: 'red',
@@ -484,14 +528,37 @@ export class StickFighterEngine {
 
   public setMmtmEnabled(enabled: boolean): void {
     this.mmtmEnabled = enabled;
-    this.mmtmSprite.visible = enabled && Boolean(this.mmtmCanvas);
+    this.mmtmSprite.visible = !this.reducedFlashing && enabled && Boolean(this.mmtmCanvas);
   }
 
   public setMmtmVisualState(enabled: boolean, mode: string, overlayOpacity: number): void {
     this.mmtmEnabled = enabled;
     this.mmtmMode = mode;
     this.mmtmOverlayOpacity = overlayOpacity;
-    this.mmtmSprite.visible = enabled && Boolean(this.mmtmCanvas);
+    this.mmtmSprite.visible = !this.reducedFlashing && enabled && Boolean(this.mmtmCanvas);
+  }
+
+  public setReducedFlashing(enabled: boolean): void {
+    this.reducedFlashing = enabled;
+    if (enabled) {
+      this.ambientParticles = [];
+      this.colorRainParticles = [];
+    } else if (this.ambientParticles.length === 0) {
+      this.seedAmbientParticles();
+    }
+    this.mmtmSprite.visible = !enabled && this.mmtmEnabled && Boolean(this.mmtmCanvas);
+    if (this.app) {
+      this.app.canvas.style.filter = enabled ? 'brightness(0.76) saturate(0.72)' : '';
+      this.drawStaticArena();
+    }
+  }
+
+  public setDifficulty(difficulty: DifficultyId): void {
+    this.difficulty = difficulty;
+  }
+
+  public setDarkSoulsControls(controls: DarkSoulsControlsConfig): void {
+    this.darkSoulsControls = { ...controls };
   }
 
   public setMmtmCanvas(canvas: HTMLCanvasElement | null): void {
@@ -550,6 +617,9 @@ export class StickFighterEngine {
     app.canvas.style.display = 'block';
     app.canvas.style.width = '100%';
     app.canvas.style.height = '100%';
+    if (this.reducedFlashing) {
+      app.canvas.style.filter = 'brightness(0.76) saturate(0.72)';
+    }
     this.container.appendChild(app.canvas);
 
     this.glowBlurContainer.blendMode = 'add';
@@ -560,7 +630,7 @@ export class StickFighterEngine {
     this.fxGraphics.blendMode = 'add';
     this.foregroundRainGraphics.blendMode = 'add';
 
-    this.mmtmSprite.visible = this.mmtmEnabled && Boolean(this.mmtmCanvas);
+    this.mmtmSprite.visible = !this.reducedFlashing && this.mmtmEnabled && Boolean(this.mmtmCanvas);
 
     this.backdropContainer.addChild(this.bgGraphics);
     this.worldContainer.addChild(
@@ -606,7 +676,9 @@ export class StickFighterEngine {
       });
     }
 
-    this.seedAmbientParticles();
+    if (!this.reducedFlashing) {
+      this.seedAmbientParticles();
+    }
 
     this.bindEvents();
     this.drawStaticArena();
@@ -769,7 +841,10 @@ export class StickFighterEngine {
   public startRun(options: RunOptions): void {
     this.audio.unlock();
     const isSoloMode =
-      options.mode === 'survival' || options.mode === 'story' || options.mode === 'roguelike';
+      options.mode === 'survival' ||
+      options.mode === 'story' ||
+      options.mode === 'roguelike' ||
+      options.mode === 'dark_souls';
     const playerCount: PlayerSlot = isSoloMode
       ? 1
       : (Math.max(2, Math.min(4, options.playerCount ?? 2)) as PlayerSlot);
@@ -790,8 +865,17 @@ export class StickFighterEngine {
         ? options.playerRangedWeapons.slice(0, playerCount)
         : ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'];
 
+    if (options.difficulty) {
+      this.difficulty = options.difficulty;
+    }
+    if (options.darkSoulsControls) {
+      this.darkSoulsControls = { ...options.darkSoulsControls };
+    }
+
     this.lastRunOptions = {
       ...options,
+      difficulty: this.difficulty,
+      darkSoulsControls: { ...this.darkSoulsControls },
       playerCount,
       playerColors: colors,
       playerInputs: inputs,
@@ -806,7 +890,7 @@ export class StickFighterEngine {
     this.combo = 0;
     this.comboTimer = 0;
     this.maxCombo = 0;
-    this.scoreMultiplier = 1.0;
+    this.scoreMultiplier = getDifficultyConfig(this.difficulty).scoreMult;
     this.jackpotMeter = 0;
     this.activeReward = null;
     this.rewardTimer = 0;
@@ -814,6 +898,12 @@ export class StickFighterEngine {
     this.milestoneCooldownTimer = 0;
     this.triggeredMilestones.clear();
     this.colorRainParticles = [];
+    this.bossCounter = 0;
+    this.transformCutsceneTimer = 0;
+    this.transformFocusPlayer = null;
+    this.darkSoulsVictory = false;
+    this.flasksUsed = 0;
+    this.soulsCollected = 0;
     this.xp = 0;
     this.xpToNext = 60;
     this.level = 1;
@@ -831,7 +921,7 @@ export class StickFighterEngine {
     this.enemies = [];
     this.ragdolls = [];
     this.particles = [];
-    if (this.ambientParticles.length === 0) {
+    if (!this.reducedFlashing && this.ambientParticles.length === 0) {
       this.seedAmbientParticles();
     }
     this.lightningBolts = [];
@@ -846,7 +936,24 @@ export class StickFighterEngine {
       fl.node.visible = false;
     }
 
-    if (options.mode === 'pvp') {
+    if (options.mode === 'dark_souls') {
+      this.stage = buildDarkSoulsStage(1);
+      this.players = [
+        this.createPlayer(
+          1,
+          colors[0] ?? 'cyan',
+          ARENA_WIDTH * 0.22,
+          1,
+          inputs[0] ?? 'keyboard_p1',
+          melees[0] ?? 'sword',
+          rangeds[0] ?? 'dual_handguns',
+        ),
+      ];
+      this.audio.setMusicTheme('symphonic', 1);
+      this.drawStaticArena();
+      this.setupDarkSoulsFloor(1);
+    } else if (options.mode === 'pvp') {
+      this.audio.setMusicTheme('arcade', 1);
       this.stage = buildPvpStage(options.pvpThemeIndex);
       const spawns = this.getPvpSpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -863,6 +970,7 @@ export class StickFighterEngine {
       this.drawStaticArena();
       this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.34, 'ROUND 1 · FIGHT', this.stage.palette.accent, 38);
     } else if (options.mode === 'survival' || options.mode === 'coop_survival') {
+      this.audio.setMusicTheme('arcade', 1);
       this.stage = buildSurvivalStage();
       const spawns = this.getSurvivalSpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -880,6 +988,7 @@ export class StickFighterEngine {
       this.setupSurvivalWave(1);
     } else {
       // Story or Roguelike (1P or Co-Op 2-4P)
+      this.audio.setMusicTheme('arcade', 1);
       this.stage = buildStoryStage(1);
       const spawns = this.getStorySpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -1206,6 +1315,16 @@ export class StickFighterEngine {
         }
       }
 
+      if (chosen.perk.id === 'souls_estus') {
+        player.maxFlaskCharges = Math.min(8, player.maxFlaskCharges + 1);
+        player.flaskCharges = player.maxFlaskCharges;
+      } else if (chosen.perk.id === 'souls_vigor') {
+        player.hp = Math.min(player.stats.getStat('maxHp'), player.hp + 40);
+      } else if (chosen.perk.id === 'souls_endurance') {
+        player.maxStamina = Math.round(player.maxStamina + 14);
+        player.stamina = player.maxStamina;
+      }
+
       const newMaxHp = player.stats.getStat('maxHp');
       const newShield = player.stats.getStat('shield');
       if (newMaxHp > prevMaxHp) {
@@ -1227,6 +1346,7 @@ export class StickFighterEngine {
       );
       this.audio.playPickup('maxhp');
       this.checkStatAndKillMilestones(player);
+      this.evaluatePlayerTransformations(player);
     }
 
     this.draftQueue.shift();
@@ -1266,7 +1386,10 @@ export class StickFighterEngine {
     this.onlineLastSnapshot = null;
     this.onlinePlayers.clear();
     this.onlineEnemies.clear();
+    this.audio.setMusicTheme('arcade', 1);
     this.gameState = 'TITLE_MENU';
+    this.transformCutsceneTimer = 0;
+    this.transformFocusPlayer = null;
     this.enemies = [];
     this.ragdolls = [];
     this.pickups = [];
@@ -1313,7 +1436,12 @@ export class StickFighterEngine {
   ): PlayerEntity {
     const startY = this.stage.floorY;
     const isPvp = this.mode === 'pvp';
+    const isSouls = this.mode === 'dark_souls';
     const stats = new StatsManager(isPvp);
+    if (isSouls) {
+      stats.addModifier({ stat: 'maxHp', op: 'flatAdd', value: 45 }, 'common');
+      stats.addModifier({ stat: 'damage', op: 'flatAdd', value: 6 }, 'common');
+    }
     const maxHp = stats.getStat('maxHp');
     return {
       slot,
@@ -1334,6 +1462,14 @@ export class StickFighterEngine {
       timeSinceDamage: 5,
       energy: isPvp ? 0 : 35,
       maxEnergy: 100,
+      stamina: 100,
+      maxStamina: 100,
+      staminaRegenDelay: 0,
+      flaskCharges: isSouls ? 3 : 0,
+      maxFlaskCharges: isSouls ? 3 : 0,
+      souls: 0,
+      transformTier: 1,
+      backstepCooldown: 0,
       stats,
       ownedPerks: {},
       triggers: [],
@@ -1374,6 +1510,7 @@ export class StickFighterEngine {
         heavyBuffer: 0,
         specialBuffer: 0,
         shootBuffer: 0,
+        flaskBuffer: 0,
       },
       rig: createInitialRigState(startX, startY),
     };
@@ -1391,6 +1528,9 @@ export class StickFighterEngine {
     p.hp = p.stats.getStat('maxHp');
     p.shield = p.stats.getStat('shield');
     p.energy = 0;
+    p.stamina = p.maxStamina;
+    p.staminaRegenDelay = 0;
+    p.backstepCooldown = 0;
     p.action = 'idle';
     p.actionTimer = 0;
     p.actionDuration = 0;
@@ -1420,6 +1560,7 @@ export class StickFighterEngine {
       heavyBuffer: 0,
       specialBuffer: 0,
       shootBuffer: 0,
+      flaskBuffer: 0,
     };
     p.rig = createInitialRigState(startX, startY);
   }
@@ -1450,10 +1591,12 @@ export class StickFighterEngine {
       reels,
       rewardEffect,
       accentHex,
-      fullScreen,
+      fullScreen: this.reducedFlashing ? false : fullScreen,
     };
-    this.rewardTimer = fullScreen ? 2.4 : 1.9;
-    this.audio.triggerVisualPulse(fullScreen ? 1.0 : 0.72);
+    this.rewardTimer = this.reducedFlashing ? 1.55 : fullScreen ? 2.4 : 1.9;
+    if (!this.reducedFlashing) {
+      this.audio.triggerVisualPulse(fullScreen ? 1.0 : 0.72);
+    }
     for (const p of this.players) {
       if (!p.downed && !p.pvpEliminated) {
         this.emitRing(p.x, p.y - 36, Number.parseInt(accentHex.replace('#', ''), 16) || p.colorOption.neonHex, fullScreen ? 140 : 88);
@@ -1567,6 +1710,7 @@ export class StickFighterEngine {
     palette: number[],
     intensity = 1,
   ): void {
+    if (this.reducedFlashing) return;
     const vw = this.app?.screen.width ?? window.innerWidth;
     const vh = this.app?.screen.height ?? window.innerHeight;
     const scale = this.worldContainer.scale.x || 1;
@@ -1756,11 +1900,45 @@ export class StickFighterEngine {
     }
   }
 
+  private evaluatePlayerTransformations(p: PlayerEntity): void {
+    if (this.mode === 'pvp') return;
+    const perkCount = Object.values(p.ownedPerks).reduce((a, b) => a + b, 0);
+    const power = computePlayerPowerScore({
+      runLevel: this.level,
+      waveOrStage: this.waveNumber,
+      kills: this.kills,
+      perkCount,
+      damageStat: p.stats.getStat('damage'),
+      maxHpStat: p.stats.getStat('maxHp'),
+      critChance: p.stats.getStat('critChance'),
+    });
+    const spec = resolveTransformTierFromPower(power);
+    if (spec.tier > p.transformTier) {
+      p.transformTier = spec.tier;
+      this.audio.playTransformationAwaken(spec.tier);
+      this.transformCutsceneTimer = this.reducedFlashing ? 0.35 : 0.92;
+      this.transformFocusPlayer = p;
+      p.invulnTimer = Math.max(p.invulnTimer, 0.95);
+      p.energy = Math.min(p.maxEnergy, p.energy + 35);
+      this.emitRing(p.x, p.y - 38, p.colorOption.neonHex, 165);
+      this.emitSparks(p.x, p.y - 38, p.colorOption.neonHex, this.reducedFlashing ? 8 : 22, 340);
+      this.spawnFloatingText(
+        p.x,
+        p.y - 96,
+        `MODE ${spec.roman}: ${spec.name.toUpperCase()}!`,
+        p.colorOption.neonHex,
+        32,
+      );
+      this.pushHudSnapshot();
+    }
+  }
+
   private setupSurvivalWave(wave: number): void {
     this.waveNumber = wave;
     if (wave > 1) {
       this.drawStaticArena();
     }
+    const diffCfg = getDifficultyConfig(this.difficulty);
     const playerCount = Math.max(1, this.players.length);
     const curseMult = 1 + this.getTeamCurse();
     const queue: EnemyArchetype[] = [];
@@ -1770,9 +1948,9 @@ export class StickFighterEngine {
 
     for (let i = 0; i < total; i++) {
       const r = Math.random();
-      if (wave >= 3 && r < 0.22) {
+      if (wave >= 3 && r < 0.22 + diffCfg.eliteBias * 0.5) {
         queue.push('striker');
-      } else if (wave >= 2 && r < 0.44) {
+      } else if (wave >= 2 && r < 0.44 + diffCfg.eliteBias) {
         queue.push('brute');
       } else {
         queue.push('rusher');
@@ -1787,6 +1965,19 @@ export class StickFighterEngine {
     this.waveSpawnQueue = queue;
     this.waveSpawnTimer = 0.4;
     this.reviveDownedAllies(0.4);
+    for (const p of this.players) {
+      this.evaluatePlayerTransformations(p);
+    }
+
+    if (wave > 1 && isThreatTierMilestone(wave)) {
+      this.spawnFloatingText(
+        ARENA_WIDTH * 0.5,
+        ARENA_HEIGHT * 0.22,
+        'THREAT TIER UP (+5% HP / +7% DMG)',
+        0xf59e0b,
+        30,
+      );
+    }
 
     // Every non-initial wave triggers a flashy Survival level-up / slot-machine reward
     if (wave > 1) {
@@ -1799,7 +1990,7 @@ export class StickFighterEngine {
       this.emitRewardEvent(
         isBossWave ? 'boss' : 'wave',
         isBossWave ? `WAVE ${wave} · BOSS ALERT` : `WAVE ${wave} ENGAGED`,
-        isBossWave ? 'HIGH-THREAT SOVEREIGN APPROACHING' : `WAVE ${wave - 1} CLEARED · ESCALATION MULTIPLIER UP`,
+        isBossWave ? 'HIGH-THREAT CHALLENGER APPROACHING' : `WAVE ${wave - 1} CLEARED · ESCALATION MULTIPLIER UP`,
         bonus,
         isBossWave ? ['🔥', '⚔', '🔥'] : ['⚡', '★', '⚡'],
         waveBoon ?? `SURVIVAL BONUS x${this.scoreMultiplier.toFixed(1)}`,
@@ -1822,6 +2013,7 @@ export class StickFighterEngine {
     this.stage = buildStoryStage(stageNum);
     this.drawStaticArena();
 
+    const diffCfg = getDifficultyConfig(this.difficulty);
     const playerCount = Math.max(1, this.players.length);
     const curseMult = 1 + this.getTeamCurse() * 0.6;
     const countScale = 1 + (playerCount - 1) * 0.35;
@@ -1830,9 +2022,9 @@ export class StickFighterEngine {
     const queue: EnemyArchetype[] = [];
     for (let i = 0; i < count; i++) {
       const r = Math.random();
-      if (stageNum >= 2 && r < 0.26) {
+      if (stageNum >= 2 && r < 0.26 + diffCfg.eliteBias * 0.5) {
         queue.push('striker');
-      } else if (r < 0.48) {
+      } else if (r < 0.48 + diffCfg.eliteBias) {
         queue.push('brute');
       } else {
         queue.push('rusher');
@@ -1843,7 +2035,7 @@ export class StickFighterEngine {
     }
 
     this.waveSpawnQueue = queue;
-    this.waveSpawnTimer = 0.45;
+    this.waveSpawnTimer = 0.4;
     this.reviveDownedAllies(0.45);
 
     const spawns = this.getStorySpawns(playerCount);
@@ -1855,7 +2047,18 @@ export class StickFighterEngine {
       p.vy = 0;
       p.facing = sp.facing;
       p.rig = createInitialRigState(p.x, p.y);
+      this.evaluatePlayerTransformations(p);
     });
+
+    if (stageNum > 1 && isThreatTierMilestone(stageNum)) {
+      this.spawnFloatingText(
+        ARENA_WIDTH * 0.5,
+        ARENA_HEIGHT * 0.22,
+        'THREAT TIER UP (+5% HP / +7% DMG)',
+        0xf59e0b,
+        30,
+      );
+    }
 
     if (stageNum > 1) {
       this.audio.playWaveTransition(this.stage.hasBoss);
@@ -1882,6 +2085,103 @@ export class StickFighterEngine {
     );
   }
 
+  private setupDarkSoulsFloor(floorNum: number): void {
+    this.waveNumber = floorNum;
+    this.stage = buildDarkSoulsStage(floorNum);
+    this.audio.setMusicTheme('symphonic', floorNum);
+    this.drawStaticArena();
+
+    const p = this.players[0];
+    if (p) {
+      p.x = ARENA_WIDTH * 0.22;
+      p.y = this.stage.floorY;
+      p.vx = 0;
+      p.vy = 0;
+      p.facing = 1;
+      p.stamina = p.maxStamina;
+      p.rig = createInitialRigState(p.x, p.y);
+
+      if (this.stage.isBonfireFloor) {
+        p.hp = p.stats.getStat('maxHp');
+        p.flaskCharges = p.maxFlaskCharges;
+        this.audio.playFlaskDrink();
+        this.emitRing(ARENA_WIDTH * 0.5, this.stage.floorY - 26, 0xf59e0b, 160);
+        this.spawnFloatingText(
+          ARENA_WIDTH * 0.5,
+          ARENA_HEIGHT * 0.28,
+          'BONFIRE KINDLED · FLASKS RESTORED',
+          0xf59e0b,
+          30,
+        );
+      } else if (floorNum > 1) {
+        const healAmt = Math.round(p.stats.getStat('maxHp') * 0.22);
+        p.hp = Math.min(p.stats.getStat('maxHp'), p.hp + healAmt);
+        p.flaskCharges = Math.min(p.maxFlaskCharges, p.flaskCharges + 1);
+      }
+      this.evaluatePlayerTransformations(p);
+    }
+
+    const queue: EnemyArchetype[] = [];
+    if (this.stage.hasBoss) {
+      queue.push('boss');
+    } else {
+      const count = this.stage.enemyCount;
+      for (let i = 0; i < count; i++) {
+        if (floorNum >= 14 && i % 2 === 1) {
+          queue.push('gargoyle');
+        } else if (floorNum >= 5 && (i === 0 || floorNum >= 11)) {
+          queue.push('dread_knight');
+        } else {
+          queue.push('hollow');
+        }
+      }
+    }
+
+    this.waveSpawnQueue = queue;
+    this.waveSpawnTimer = 0.45;
+
+    if (floorNum > 1 && isThreatTierMilestone(floorNum)) {
+      this.spawnFloatingText(
+        ARENA_WIDTH * 0.5,
+        ARENA_HEIGHT * 0.2,
+        'THREAT TIER UP (+5% HP / +7% DMG)',
+        0xf59e0b,
+        28,
+      );
+    }
+
+    const floorTitle = this.stage.hasBoss
+      ? `FLOOR ${floorNum}/30 · ABYSSAL GUARDIAN`
+      : `FLOOR ${floorNum}/${DARK_SOULS_MAX_FLOORS} · ${this.stage.palette.name.toUpperCase()}`;
+    this.spawnFloatingText(
+      ARENA_WIDTH * 0.5,
+      ARENA_HEIGHT * 0.32,
+      floorTitle,
+      this.stage.palette.accent,
+      34,
+    );
+
+    // On Bonfire floors, present a Souls Blessing draft before the floor's fight heats up
+    if (this.stage.isBonfireFloor && p) {
+      const choices = rollSoulsDraftChoices(p.ownedPerks, floorNum, 3);
+      if (choices.length > 0) {
+        this.draftQueue = [
+          {
+            playerSlot: p.slot,
+            playerColorHex: p.colorOption.hex,
+            playerColorName: p.colorOption.name,
+            level: floorNum,
+            options: choices,
+          },
+        ];
+        this.gameState = 'DRAFT_PICK';
+        this.keysDown.clear();
+        this.callbacks.onStateChange('DRAFT_PICK');
+        this.pushHudSnapshot();
+      }
+    }
+  }
+
   private reviveDownedAllies(hpRatio: number): void {
     for (const p of this.players) {
       if (p.downed) {
@@ -1899,12 +2199,32 @@ export class StickFighterEngine {
   private spawnEnemy(archetype: EnemyArchetype): void {
     const coopScale = 1 + Math.max(0, this.players.length - 1) * 0.24;
     const curse = this.getTeamCurse();
-    const scaleFactor = (1 + (this.waveNumber - 1) * 0.14) * coopScale * (1 + curse * 0.5);
+    const diffCfg = getDifficultyConfig(this.difficulty);
+    const threat = getThreatTierMultipliers(this.waveNumber);
+    const scaleFactor =
+      (1 + (this.waveNumber - 1) * 0.14) *
+      coopScale *
+      (1 + curse * 0.5) *
+      diffCfg.enemyHpMult *
+      threat.hpMult;
+    const dmgScale =
+      (1 + (this.waveNumber - 1) * 0.085) *
+      diffCfg.enemyDmgMult *
+      threat.dmgMult;
+    // Threat tier scaling gives +5% HP & +7% DMG with ZERO speed bump
     const speedCurse = 1 + Math.min(0.45, curse * 0.25);
 
     const side = Math.random() < 0.5 ? -1 : 1;
-    const spawnX = side < 0 ? 70 + Math.random() * 140 : ARENA_WIDTH - 70 - Math.random() * 140;
-    const spawnY = this.stage.floorY - (Math.random() < 0.3 ? 190 : 0);
+    const spawnX =
+      this.mode === 'dark_souls'
+        ? ARENA_WIDTH * 0.72 + Math.random() * 140
+        : side < 0
+          ? 70 + Math.random() * 140
+          : ARENA_WIDTH - 70 - Math.random() * 140;
+    const spawnY =
+      this.mode === 'dark_souls'
+        ? this.stage.floorY
+        : this.stage.floorY - (Math.random() < 0.3 ? 190 : 0);
 
     let maxHp = 48;
     let damage = 10;
@@ -1914,17 +2234,45 @@ export class StickFighterEngine {
     let color = 0xf87171;
     let glowColor = 0xef4444;
     let name = 'Rusher';
+    let bossProfile: BossProfileDef | undefined;
 
-    if (archetype === 'rusher') {
+    if (archetype === 'hollow') {
+      maxHp = Math.round((135 + this.waveNumber * 12) * diffCfg.enemyHpMult * threat.hpMult);
+      damage = Math.round((20 + this.waveNumber * 1.4) * diffCfg.enemyDmgMult * threat.dmgMult);
+      speed = 205;
+      poise = 1;
+      scale = 1.08;
+      color = 0x94a3b8;
+      glowColor = 0xf97316;
+      name = 'Ashen Hollow';
+    } else if (archetype === 'dread_knight') {
+      maxHp = Math.round((215 + this.waveNumber * 18) * diffCfg.enemyHpMult * threat.hpMult);
+      damage = Math.round((28 + this.waveNumber * 1.8) * diffCfg.enemyDmgMult * threat.dmgMult);
+      speed = 185;
+      poise = 2;
+      scale = 1.24;
+      color = 0xdc2626;
+      glowColor = 0x991b1b;
+      name = 'Dread Knight';
+    } else if (archetype === 'gargoyle') {
+      maxHp = Math.round((180 + this.waveNumber * 16) * diffCfg.enemyHpMult * threat.hpMult);
+      damage = Math.round((25 + this.waveNumber * 1.7) * diffCfg.enemyDmgMult * threat.dmgMult);
+      speed = 230;
+      poise = 1;
+      scale = 1.18;
+      color = 0xa855f7;
+      glowColor = 0x7e22ce;
+      name = 'Abyss Gargoyle';
+    } else if (archetype === 'rusher') {
       maxHp = Math.round(44 * scaleFactor);
-      damage = Math.round(9 * (1 + (this.waveNumber - 1) * 0.08));
+      damage = Math.round(9 * dmgScale);
       speed = (295 + Math.min(90, this.waveNumber * 5)) * speedCurse;
       color = 0xfb7185;
       glowColor = 0xf43f5e;
       name = 'Rusher';
     } else if (archetype === 'brute') {
       maxHp = Math.round(105 * scaleFactor);
-      damage = Math.round(18 * (1 + (this.waveNumber - 1) * 0.09));
+      damage = Math.round(18 * dmgScale);
       speed = 165 * speedCurse;
       poise = 1;
       scale = 1.24;
@@ -1933,22 +2281,33 @@ export class StickFighterEngine {
       name = 'Brute';
     } else if (archetype === 'striker') {
       maxHp = Math.round(58 * scaleFactor);
-      damage = Math.round(13 * (1 + (this.waveNumber - 1) * 0.08));
+      damage = Math.round(13 * dmgScale);
       speed = 240 * speedCurse;
       scale = 1.02;
       color = 0xc084fc;
       glowColor = 0xa855f7;
       name = 'Striker';
     } else if (archetype === 'boss') {
-      maxHp = Math.round(360 * scaleFactor);
-      damage = Math.round(24 * (1 + (this.waveNumber - 1) * 0.09));
-      speed = 225 * speedCurse;
-      poise = 2;
-      scale = 1.42;
-      color = 0xffffff;
-      glowColor = 0xef4444;
-      const bossIdx = Math.floor((this.waveNumber - 1) / 3) % BOSS_NAMES.length;
-      name = BOSS_NAMES[bossIdx];
+      if (this.mode === 'dark_souls') {
+        const dsKey: 10 | 20 | 30 = this.waveNumber >= 30 ? 30 : this.waveNumber >= 20 ? 20 : 10;
+        bossProfile = DARK_SOULS_BOSSES[dsKey];
+        const baseBossHp = dsKey === 30 ? 1150 : dsKey === 20 ? 740 : 480;
+        const baseBossDmg = dsKey === 30 ? 48 : dsKey === 20 ? 38 : 31;
+        maxHp = Math.round(baseBossHp * diffCfg.enemyHpMult * threat.hpMult);
+        damage = Math.round(baseBossDmg * diffCfg.enemyDmgMult * threat.dmgMult);
+        speed = dsKey === 30 ? 220 : 195;
+        poise = 3;
+      } else {
+        bossProfile = pickCreatorBoss(this.bossCounter++);
+        maxHp = Math.round(385 * scaleFactor);
+        damage = Math.round(24 * dmgScale);
+        speed = 225 * speedCurse;
+        poise = 2;
+      }
+      scale = bossProfile.scale;
+      color = bossProfile.primaryColor;
+      glowColor = bossProfile.glowColor;
+      name = bossProfile.name;
     }
 
     const target = this.getNearestActivePlayer(spawnX, spawnY) ?? this.players[0];
@@ -1956,6 +2315,7 @@ export class StickFighterEngine {
       id: this.nextEntityId++,
       archetype,
       name,
+      bossProfile,
       x: spawnX,
       y: spawnY,
       vx: 0,
@@ -1976,8 +2336,9 @@ export class StickFighterEngine {
       windupTimer: 0,
       windupDuration: 0,
       pendingAttack: null,
-      attackCooldown: 0.5 + Math.random() * 0.4,
+      attackCooldown: (0.5 + Math.random() * 0.4) / diffCfg.enemyTempoMult,
       hitstunTimer: 0,
+      staggerTimer: 0,
       flashWhiteTimer: 0,
       didHitPlayerThisSwing: false,
       bleedTimer: 0,
@@ -1992,6 +2353,15 @@ export class StickFighterEngine {
 
     this.enemies.push(enemy);
     this.emitSparks(spawnX, spawnY - 30, glowColor, 8, 160);
+    if (bossProfile) {
+      this.spawnFloatingText(
+        ARENA_WIDTH * 0.5,
+        ARENA_HEIGHT * 0.42,
+        `${bossProfile.name}: "${bossProfile.spawnQuote}"`,
+        bossProfile.glowColor,
+        28,
+      );
+    }
   }
 
   private getNearestActivePlayer(x: number, y: number): PlayerEntity | null {
@@ -2129,8 +2499,12 @@ export class StickFighterEngine {
       if (code === 'KeyJ' || code === 'KeyZ') p1.input.lightBuffer = 0.16;
       if (code === 'KeyK' || code === 'KeyX') p1.input.heavyBuffer = 0.16;
       if (code === 'KeyL' || code === 'KeyC' || code === 'KeyE') p1.input.specialBuffer = 0.16;
-      if (code === 'KeyF' || code === 'KeyU' || code === 'Numpad4') p1.input.shootBuffer = 0.14;
-      if (code === 'KeyS' || code === 'ArrowDown') p1.parryWindowTimer = 0.19;
+      if (this.mode === 'dark_souls' && code === this.darkSoulsControls.flaskKey) {
+        p1.input.flaskBuffer = 0.18;
+      } else if (code === 'KeyF' || code === 'KeyU' || code === 'Numpad4') {
+        p1.input.shootBuffer = 0.14;
+      }
+      if (code === 'KeyS' || code === 'ArrowDown') p1.parryWindowTimer = this.mode === 'dark_souls' ? 0.21 : 0.19;
       return;
     }
 
@@ -2208,10 +2582,18 @@ export class StickFighterEngine {
     if (this.players.length === 1) {
       const padIdx = p ? this.getEffectivePadIndex(p.inputSource, p.slot) : 0;
       const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
+      const shoulderBlock =
+        this.mode === 'dark_souls' &&
+        this.darkSoulsControls.scheme === 'souls_shoulder' &&
+        Boolean(pad?.lbHeld);
       return {
         left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') || Boolean(pad?.left),
         right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') || Boolean(pad?.right),
-        down: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || Boolean(pad?.down),
+        down:
+          this.keysDown.has('KeyS') ||
+          this.keysDown.has('ArrowDown') ||
+          Boolean(pad?.down) ||
+          shoulderBlock,
       };
     }
 
@@ -2290,13 +2672,32 @@ export class StickFighterEngine {
       }
 
       if (p.pvpEliminated || p.downed) continue;
-      if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
-      if (pad.dashPressed) p.input.dashBuffer = 0.14;
-      if (pad.lightPressed) p.input.lightBuffer = 0.16;
-      if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
-      if (pad.specialPressed) p.input.specialBuffer = 0.16;
-      if (pad.shootPressed) p.input.shootBuffer = 0.14;
-      if (pad.blockEdgePressed) p.parryWindowTimer = 0.19;
+
+      if (this.mode === 'dark_souls') {
+        if (this.darkSoulsControls.scheme === 'souls_shoulder') {
+          if (pad.rbPressed) p.input.lightBuffer = 0.16;
+          if (pad.rtPressed) p.input.heavyBuffer = 0.16;
+          if (pad.bPressed) p.input.dashBuffer = 0.14;
+          if (pad.aPressed) p.input.jumpBuffer = 0.14;
+          if (pad.xPressed || pad.dpadUpPressed) p.input.flaskBuffer = 0.18;
+          if (pad.lbEdgePressed || pad.ltEdgePressed) p.parryWindowTimer = 0.21;
+        } else {
+          if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
+          if (pad.dashPressed) p.input.dashBuffer = 0.14;
+          if (pad.lightPressed) p.input.lightBuffer = 0.16;
+          if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
+          if (pad.dpadUpPressed || pad.specialPressed) p.input.flaskBuffer = 0.18;
+          if (pad.blockEdgePressed) p.parryWindowTimer = 0.21;
+        }
+      } else {
+        if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
+        if (pad.dashPressed) p.input.dashBuffer = 0.14;
+        if (pad.lightPressed) p.input.lightBuffer = 0.16;
+        if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
+        if (pad.specialPressed) p.input.specialBuffer = 0.16;
+        if (pad.shootPressed) p.input.shootBuffer = 0.14;
+        if (pad.blockEdgePressed) p.parryWindowTimer = 0.19;
+      }
     }
   }
 
@@ -2310,15 +2711,25 @@ export class StickFighterEngine {
 
     if (this.gameState === 'TITLE_MENU') {
       this.tickTitleBackdrop(rawDt);
-      this.updateAmbientParticles(rawDt);
-      this.updateColorRain(rawDt);
+      if (!this.reducedFlashing) {
+        this.updateAmbientParticles(rawDt);
+        this.updateColorRain(rawDt);
+      } else {
+        this.ambientParticles = [];
+        this.colorRainParticles = [];
+      }
       this.renderFrame(rawDt);
       return;
     }
 
     this.pollLocalGamepadInputs();
-    this.updateAmbientParticles(rawDt);
-    this.updateColorRain(rawDt);
+    if (!this.reducedFlashing) {
+      this.updateAmbientParticles(rawDt);
+      this.updateColorRain(rawDt);
+    } else {
+      this.ambientParticles = [];
+      this.colorRainParticles = [];
+    }
 
     if (this.rewardTimer > 0) {
       this.rewardTimer -= rawDt;
@@ -2333,6 +2744,18 @@ export class StickFighterEngine {
       this.gameState === 'DRAFT_PICK'
     ) {
       this.renderFrame(0);
+      return;
+    }
+
+    if (this.transformCutsceneTimer > 0) {
+      this.transformCutsceneTimer -= rawDt;
+      if (this.transformCutsceneTimer <= 0) {
+        this.transformFocusPlayer = null;
+      }
+      this.updateParticles(rawDt * 0.45);
+      this.updateFloatingLabels(rawDt * 0.6);
+      this.updateCamera(rawDt);
+      this.renderFrame(rawDt * 0.15);
       return;
     }
 
@@ -2416,7 +2839,11 @@ export class StickFighterEngine {
       if (this.stageClearTimer <= 0) {
         this.gameState = 'PLAYING';
         this.callbacks.onStateChange('PLAYING');
-        this.setupStoryStage(this.waveNumber + 1);
+        if (this.mode === 'dark_souls') {
+          this.setupDarkSoulsFloor(this.waveNumber + 1);
+        } else {
+          this.setupStoryStage(this.waveNumber + 1);
+        }
       }
       this.hudSyncAccumulator += rawDt;
       if (this.hudSyncAccumulator >= 0.05) {
@@ -2527,11 +2954,19 @@ export class StickFighterEngine {
       this.waveSpawnTimer -= dt;
       const curse = this.getTeamCurse();
       const playerBonus = Math.max(0, this.players.length - 1);
-      const maxActive = Math.min(14, 3 + playerBonus + Math.floor(this.waveNumber * 0.65 + curse * 2));
+      const maxActive =
+        this.mode === 'dark_souls'
+          ? 2
+          : Math.min(16, 4 + playerBonus + Math.floor(this.waveNumber * 0.8 + curse * 2));
       if (this.waveSpawnTimer <= 0 && this.enemies.length < maxActive) {
         const nextType = this.waveSpawnQueue.shift()!;
         this.spawnEnemy(nextType);
-        this.waveSpawnTimer = nextType === 'boss' ? 1.2 : Math.max(0.32, 1.0 - this.waveNumber * 0.03 - playerBonus * 0.05);
+        this.waveSpawnTimer =
+          this.mode === 'dark_souls'
+            ? 0.65
+            : nextType === 'boss'
+              ? 1.15
+              : Math.max(0.24, 0.92 - this.waveNumber * 0.032 - playerBonus * 0.05);
       }
       return;
     }
@@ -2539,6 +2974,27 @@ export class StickFighterEngine {
     if (this.enemies.length === 0) {
       if (this.mode === 'survival' || this.mode === 'coop_survival') {
         this.setupSurvivalWave(this.waveNumber + 1);
+      } else if (this.mode === 'dark_souls' && this.gameState === 'PLAYING') {
+        if (this.waveNumber >= DARK_SOULS_MAX_FLOORS) {
+          this.darkSoulsVictory = true;
+          this.score += 12000;
+          this.audio.playSymphonicVictory();
+          this.triggerGameOver(true);
+          return;
+        }
+        this.gameState = 'STAGE_CLEAR';
+        this.stageClearTimer = 1.9;
+        this.audio.playStageClear();
+        this.callbacks.onStateChange('STAGE_CLEAR');
+        this.score += 500 + this.waveNumber * 120;
+        this.spawnFloatingText(
+          ARENA_WIDTH * 0.5,
+          ARENA_HEIGHT * 0.4,
+          `FLOOR ${this.waveNumber} CLEARED`,
+          0xf59e0b,
+          34,
+        );
+        this.pushHudSnapshot();
       } else if (this.gameState === 'PLAYING') {
         this.gameState = 'STAGE_CLEAR';
         this.stageClearTimer = 2.15;
@@ -2639,7 +3095,10 @@ export class StickFighterEngine {
     if (p.input.heavyBuffer > 0) p.input.heavyBuffer -= dt;
     if (p.input.specialBuffer > 0) p.input.specialBuffer -= dt;
     if (p.input.shootBuffer > 0) p.input.shootBuffer -= dt;
+    if (p.input.flaskBuffer > 0) p.input.flaskBuffer -= dt;
     if (p.dashCooldown > 0) p.dashCooldown -= dt;
+    if (p.backstepCooldown > 0) p.backstepCooldown -= dt;
+    if (p.staminaRegenDelay > 0) p.staminaRegenDelay -= dt;
     if (p.shootCooldown > 0) p.shootCooldown -= dt;
     if (p.gunFlashTimer > 0) p.gunFlashTimer -= dt;
     if (p.lowGravityTimer > 0) p.lowGravityTimer -= dt;
@@ -2649,6 +3108,11 @@ export class StickFighterEngine {
     if (p.parryFlashTimer > 0) p.parryFlashTimer -= dt;
     if (p.flashWhiteTimer > 0) p.flashWhiteTimer -= dt;
     if (p.dropThroughTimer > 0) p.dropThroughTimer -= dt;
+
+    if (this.mode === 'dark_souls' && p.staminaRegenDelay <= 0 && !isAttackAction(p.action) && p.action !== 'backstep' && p.action !== 'roll') {
+      const regenRate = p.blockHeld ? 16 : 38;
+      p.stamina = Math.min(p.maxStamina, p.stamina + regenRate * dt);
+    }
 
     const moveKeys = this.getPlayerMoveKeys(p.slot);
     const moveDir = (moveKeys.right ? 1 : 0) - (moveKeys.left ? 1 : 0);
@@ -2665,8 +3129,25 @@ export class StickFighterEngine {
     const moveSpeed = p.stats.getStat('moveSpeed') * (p.overdriveTimer > 0 ? 1.18 : 1.0);
     const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed') * (p.overdriveTimer > 0 ? 1.25 : 1.0));
 
-    // Dedicated Ranged Fire (Hold or Tap Shoot)
-    const wantShoot = this.isPlayerShootHeld(p) || p.input.shootBuffer > 0;
+    // Dark Souls auto-face lock-on convenience
+    if (
+      this.mode === 'dark_souls' &&
+      this.darkSoulsControls.autoFaceEnemy &&
+      !isAttackAction(p.action) &&
+      p.action !== 'backstep' &&
+      p.action !== 'roll' &&
+      p.action !== 'flask' &&
+      this.enemies.length > 0 &&
+      moveDir === 0
+    ) {
+      const nearestEnemy = this.enemies[0];
+      if (nearestEnemy && Math.abs(nearestEnemy.x - p.x) > 12) {
+        p.facing = nearestEnemy.x >= p.x ? 1 : -1;
+      }
+    }
+
+    // Dedicated Ranged Fire (Disabled in Dark Souls mode)
+    const wantShoot = this.mode !== 'dark_souls' && (this.isPlayerShootHeld(p) || p.input.shootBuffer > 0);
     if (wantShoot && p.shootCooldown <= 0 && p.action !== 'dash' && p.action !== 'special') {
       p.input.shootBuffer = 0;
       if (moveDir !== 0 && !isAttackAction(p.action)) {
@@ -2675,33 +3156,113 @@ export class StickFighterEngine {
       this.fireRangedWeapon(p);
     }
 
-    // Dash
+    // Crimson Estus Flask (Dark Souls healing charge)
     if (
-      p.input.dashBuffer > 0 &&
-      p.dashCooldown <= 0 &&
-      p.action !== 'dash' &&
-      p.action !== 'special'
+      this.mode === 'dark_souls' &&
+      p.input.flaskBuffer > 0 &&
+      p.flaskCharges > 0 &&
+      p.action !== 'flask' &&
+      p.action !== 'backstep' &&
+      p.action !== 'roll' &&
+      p.action !== 'riposte'
     ) {
-      p.input.dashBuffer = 0;
-      const dir = moveDir !== 0 ? (moveDir as 1 | -1) : p.facing;
-      p.facing = dir;
-      p.action = 'dash';
+      p.input.flaskBuffer = 0;
+      p.flaskCharges -= 1;
+      this.flasksUsed += 1;
+      p.action = 'flask';
       p.actionTimer = 0;
-      p.actionDuration = 0.19;
-      p.dashTimer = 0.19;
-      p.dashCooldown = 0.42;
-      p.invulnTimer = 0.21;
+      p.actionDuration = 0.44;
       p.currentMove = null;
       p.comboQueue = null;
       p.blockHeld = false;
-      p.vx = dir * (moveSpeed * 2.13);
-      p.vy = 0;
-      this.audio.playDash();
-      this.emitDust(p.x, p.y, -dir);
-      this.fireTriggers(p, 'onDash', p.x, p.y - 32);
+      p.vx *= 0.25;
+      const healAmt = Math.round(maxHp * 0.55);
+      p.hp = Math.min(maxHp, p.hp + healAmt);
+      this.audio.playFlaskDrink();
+      this.emitRing(p.x, p.y - 34, 0xf59e0b, 85);
+      this.emitSparks(p.x, p.y - 34, 0xfef08a, 14, 210);
+      this.spawnFloatingText(p.x, p.y - 84, `ESTUS +${healAmt} HP`, 0xf59e0b, 26);
     }
 
-    if (p.action === 'dash') {
+    if (p.action === 'flask') {
+      p.actionTimer += dt;
+      p.vx *= Math.pow(0.02, dt);
+      if (p.actionTimer >= p.actionDuration) {
+        p.action = p.grounded ? 'idle' : 'fall';
+      }
+      this.applyPhysics(p, dt, false);
+      return;
+    }
+
+    // Dash (or Jump Back / Roll in Dark Souls Mode)
+    if (
+      p.input.dashBuffer > 0 &&
+      p.dashCooldown <= 0 &&
+      p.backstepCooldown <= 0 &&
+      p.action !== 'dash' &&
+      p.action !== 'backstep' &&
+      p.action !== 'roll' &&
+      p.action !== 'special' &&
+      p.action !== 'riposte'
+    ) {
+      if (this.mode === 'dark_souls') {
+        const useRoll = this.darkSoulsControls.dodgeStyle === 'backstep_and_roll' && moveDir !== 0;
+        const stamCost = useRoll ? 22 : 18;
+        if (p.stamina >= stamCost) {
+          p.input.dashBuffer = 0;
+          p.stamina = Math.max(0, p.stamina - stamCost);
+          p.staminaRegenDelay = 0.52;
+          p.currentMove = null;
+          p.comboQueue = null;
+          p.blockHeld = false;
+          p.backstepCooldown = 0.36;
+          p.dashCooldown = 0.36;
+          if (useRoll) {
+            const rollDir = moveDir as 1 | -1;
+            p.facing = rollDir;
+            p.action = 'roll';
+            p.actionTimer = 0;
+            p.actionDuration = 0.26;
+            p.invulnTimer = 0.28;
+            p.vx = rollDir * 520;
+            p.vy = 0;
+          } else {
+            p.action = 'backstep';
+            p.actionTimer = 0;
+            p.actionDuration = 0.24;
+            p.invulnTimer = 0.24;
+            p.vx = -p.facing * 445;
+            p.vy = -175;
+            p.grounded = false;
+          }
+          this.audio.playDash();
+          this.emitDust(p.x, p.y, p.facing);
+        } else {
+          p.input.dashBuffer = 0;
+          this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+        }
+      } else {
+        p.input.dashBuffer = 0;
+        const dir = moveDir !== 0 ? (moveDir as 1 | -1) : p.facing;
+        p.facing = dir;
+        p.action = 'dash';
+        p.actionTimer = 0;
+        p.actionDuration = 0.19;
+        p.dashTimer = 0.19;
+        p.dashCooldown = 0.42;
+        p.invulnTimer = 0.21;
+        p.currentMove = null;
+        p.comboQueue = null;
+        p.blockHeld = false;
+        p.vx = dir * (moveSpeed * 2.13);
+        p.vy = 0;
+        this.audio.playDash();
+        this.emitDust(p.x, p.y, -dir);
+        this.fireTriggers(p, 'onDash', p.x, p.y - 32);
+      }
+    }
+
+    if (p.action === 'dash' || p.action === 'backstep' || p.action === 'roll') {
       p.actionTimer += dt;
       if (Math.random() < 0.75) {
         this.afterimages.push({
@@ -2721,8 +3282,13 @@ export class StickFighterEngine {
       return;
     }
 
-    // Special Attack
-    if (p.input.specialBuffer > 0 && p.energy >= p.maxEnergy && p.action !== 'special') {
+    // Special Attack (Disabled in Dark Souls mode)
+    if (
+      this.mode !== 'dark_souls' &&
+      p.input.specialBuffer > 0 &&
+      p.energy >= p.maxEnergy &&
+      p.action !== 'special'
+    ) {
       p.input.specialBuffer = 0;
       p.energy = 0;
       p.blockHeld = false;
@@ -2738,6 +3304,61 @@ export class StickFighterEngine {
       this.spawnPlayerProjectiles(p, 1.5, true);
     }
 
+    // Dark Souls Lethal Riposte against staggered enemies
+    if (
+      this.mode === 'dark_souls' &&
+      (p.input.lightBuffer > 0 || p.input.heavyBuffer > 0) &&
+      p.action !== 'riposte'
+    ) {
+      const staggeredTarget = this.enemies.find(
+        (e) =>
+          e.hp > 0 &&
+          e.staggerTimer > 0 &&
+          Math.abs(e.x - p.x) < 110 &&
+          Math.abs(e.y - p.y) < 85,
+      );
+      if (staggeredTarget) {
+        p.input.lightBuffer = 0;
+        p.input.heavyBuffer = 0;
+        p.facing = staggeredTarget.x >= p.x ? 1 : -1;
+        p.x = staggeredTarget.x - p.facing * 42;
+        p.vx = 0;
+        p.action = 'riposte';
+        p.actionTimer = 0;
+        p.actionDuration = 0.42;
+        p.invulnTimer = 0.48;
+        p.currentMove = null;
+        p.comboQueue = null;
+        p.blockHeld = false;
+        staggeredTarget.staggerTimer = 0;
+        staggeredTarget.hitstunTimer = 0.65;
+        const riposteDmg = Math.round(p.stats.getStat('damage') * 2.8 * (staggeredTarget.archetype === 'boss' ? p.stats.getStat('eliteDamage') : 1));
+        staggeredTarget.hp -= riposteDmg;
+        staggeredTarget.flashWhiteTimer = 0.16;
+        staggeredTarget.vx = p.facing * 260;
+        this.hitstopTimer = 0.12;
+        this.addCameraShake(p.facing * 12, 8);
+        this.audio.playSoulsRiposte();
+        this.emitRing(staggeredTarget.x, staggeredTarget.y - 36, 0xfbbf24, 130);
+        this.emitSparks(staggeredTarget.x, staggeredTarget.y - 36, 0xfef08a, 24, 380);
+        this.spawnFloatingText(staggeredTarget.x, staggeredTarget.y - 90, `RIPOSTE ${riposteDmg}!!`, 0xfbbf24, 34);
+        if (staggeredTarget.hp <= 0) {
+          this.killEnemy(p, staggeredTarget, p.facing * 320, -200);
+        }
+        this.applyPhysics(p, dt, false);
+        return;
+      }
+    }
+
+    if (p.action === 'riposte') {
+      p.actionTimer += dt;
+      if (p.actionTimer >= p.actionDuration) {
+        p.action = p.grounded ? 'idle' : 'fall';
+      }
+      this.applyPhysics(p, dt, false);
+      return;
+    }
+
     // Air Slam
     const wantAirSlam =
       !p.grounded &&
@@ -2746,13 +3367,22 @@ export class StickFighterEngine {
       (p.input.heavyBuffer > 0 || (downHeld && p.input.lightBuffer > 0));
 
     if (wantAirSlam) {
-      p.input.heavyBuffer = 0;
-      p.input.lightBuffer = 0;
-      p.blockHeld = false;
-      this.startPlayerAttack(p, 'airSlam');
-      p.vx *= 0.35;
-      p.vy = 940;
-      this.audio.playWhoosh(0.85, 0.32);
+      if (this.mode === 'dark_souls' && p.stamina < 18) {
+        p.input.heavyBuffer = 0;
+        p.input.lightBuffer = 0;
+      } else {
+        if (this.mode === 'dark_souls') {
+          p.stamina = Math.max(0, p.stamina - 18);
+          p.staminaRegenDelay = 0.52;
+        }
+        p.input.heavyBuffer = 0;
+        p.input.lightBuffer = 0;
+        p.blockHeld = false;
+        this.startPlayerAttack(p, 'airSlam');
+        p.vx *= 0.35;
+        p.vy = 940;
+        this.audio.playWhoosh(0.85, 0.32);
+      }
     }
 
     // Heavy Launcher
@@ -2762,29 +3392,61 @@ export class StickFighterEngine {
       p.action !== 'heavy' &&
       p.action !== 'special'
     ) {
-      p.input.heavyBuffer = 0;
-      p.blockHeld = false;
-      if (moveDir !== 0) p.facing = moveDir as 1 | -1;
-      this.startPlayerAttack(p, 'heavy');
-      this.audio.playWhoosh(0.8, 0.3);
-      this.spawnPlayerProjectiles(p, 1.0, p.stats.getStat('pierceAll') >= 1);
+      if (this.mode === 'dark_souls' && p.stamina < 24) {
+        p.input.heavyBuffer = 0;
+        this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+      } else {
+        if (this.mode === 'dark_souls') {
+          p.stamina = Math.max(0, p.stamina - 24);
+          p.staminaRegenDelay = 0.58;
+        }
+        p.input.heavyBuffer = 0;
+        p.blockHeld = false;
+        if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+        this.startPlayerAttack(p, 'heavy');
+        this.audio.playWhoosh(0.8, 0.3);
+        if (this.mode !== 'dark_souls') {
+          this.spawnPlayerProjectiles(p, 1.0, p.stats.getStat('pierceAll') >= 1);
+        }
+      }
     }
 
     // Light 3-hit Combo (Weapon-Differentiated)
     if (p.input.lightBuffer > 0 && p.action !== 'special' && p.action !== 'airSlam') {
       const startupScaled = (p.currentMove?.startup ?? 0.06) / atkSpeed;
       if (!isAttackAction(p.action)) {
-        p.input.lightBuffer = 0;
-        p.blockHeld = false;
-        if (moveDir !== 0) p.facing = moveDir as 1 | -1;
-        this.startPlayerAttack(p, 'light1');
-        this.audio.playWhoosh(1.2, 0.24);
+        if (this.mode === 'dark_souls' && p.stamina < 14) {
+          p.input.lightBuffer = 0;
+          this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+        } else {
+          if (this.mode === 'dark_souls') {
+            p.stamina = Math.max(0, p.stamina - 14);
+            p.staminaRegenDelay = 0.48;
+          }
+          p.input.lightBuffer = 0;
+          p.blockHeld = false;
+          if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+          this.startPlayerAttack(p, 'light1');
+          this.audio.playWhoosh(1.2, 0.24);
+        }
       } else if (p.action === 'light1' && p.actionTimer > startupScaled) {
-        p.input.lightBuffer = 0;
-        p.comboQueue = 'light2';
+        if (this.mode !== 'dark_souls' || p.stamina >= 12) {
+          if (this.mode === 'dark_souls') {
+            p.stamina = Math.max(0, p.stamina - 12);
+            p.staminaRegenDelay = 0.48;
+          }
+          p.input.lightBuffer = 0;
+          p.comboQueue = 'light2';
+        }
       } else if (p.action === 'light2' && p.actionTimer > startupScaled) {
-        p.input.lightBuffer = 0;
-        p.comboQueue = 'light3';
+        if (this.mode !== 'dark_souls' || p.stamina >= 14) {
+          if (this.mode === 'dark_souls') {
+            p.stamina = Math.max(0, p.stamina - 14);
+            p.staminaRegenDelay = 0.52;
+          }
+          p.input.lightBuffer = 0;
+          p.comboQueue = 'light3';
+        }
       }
     }
 
@@ -2960,12 +3622,13 @@ export class StickFighterEngine {
     }
 
     // Directional piercing wave if Vector Rail-Pierce is active on basic strikes
-    if (p.stats.getStat('pierceAll') >= 1 && (id === 'light1' || id === 'light2')) {
+    if (this.mode !== 'dark_souls' && p.stats.getStat('pierceAll') >= 1 && (id === 'light1' || id === 'light2')) {
       this.spawnDirectionalPiercingBeam(p, 0.55, 'slash');
     }
   }
 
   private fireMeleeFinisherEffect(p: PlayerEntity): void {
+    if (this.mode === 'dark_souls') return;
     this.spawnPlayerProjectiles(p, 0.9, p.stats.getStat('pierceAll') >= 1);
 
     if (p.meleeWeapon === 'sword') {
@@ -3578,14 +4241,34 @@ export class StickFighterEngine {
     this.enemies.splice(idx, 1);
 
     this.kills += 1;
+    const isSouls = this.mode === 'dark_souls';
     const killBonus =
-      e.archetype === 'boss' ? 1200 : e.archetype === 'brute' ? 280 : e.archetype === 'striker' ? 200 : 120;
+      e.archetype === 'boss'
+        ? 1200
+        : e.archetype === 'dread_knight'
+          ? 420
+          : e.archetype === 'gargoyle'
+            ? 360
+            : e.archetype === 'hollow'
+              ? 240
+              : e.archetype === 'brute'
+                ? 280
+                : e.archetype === 'striker'
+                  ? 200
+                  : 120;
     this.score += Math.round(killBonus * (1 + this.getTeamCurse() * 0.4) * this.scoreMultiplier);
 
-    const jackpotGain = e.archetype === 'boss' ? 50 : e.archetype === 'brute' ? 18 : 11;
-    this.jackpotMeter = Math.min(100, this.jackpotMeter + jackpotGain);
-    if (this.jackpotMeter >= 100 && this.mode !== 'pvp') {
-      this.triggerJackpotSpin(killer);
+    if (isSouls) {
+      const gainedSouls = e.archetype === 'boss' ? 2500 : 280 + this.waveNumber * 25;
+      killer.souls += gainedSouls;
+      this.soulsCollected += gainedSouls;
+      this.spawnFloatingText(e.x, e.y - 68 * e.scale, `+${gainedSouls} SOULS`, 0xf59e0b, 22);
+    } else {
+      const jackpotGain = e.archetype === 'boss' ? 50 : e.archetype === 'brute' ? 18 : 11;
+      this.jackpotMeter = Math.min(100, this.jackpotMeter + jackpotGain);
+      if (this.jackpotMeter >= 100 && this.mode !== 'pvp') {
+        this.triggerJackpotSpin(killer);
+      }
     }
 
     this.ragdolls.push(
@@ -3605,27 +4288,48 @@ export class StickFighterEngine {
       this.slowMoTimer = 0.48;
       this.addCameraShake(impulseVx > 0 ? 12 : -12, 8);
       if (e.archetype === 'boss') {
-        this.audio.playJackpotFanfare('jackpot');
-        this.triggerColorExplosionRain(e.x, e.y - 40, [0xf43f5e, 0xfacc15, 0x38bdf8, 0xffffff], 1.35);
-        this.emitRewardEvent(
-          'boss',
-          'BOSS ANNIHILATED!',
-          `${e.name.toUpperCase()} DEFEATED`,
-          2000,
-          ['7', '⚔', '7'],
-          'JACKPOT BOON UNLOCKED',
-          '#f43f5e',
-          true,
-        );
+        if (isSouls) {
+          this.audio.playStageClear();
+          this.spawnFloatingText(
+            ARENA_WIDTH * 0.5,
+            ARENA_HEIGHT * 0.34,
+            `HEIR OF FIRE DESTROYED · ${e.name}`,
+            0xf59e0b,
+            34,
+          );
+        } else {
+          this.audio.playJackpotFanfare('jackpot');
+          if (!this.reducedFlashing) {
+            this.triggerColorExplosionRain(e.x, e.y - 40, [0xf43f5e, 0xfacc15, 0x38bdf8, 0xffffff], 1.35);
+          }
+          this.emitRewardEvent(
+            'boss',
+            'BOSS ANNIHILATED!',
+            `${e.name.toUpperCase()} DEFEATED`,
+            2000,
+            ['7', '⚔', '7'],
+            'JACKPOT BOON UNLOCKED',
+            '#f43f5e',
+            true,
+          );
+        }
       }
-    } else {
+    } else if (!isSouls) {
       this.checkStatAndKillMilestones(killer);
     }
 
+    this.evaluatePlayerTransformations(killer);
     this.maybeSpawnDrop(e);
   }
 
   private maybeSpawnDrop(e: EnemyEntity): void {
+    if (this.mode === 'dark_souls') {
+      if (e.archetype !== 'boss' && Math.random() < 0.24) {
+        this.spawnPickup('heal', e.x, e.y - 26, 0);
+      }
+      return;
+    }
+
     // In Roguelike mode, every enemy drops XP orbs!
     if (this.isRoguelikeMode()) {
       const xpOrbCount = e.archetype === 'boss' ? 5 : e.archetype === 'brute' ? 2 : 1;
@@ -3677,10 +4381,22 @@ export class StickFighterEngine {
   }
 
   private updateEnemies(dt: number): void {
+    const tempoMult = getDifficultyConfig(this.difficulty).enemyTempoMult;
+
     for (const e of [...this.enemies]) {
       if (e.hp <= 0) continue;
       if (e.flashWhiteTimer > 0) e.flashWhiteTimer -= dt;
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
+
+      if (e.staggerTimer > 0) {
+        e.staggerTimer -= dt;
+        e.action = 'staggered';
+        e.windupTimer = 0;
+        e.pendingAttack = null;
+        e.vx *= Math.pow(0.02, dt);
+        this.applyPhysics(e, dt, false);
+        continue;
+      }
 
       // Burn & Bleed DoT Ticks
       if (e.burnTimer > 0 || e.bleedTimer > 0) {
@@ -3748,13 +4464,13 @@ export class StickFighterEngine {
             e.action = 'light2';
             e.actionTimer = 0;
             e.actionDuration = 0.28;
-            e.attackCooldown = 1.45;
+            e.attackCooldown = 1.45 / tempoMult;
           } else if (atk === 'lunge') {
             e.vx = e.facing * 620;
             e.action = 'light2';
             e.actionTimer = 0;
             e.actionDuration = 0.32;
-            e.attackCooldown = 1.3;
+            e.attackCooldown = 1.3 / tempoMult;
             this.audio.playDash();
           } else if (atk === 'bossSlam') {
             e.vy = -260;
@@ -3762,12 +4478,67 @@ export class StickFighterEngine {
             e.action = 'heavy';
             e.actionTimer = 0;
             e.actionDuration = 0.45;
-            e.attackCooldown = 1.35;
-            this.emitRing(e.x, e.y - 8, 0xf43f5e, 155);
+            e.attackCooldown = 1.38 / tempoMult;
+            this.emitRing(e.x, e.y - 8, e.glowColor, 165);
             this.addCameraShake(0, 8);
             this.audio.playImpact(true, false);
+
+            if (e.bossProfile) {
+              this.spawnFloatingText(
+                e.x,
+                e.y - 104 * e.scale,
+                e.bossProfile.specialCallout,
+                e.glowColor,
+                22,
+              );
+              const style = e.bossProfile.specialStyle;
+              if (style === 'sonic_nova' || style === 'heist_burst' || style === 'goober_bombs') {
+                const count = style === 'goober_bombs' ? 4 : 3;
+                for (let bi = 0; bi < count; bi++) {
+                  const spread = ((bi / Math.max(1, count - 1)) - 0.5) * 0.6;
+                  this.enemyProjectiles.push({
+                    x: e.x + e.facing * 24,
+                    y: e.y - 44,
+                    vx: Math.cos(spread) * e.facing * 430,
+                    vy: Math.sin(spread) * 260 - 70,
+                    damage: Math.round(e.damage * 0.78),
+                    color: e.glowColor,
+                    life: 1.8,
+                    radius: 9,
+                  });
+                }
+              } else if (style === 'blitz_slash' || style === 'laser_sweep' || style === 'tidal_wave') {
+                for (const dirSign of [-1, 1] as const) {
+                  this.enemyProjectiles.push({
+                    x: e.x + dirSign * 26,
+                    y: e.y - 34,
+                    vx: dirSign * 520,
+                    vy: 0,
+                    damage: Math.round(e.damage * 0.85),
+                    color: e.glowColor,
+                    life: 1.65,
+                    radius: 10,
+                  });
+                }
+              } else if (style === 'abyss_hellfire' || style === 'greatsword_quake') {
+                for (let bi = -2; bi <= 2; bi++) {
+                  if (bi === 0) continue;
+                  this.enemyProjectiles.push({
+                    x: e.x + bi * 22,
+                    y: e.y - 26,
+                    vx: bi * 180,
+                    vy: -180,
+                    damage: Math.round(e.damage * 0.82),
+                    color: e.glowColor,
+                    life: 1.5,
+                    radius: 9,
+                  });
+                }
+              }
+            }
+
             for (const p of this.players) {
-              if (!p.downed && Math.hypot(p.x - e.x, p.y - e.y) < 155) {
+              if (!p.downed && Math.hypot(p.x - e.x, p.y - e.y) < 160) {
                 this.damagePlayer(p, e.damage * 1.25, e, dirToPlayer * 420);
               }
             }
@@ -3776,7 +4547,7 @@ export class StickFighterEngine {
             e.action = atk === 'heavy' ? 'heavy' : 'light1';
             e.actionTimer = 0;
             e.actionDuration = atk === 'heavy' ? 0.42 : 0.3;
-            e.attackCooldown = atk === 'heavy' ? 1.4 : 0.95;
+            e.attackCooldown = (atk === 'heavy' ? 1.4 : 0.95) / tempoMult;
             this.audio.playWhoosh(atk === 'heavy' ? 0.75 : 1.1, 0.22);
           }
         }
@@ -3826,12 +4597,21 @@ export class StickFighterEngine {
           e.vx *= Math.pow(0.02, dt);
           if (e.attackCooldown <= 0 && Math.abs(dy) < 90) {
             e.pendingAttack = Math.random() < 0.65 ? 'bolt' : 'lunge';
-            e.windupDuration = 0.42;
-            e.windupTimer = 0.42;
+            e.windupDuration = 0.42 / tempoMult;
+            e.windupTimer = e.windupDuration;
           }
         }
       } else {
-        const engageRange = e.archetype === 'boss' ? 110 : e.archetype === 'brute' ? 88 : 68;
+        const engageRange =
+          e.archetype === 'boss'
+            ? 114
+            : e.archetype === 'dread_knight'
+              ? 94
+              : e.archetype === 'brute'
+                ? 88
+                : e.archetype === 'gargoyle'
+                  ? 84
+                  : 68;
         if (absDx > engageRange) {
           e.vx += (dirToPlayer * e.speed - e.vx) * Math.min(1, dt * 10);
           if (dy < -95 && e.grounded && Math.random() < dt * 2.4) {
@@ -3842,17 +4622,25 @@ export class StickFighterEngine {
           e.vx *= Math.pow(0.02, dt);
           if (e.attackCooldown <= 0 && Math.abs(dy) < 75) {
             if (e.archetype === 'boss') {
-              e.pendingAttack = Math.random() < 0.4 ? 'bossSlam' : 'heavy';
-              e.windupDuration = 0.44;
-              e.windupTimer = 0.44;
-            } else if (e.archetype === 'brute') {
+              e.pendingAttack = Math.random() < 0.42 ? 'bossSlam' : 'heavy';
+              e.windupDuration = (this.mode === 'dark_souls' ? 0.58 : 0.44) / tempoMult;
+              e.windupTimer = e.windupDuration;
+            } else if (e.archetype === 'dread_knight' || e.archetype === 'brute') {
               e.pendingAttack = 'heavy';
-              e.windupDuration = 0.52;
-              e.windupTimer = 0.52;
+              e.windupDuration = (e.archetype === 'dread_knight' ? 0.64 : 0.52) / tempoMult;
+              e.windupTimer = e.windupDuration;
+            } else if (e.archetype === 'gargoyle') {
+              e.pendingAttack = Math.random() < 0.4 ? 'lunge' : 'melee';
+              e.windupDuration = 0.54 / tempoMult;
+              e.windupTimer = e.windupDuration;
+            } else if (e.archetype === 'hollow') {
+              e.pendingAttack = 'melee';
+              e.windupDuration = 0.56 / tempoMult;
+              e.windupTimer = e.windupDuration;
             } else {
               e.pendingAttack = 'melee';
-              e.windupDuration = 0.34;
-              e.windupTimer = 0.34;
+              e.windupDuration = 0.34 / tempoMult;
+              e.windupTimer = e.windupDuration;
             }
           }
         }
@@ -3882,22 +4670,37 @@ export class StickFighterEngine {
     // Perfect Parry
     if (p.parryWindowTimer > 0) {
       p.parryWindowTimer = 0;
-      p.parryFlashTimer = 0.35;
-      p.invulnTimer = 0.3;
+      p.parryFlashTimer = 0.38;
+      p.invulnTimer = 0.34;
       p.energy = Math.min(p.maxEnergy, p.energy + 35);
       this.score += 250;
       this.hitstopTimer = 0.085;
-      this.audio.playParry();
-      this.emitRing(p.x + p.facing * 20, p.y - 36, 0xfbbf24, 95);
+      if (this.mode === 'dark_souls') {
+        this.audio.playSoulsParry();
+      } else {
+        this.audio.playParry();
+      }
+      this.emitRing(p.x + p.facing * 20, p.y - 36, 0xfbbf24, 105);
       this.emitSparks(p.x + p.facing * 20, p.y - 36, 0xfef08a, 18, 360);
-      this.spawnFloatingText(p.x, p.y - 84, 'PARRY!', 0xfbbf24, 32);
+      this.spawnFloatingText(
+        p.x,
+        p.y - 84,
+        this.mode === 'dark_souls' ? 'PARRY! RIPOSTE!' : 'PARRY!',
+        0xfbbf24,
+        32,
+      );
 
       if (attacker) {
-        attacker.hitstunTimer = 1.1;
+        if (this.mode === 'dark_souls') {
+          attacker.staggerTimer = 2.6;
+          attacker.action = 'staggered';
+        } else {
+          attacker.hitstunTimer = 1.1;
+          attacker.action = 'hitstun';
+        }
         attacker.windupTimer = 0;
         attacker.pendingAttack = null;
-        attacker.vx = -p.facing * 280;
-        attacker.action = 'hitstun';
+        attacker.vx = -p.facing * 220;
       }
       this.fireTriggers(p, 'onParry', p.x, p.y - 34);
       return;
@@ -3914,7 +4717,7 @@ export class StickFighterEngine {
     const blocked = p.blockHeld;
     const dr = p.stats.getDamageReduction();
     let dmg = rawDamage * (1 - dr);
-    if (blocked) dmg *= 0.25;
+    if (blocked) dmg *= this.mode === 'dark_souls' ? 0.15 : 0.25;
     dmg = Math.max(1, Math.round(dmg));
 
     p.timeSinceDamage = 0;
@@ -3945,6 +4748,16 @@ export class StickFighterEngine {
       this.audio.playBlock();
       p.vx = knockbackX * 0.45;
       p.energy = Math.min(p.maxEnergy, p.energy + 10);
+      if (this.mode === 'dark_souls') {
+        const stamLoss = Math.max(8, Math.round(rawDamage * 0.55));
+        p.stamina = Math.max(0, p.stamina - stamLoss);
+        p.staminaRegenDelay = 0.48;
+        if (p.stamina <= 0) {
+          p.blockHeld = false;
+          p.hitstunTimer = 0.36;
+          this.spawnFloatingText(p.x, p.y - 84, 'GUARD BROKEN!', 0xef4444, 24);
+        }
+      }
       this.emitSparks(p.x + p.facing * 18, p.y - 34, p.colorOption.neonHex, 8, 210);
       this.spawnFloatingText(p.x, p.y - 76, `BLOCK -${dmg}`, p.colorOption.softHex, 22);
     } else {
@@ -3976,21 +4789,26 @@ export class StickFighterEngine {
           return;
         }
       }
-      this.triggerGameOver();
+      this.triggerGameOver(false);
     }
   }
 
-  private triggerGameOver(): void {
+  private triggerGameOver(victory = false): void {
     this.gameState = 'GAME_OVER';
-    for (const p of this.players) {
-      this.ragdolls.push(new VerletRagdoll(p.rig, p.vx, -240, p.colorOption.neonHex, 3.4, 1));
-      this.emitInk(p.x, p.y - 36, p.colorOption.neonHex, 14);
+    this.darkSoulsVictory = victory;
+    if (!victory) {
+      for (const p of this.players) {
+        this.ragdolls.push(new VerletRagdoll(p.rig, p.vx, -240, p.colorOption.neonHex, 3.4, 1));
+        this.emitInk(p.x, p.y - 36, p.colorOption.neonHex, 14);
+      }
+      this.audio.playImpact(true, false);
     }
-    this.audio.playImpact(true, false);
 
     const p1 = this.players[0];
     const baseSummary = {
       mode: this.mode,
+      difficulty: this.difficulty,
+      victory,
       playerCount: this.players.length,
       kills: this.kills,
       score: this.score,
@@ -4002,6 +4820,9 @@ export class StickFighterEngine {
       finalMaxHp: Math.round(p1.stats.getStat('maxHp')),
       finalArmorPct: Math.round(p1.stats.getDamageReduction() * 100),
       finalLevel: this.level,
+      transformTier: p1.transformTier,
+      soulsCollected: this.soulsCollected,
+      flasksUsed: this.flasksUsed,
     };
 
     const { isNewBestScore, isNewBestProgress } = commitRunRecords(baseSummary);
@@ -4270,7 +5091,10 @@ export class StickFighterEngine {
     this.emitRing(pk.x, pk.y, color, 46);
     this.emitSparks(pk.x, pk.y, color, 10, 200);
     this.spawnFloatingText(p.x, p.y - 84, label, color, 26);
-    this.checkStatAndKillMilestones(p);
+    this.evaluatePlayerTransformations(p);
+    if (this.mode !== 'dark_souls') {
+      this.checkStatAndKillMilestones(p);
+    }
   }
 
   private triggerLevelUpDraft(): void {
@@ -4281,6 +5105,9 @@ export class StickFighterEngine {
     this.audio.playWaveTransition(false);
     this.score += this.level * 250;
     this.drawStaticArena();
+    for (const p of this.players) {
+      this.evaluatePlayerTransformations(p);
+    }
 
     this.draftQueue = [];
     for (const p of this.players) {
@@ -4416,7 +5243,11 @@ export class StickFighterEngine {
 
   private syncMmtmLayer(): void {
     if (!this.app) return;
-    const showMmtm = this.mmtmEnabled && Boolean(this.mmtmCanvas) && Boolean(this.mmtmTexture);
+    const showMmtm =
+      !this.reducedFlashing &&
+      this.mmtmEnabled &&
+      Boolean(this.mmtmCanvas) &&
+      Boolean(this.mmtmTexture);
     this.mmtmSprite.visible = showMmtm;
     if (!showMmtm || !this.mmtmCanvas || !this.mmtmTexture) return;
 
@@ -4448,6 +5279,7 @@ export class StickFighterEngine {
   private renderColorRainOverlay(): void {
     const g = this.foregroundRainGraphics;
     g.clear();
+    if (this.reducedFlashing) return;
     for (const pt of this.ambientParticles) {
       const t = pt.life / pt.maxLife;
       const shiftCol = hsvToHex(pt.hueOffset + this.worldTime * 0.18, 0.92, 1);
@@ -4630,6 +5462,27 @@ export class StickFighterEngine {
       avgY = trackedEntities.reduce((sum, p) => sum + p.y, 0) / trackedEntities.length;
     }
 
+    if (this.transformCutsceneTimer > 0 && this.transformFocusPlayer) {
+      const targetZoom = 1.24;
+      this.camZoom += (targetZoom - this.camZoom) * Math.min(1, dt * 8);
+      const effectiveScale = baseFit * this.camZoom;
+      const focusOffsetX = (ARENA_WIDTH * 0.5 - this.transformFocusPlayer.x) * 0.36;
+      const focusOffsetY = (this.stage.floorY - this.transformFocusPlayer.y) * 0.18 + 30;
+      this.camOffsetX += (focusOffsetX - this.camOffsetX) * Math.min(1, dt * 9);
+      this.camOffsetY += (focusOffsetY - this.camOffsetY) * Math.min(1, dt * 9);
+
+      this.worldContainer.scale.set(effectiveScale);
+      this.worldContainer.x =
+        (vw - ARENA_WIDTH * effectiveScale) * 0.5 + this.camOffsetX * effectiveScale;
+      this.worldContainer.y =
+        (vh - ARENA_HEIGHT * effectiveScale) * 0.5 + this.camOffsetY * effectiveScale;
+
+      this.backdropContainer.scale.set(effectiveScale);
+      this.backdropContainer.x = this.worldContainer.x;
+      this.backdropContainer.y = this.worldContainer.y;
+      return;
+    }
+
     const midX = (minX + maxX) * 0.5;
     const spanX = maxX - minX;
     const minZoom = trackedEntities.length >= 3 ? 0.78 : 0.84;
@@ -4785,6 +5638,54 @@ export class StickFighterEngine {
     bg.stroke({ width: 3, color: 0xffffff, alpha: 0.15, cap: 'round' });
   }
 
+  private drawDiabloBackdrop(bg: Graphics, pal: StageConfig['palette']): void {
+    const floorY = this.stage.floorY;
+    let seed = (this.stage.diabloSeed ?? (this.waveNumber * 2654435761)) >>> 0;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    // Gothic cathedral stone blocks
+    for (let y = 80; y < floorY; y += 72) {
+      bg.moveTo(0, y).lineTo(ARENA_WIDTH, y);
+    }
+    bg.stroke({ width: 1, color: pal.gridColor, alpha: 0.45 });
+
+    // Pointed gothic arches between pillars
+    const arches = [295, 680, 1065];
+    for (const ax of arches) {
+      bg.arc(ax, 250, 115, Math.PI, 0).stroke({ width: 4, color: pal.gridColor, alpha: 0.52 });
+      bg.arc(ax, 250, 96, Math.PI, 0).stroke({ width: 2, color: pal.accent, alpha: 0.16 });
+    }
+
+    // Hanging iron chains
+    for (let c = 0; c < 6; c++) {
+      const cx = 180 + rand() * (ARENA_WIDTH - 360);
+      const len = 110 + rand() * 190;
+      for (let cy = 18; cy < len; cy += 16) {
+        bg.ellipse(cx, cy, 4, 7).stroke({ width: 1.5, color: 0x475569, alpha: 0.55 });
+      }
+    }
+
+    // Wall sconces
+    const torchXs = [210, 480, 880, 1150];
+    for (const tx of torchXs) {
+      bg.rect(tx - 4, 240, 8, 28).fill({ color: 0x334155 });
+      bg.poly([tx - 9, 240, tx + 9, 240, tx + 5, 250, tx - 5, 250]).fill({ color: 0x475569 });
+    }
+
+    // Bonfire hearth if Safe Bonfire floor
+    if (this.stage.isBonfireFloor) {
+      const bx = ARENA_WIDTH * 0.5;
+      bg.ellipse(bx, floorY - 4, 34, 9).fill({ color: 0x292524 });
+      bg.moveTo(bx, floorY - 6).lineTo(bx + 8, floorY - 62);
+      bg.stroke({ width: 4, color: 0x94a3b8 });
+      bg.moveTo(bx - 10, floorY - 46).lineTo(bx + 16, floorY - 50);
+      bg.stroke({ width: 3.5, color: 0x64748b });
+    }
+  }
+
   private drawStaticArena(): void {
     const pal = this.stage.palette;
     const bg = this.bgGraphics;
@@ -4793,33 +5694,49 @@ export class StickFighterEngine {
     bg.rect(-300, -300, ARENA_WIDTH + 600, ARENA_HEIGHT + 600).fill({ color: pal.bgTop });
     bg.rect(-300, ARENA_HEIGHT * 0.42, ARENA_WIDTH + 600, ARENA_HEIGHT).fill({
       color: pal.bgBottom,
-      alpha: 0.72,
+      alpha: this.stage.isDarkSouls ? 0.85 : 0.72,
     });
 
-    for (let x = 80; x < ARENA_WIDTH; x += 120) {
-      bg.moveTo(x, 0).lineTo(x, this.stage.floorY);
-    }
-    for (let y = 120; y < this.stage.floorY; y += 120) {
-      bg.moveTo(0, y).lineTo(ARENA_WIDTH, y);
-    }
-    bg.stroke({ width: 1, color: pal.gridColor, alpha: 0.36 });
+    if (this.stage.isDarkSouls) {
+      const pillarXs = [150, 440, 920, 1210];
+      for (const px of pillarXs) {
+        bg.rect(px - 26, 20, 52, this.stage.floorY - 20).fill({
+          color: pal.pillarColor,
+          alpha: 0.9,
+        });
+        bg.moveTo(px - 26, 20).lineTo(px - 26, this.stage.floorY);
+        bg.moveTo(px + 26, 20).lineTo(px + 26, this.stage.floorY);
+        bg.stroke({ width: 2, color: pal.gridColor, alpha: 0.8 });
+      }
+      this.drawDiabloBackdrop(bg, pal);
+    } else {
+      for (let x = 80; x < ARENA_WIDTH; x += 120) {
+        bg.moveTo(x, 0).lineTo(x, this.stage.floorY);
+      }
+      for (let y = 120; y < this.stage.floorY; y += 120) {
+        bg.moveTo(0, y).lineTo(ARENA_WIDTH, y);
+      }
+      bg.stroke({ width: 1, color: pal.gridColor, alpha: this.reducedFlashing ? 0.22 : 0.36 });
 
-    const pillarXs = [150, 440, 920, 1210];
-    for (const px of pillarXs) {
-      bg.rect(px - 22, 40, 44, this.stage.floorY - 40).fill({
-        color: pal.pillarColor,
-        alpha: 0.68,
-      });
-      bg.moveTo(px - 22, 40).lineTo(px - 22, this.stage.floorY);
-      bg.moveTo(px + 22, 40).lineTo(px + 22, this.stage.floorY);
-      bg.stroke({ width: 1.5, color: pal.gridColor, alpha: 0.62 });
+      const pillarXs = [150, 440, 920, 1210];
+      for (const px of pillarXs) {
+        bg.rect(px - 22, 40, 44, this.stage.floorY - 40).fill({
+          color: pal.pillarColor,
+          alpha: 0.68,
+        });
+        bg.moveTo(px - 22, 40).lineTo(px - 22, this.stage.floorY);
+        bg.moveTo(px + 22, 40).lineTo(px + 22, this.stage.floorY);
+        bg.stroke({ width: 1.5, color: pal.gridColor, alpha: 0.62 });
+      }
+
+      bg.moveTo(0, this.stage.floorY - 120).lineTo(ARENA_WIDTH, this.stage.floorY - 120);
+      bg.stroke({ width: 1, color: pal.accent, alpha: 0.18 });
+
+      // Random abstract street-art graffiti per level/stage/wave (no text/words)
+      if (!this.reducedFlashing) {
+        this.drawGraffitiBackdrop(bg, pal);
+      }
     }
-
-    bg.moveTo(0, this.stage.floorY - 120).lineTo(ARENA_WIDTH, this.stage.floorY - 120);
-    bg.stroke({ width: 1, color: pal.accent, alpha: 0.18 });
-
-    // Random abstract street-art graffiti per level/stage/wave (no text/words)
-    this.drawGraffitiBackdrop(bg, pal);
 
     const pg = this.platformGraphics;
     pg.clear();
@@ -4949,8 +5866,38 @@ export class StickFighterEngine {
       }
     }
 
+    if (this.stage.isDarkSouls) {
+      const torchXs = [210, 480, 880, 1150];
+      for (let i = 0; i < torchXs.length; i++) {
+        const tx = torchXs[i];
+        const flicker = this.reducedFlashing ? 1 : 0.85 + Math.sin(this.worldTime * 11 + i * 2.1) * 0.15;
+        glow.circle(tx, 230, 56 * flicker).fill({ color: 0xf97316, alpha: 0.16 * flicker });
+        fx.poly([tx - 6, 238, tx, 214 - flicker * 8, tx + 6, 238]).fill({
+          color: 0xfacc15,
+          alpha: 0.78,
+        });
+      }
+      if (this.stage.isBonfireFloor) {
+        const bx = ARENA_WIDTH * 0.5;
+        const fy = this.stage.floorY - 10;
+        const bf = this.reducedFlashing ? 1 : 0.9 + Math.sin(this.worldTime * 9) * 0.12;
+        glow.circle(bx, fy - 18, 86 * bf).fill({ color: 0xf59e0b, alpha: 0.28 * bf });
+        fx.poly([bx - 14, fy, bx, fy - 42 * bf, bx + 14, fy]).fill({ color: 0xf97316, alpha: 0.86 });
+        fx.poly([bx - 7, fy, bx, fy - 24 * bf, bx + 7, fy]).fill({ color: 0xfef08a, alpha: 0.95 });
+      }
+    }
+
     for (const e of this.enemies) {
       drawShadow(e.x, e.y, e.scale);
+
+      if (e.staggerTimer > 0) {
+        const pulse = 0.65 + Math.sin(this.worldTime * 12) * 0.25;
+        glow.circle(e.x, e.y - 36 * e.scale, 38 * e.scale).stroke({
+          width: 3,
+          color: 0xfbbf24,
+          alpha: pulse,
+        });
+      }
 
       if (e.windupTimer > 0 && (e.pendingAttack === 'bolt' || e.pendingAttack === 'lunge')) {
         const alpha = 0.25 + (1 - e.windupTimer / Math.max(0.01, e.windupDuration)) * 0.65;
@@ -4963,9 +5910,12 @@ export class StickFighterEngine {
       const app: StickAppearance = {
         primaryColor: e.color,
         glowColor: e.glowColor,
-        lineWidth: e.archetype === 'brute' ? 4.3 : 3.2,
+        lineWidth: e.archetype === 'brute' || e.archetype === 'dread_knight' ? 4.3 : 3.2,
         scale: e.scale,
         archetype: e.archetype,
+        bossAccessory: e.bossProfile?.accessory,
+        isDarkSouls: this.mode === 'dark_souls',
+        reducedFlashing: this.reducedFlashing,
       };
 
       updateRigAndDraw(
@@ -5017,8 +5967,11 @@ export class StickFighterEngine {
         scale: 1,
         archetype: 'player',
         meleeWeapon: p.meleeWeapon,
-        rangedWeapon: p.rangedWeapon,
-        gunFlashTimer: p.gunFlashTimer,
+        rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
+        gunFlashTimer: this.mode === 'dark_souls' ? 0 : p.gunFlashTimer,
+        transformTier: p.transformTier,
+        isDarkSouls: this.mode === 'dark_souls',
+        reducedFlashing: this.reducedFlashing,
       };
 
       updateRigAndDraw(
@@ -5041,7 +5994,7 @@ export class StickFighterEngine {
       );
 
       glow.circle(p.x, p.y - 38, 18).fill({ color: p.colorOption.neonHex, alpha: 0.14 });
-      if (p.action === 'special' || p.action === 'heavy' || p.action === 'light3') {
+      if (p.action === 'special' || p.action === 'heavy' || p.action === 'light3' || p.action === 'riposte') {
         glow.circle(p.x, p.y - 34, 26).fill({ color: p.colorOption.neonHex, alpha: 0.34 });
       }
 
@@ -5130,32 +6083,46 @@ export class StickFighterEngine {
     this.callbacks.onHudUpdate({
       gameState: this.gameState,
       mode: this.mode,
-      players: this.players.map((p) => ({
-        slot: p.slot,
-        inputSource: p.inputSource,
-        colorHex: p.colorOption.hex,
-        colorName: p.colorOption.name,
-        meleeWeapon: p.meleeWeapon,
-        rangedWeapon: p.rangedWeapon,
-        hp: Math.ceil(p.hp),
-        maxHp: Math.round(p.stats.getStat('maxHp')),
-        shield: Math.ceil(p.shield),
-        maxShield: Math.round(p.stats.getStat('shield')),
-        energy: Math.floor(p.energy),
-        maxEnergy: p.maxEnergy,
-        baseDamage: Math.round(p.stats.getStat('damage')),
-        armorPct: Math.round(p.stats.getDamageReduction() * 100),
-        evasionPct: Math.round(p.stats.getDodgeChance() * 100),
-        critChancePct: Math.round(p.stats.getStat('critChance') * 100),
-        cursePct: Math.round(p.stats.getStat('curse') * 100),
-        downed: p.downed,
-        pvpEliminated: p.pvpEliminated,
-        bleedoutRemaining: Math.max(0, Math.ceil(p.bleedoutTimer)),
-        reviveProgress: p.reviveProgress,
-        pvpWins: p.pvpWins,
-        lastPickupLabel: p.lastPickupLabel,
-        perkCount: Object.values(p.ownedPerks).reduce((a, b) => a + b, 0),
-      })),
+      difficulty: this.difficulty,
+      threatTier: getThreatTierCount(this.waveNumber),
+      darkSoulsMaxFloors: DARK_SOULS_MAX_FLOORS,
+      darkSoulsVictory: this.darkSoulsVictory,
+      players: this.players.map((p) => {
+        const tSpec = getTransformSpecByTier(p.transformTier);
+        return {
+          slot: p.slot,
+          inputSource: p.inputSource,
+          colorHex: p.colorOption.hex,
+          colorName: p.colorOption.name,
+          meleeWeapon: p.meleeWeapon,
+          rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
+          hp: Math.ceil(p.hp),
+          maxHp: Math.round(p.stats.getStat('maxHp')),
+          shield: Math.ceil(p.shield),
+          maxShield: Math.round(p.stats.getStat('shield')),
+          energy: Math.floor(p.energy),
+          maxEnergy: p.maxEnergy,
+          baseDamage: Math.round(p.stats.getStat('damage')),
+          armorPct: Math.round(p.stats.getDamageReduction() * 100),
+          evasionPct: Math.round(p.stats.getDodgeChance() * 100),
+          critChancePct: Math.round(p.stats.getStat('critChance') * 100),
+          cursePct: Math.round(p.stats.getStat('curse') * 100),
+          downed: p.downed,
+          pvpEliminated: p.pvpEliminated,
+          bleedoutRemaining: Math.max(0, Math.ceil(p.bleedoutTimer)),
+          reviveProgress: p.reviveProgress,
+          pvpWins: p.pvpWins,
+          lastPickupLabel: p.lastPickupLabel,
+          perkCount: Object.values(p.ownedPerks).reduce((a, b) => a + b, 0),
+          stamina: Math.round(p.stamina),
+          maxStamina: Math.round(p.maxStamina),
+          flaskCharges: p.flaskCharges,
+          maxFlaskCharges: p.maxFlaskCharges,
+          transformTier: p.transformTier,
+          transformName: `Mode ${tSpec.roman} · ${tSpec.name}`,
+          souls: p.souls,
+        };
+      }),
       combo: this.combo,
       comboTimerRatio: Math.max(0, this.comboTimer / this.maxComboDuration),
       maxCombo: this.maxCombo,
@@ -5173,8 +6140,10 @@ export class StickFighterEngine {
       boss: bossEntity
         ? {
             name: bossEntity.name,
+            subtitle: bossEntity.bossProfile?.title,
             hp: Math.max(0, Math.ceil(bossEntity.hp)),
             maxHp: bossEntity.maxHp,
+            accentHex: bossEntity.bossProfile?.accentHex,
           }
         : null,
       pvpRound: this.pvpRound,

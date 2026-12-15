@@ -37,6 +37,13 @@ export class AudioEngine {
   private bgmQueue: number[] = [];
   private readonly bgmVolume = 0.28;
 
+  // Dynamic Symphonic Soundtrack state (Dark Souls Mode)
+  private musicTheme: 'arcade' | 'symphonic' = 'arcade';
+  private symphonicFloor = 1;
+  private symphonicTimer: number | null = null;
+  private symphonicStep = 0;
+  private symphonicBus: GainNode | null = null;
+
   constructor(initialMuted = false) {
     this.muted = initialMuted;
   }
@@ -102,6 +109,14 @@ export class AudioEngine {
 
   private startOrResumeBgm(): void {
     if (this.destroyed || this.muted) return;
+    if (this.musicTheme === 'symphonic') {
+      if (this.bgm && !this.bgm.paused) {
+        this.bgm.pause();
+      }
+      this.startSymphonicLoop();
+      return;
+    }
+    this.stopSymphonicLoop();
     const bgm = this.ensureBgm();
     if (!bgm) return;
     bgm.muted = false;
@@ -110,6 +125,28 @@ export class AudioEngine {
       const playPromise = bgm.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {});
+      }
+    }
+  }
+
+  public setMusicTheme(theme: 'arcade' | 'symphonic', floor = 1): void {
+    const prevTheme = this.musicTheme;
+    this.musicTheme = theme;
+    this.symphonicFloor = Math.max(1, Math.min(30, floor));
+    if (theme === 'symphonic') {
+      if (this.bgm && !this.bgm.paused) {
+        this.bgm.pause();
+      }
+      if (prevTheme !== 'symphonic') {
+        this.symphonicStep = 0;
+      }
+      if (!this.muted && this.ctx) {
+        this.startSymphonicLoop();
+      }
+    } else {
+      this.stopSymphonicLoop();
+      if (!this.muted && this.ctx) {
+        this.startOrResumeBgm();
       }
     }
   }
@@ -125,7 +162,9 @@ export class AudioEngine {
         this.bgm.pause();
       }
     }
-    if (!muted) {
+    if (muted) {
+      this.stopSymphonicLoop();
+    } else {
       this.unlock();
     }
   }
@@ -237,6 +276,7 @@ export class AudioEngine {
 
   public destroy(): void {
     this.destroyed = true;
+    this.stopSymphonicLoop();
     if (this.bgm) {
       this.bgm.removeEventListener('ended', this.handleBgmEnded);
       this.bgm.removeEventListener('error', this.handleBgmError);
@@ -248,6 +288,225 @@ export class AudioEngine {
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
+      this.master = null;
+      this.analyser = null;
+      this.symphonicBus = null;
+      this.bgmSource = null;
+    }
+  }
+
+  private ensureSymphonicBus(): GainNode | null {
+    if (!this.ctx || !this.master) return null;
+    if (!this.symphonicBus) {
+      const bus = this.ctx.createGain();
+      bus.gain.value = 0.72;
+
+      const delayL = this.ctx.createDelay(1.0);
+      delayL.delayTime.value = 0.24;
+      const delayR = this.ctx.createDelay(1.0);
+      delayR.delayTime.value = 0.37;
+      const fb = this.ctx.createGain();
+      fb.gain.value = 0.32;
+      const damp = this.ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      damp.frequency.value = 1850;
+      const wet = this.ctx.createGain();
+      wet.gain.value = 0.42;
+
+      bus.connect(this.master);
+      bus.connect(delayL);
+      delayL.connect(damp);
+      damp.connect(delayR);
+      delayR.connect(fb);
+      fb.connect(delayL);
+      damp.connect(wet);
+      wet.connect(this.master);
+
+      this.symphonicBus = bus;
+    }
+    return this.symphonicBus;
+  }
+
+  private stopSymphonicLoop(): void {
+    if (this.symphonicTimer !== null) {
+      window.clearTimeout(this.symphonicTimer);
+      this.symphonicTimer = null;
+    }
+  }
+
+  private startSymphonicLoop(): void {
+    if (this.destroyed || this.muted || this.musicTheme !== 'symphonic') return;
+    if (this.symphonicTimer !== null) return;
+    this.scheduleNextSymphonicStep();
+  }
+
+  private scheduleNextSymphonicStep = (): void => {
+    if (this.destroyed || this.muted || this.musicTheme !== 'symphonic') {
+      this.symphonicTimer = null;
+      return;
+    }
+    const floor = this.symphonicFloor;
+    const bpm = floor >= 30 ? 144 : 76 + ((floor - 1) / 29) * 56;
+    const stepMs = (60 / bpm / 2) * 1000;
+
+    if (this.ctx && this.ctx.state === 'running') {
+      this.playSymphonicBeat(this.symphonicStep, floor, stepMs / 1000);
+    }
+    this.symphonicStep = (this.symphonicStep + 1) % 32;
+    this.symphonicTimer = window.setTimeout(this.scheduleNextSymphonicStep, stepMs);
+  };
+
+  private playSymphonicBeat(step: number, floor: number, stepSec: number): void {
+    const bus = this.ensureSymphonicBus();
+    if (!this.ctx || !bus) return;
+    const now = this.ctx.currentTime;
+
+    const bar = Math.floor(step / 8) % 4;
+    const stepInBar = step % 8;
+    const chordRoots = [73.42, 58.27, 49.0, 55.0];
+    const upperVoicings: number[][] = [
+      [293.66, 349.23, 440.0, 587.33],
+      [233.08, 293.66, 349.23, 466.16],
+      [196.0, 233.08, 293.66, 392.0],
+      [220.0, 277.18, 329.63, 440.0],
+    ];
+    const root = chordRoots[bar];
+    const chord = upperVoicings[bar];
+
+    if (stepInBar === 0) {
+      const dur = stepSec * 7.6;
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(root, now);
+      osc2.frequency.setValueAtTime(root * 2, now);
+      osc1.detune.value = -5;
+
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(340 + floor * 12, now);
+      f.frequency.exponentialRampToValueAtTime(220, now + dur);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.002, now + dur);
+
+      osc1.connect(f);
+      osc2.connect(f);
+      f.connect(g);
+      g.connect(bus);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + dur + 0.05);
+      osc2.stop(now + dur + 0.05);
+
+      if (floor >= 4) {
+        chord.slice(0, floor >= 20 ? 4 : 3).forEach((freq, idx) => {
+          if (!this.ctx) return;
+          const v1 = this.ctx.createOscillator();
+          v1.type = idx % 2 === 0 ? 'triangle' : 'sine';
+          v1.frequency.setValueAtTime(freq, now);
+          v1.detune.value = idx === 0 ? -7 : 7;
+
+          const formant = this.ctx.createBiquadFilter();
+          formant.type = 'bandpass';
+          formant.frequency.value = 620 + idx * 140;
+          formant.Q.value = 1.6;
+
+          const vg = this.ctx.createGain();
+          const choirVol = floor >= 25 ? 0.055 : 0.036;
+          vg.gain.setValueAtTime(0.001, now);
+          vg.gain.linearRampToValueAtTime(choirVol, now + 0.35);
+          vg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+          v1.connect(formant);
+          formant.connect(vg);
+          vg.connect(bus);
+          v1.start(now);
+          v1.stop(now + dur + 0.05);
+        });
+      }
+    }
+
+    const playOstinato =
+      floor >= 18 || (floor >= 8 && stepInBar % 2 === 0) || stepInBar === 0 || stepInBar === 4;
+    if (playOstinato) {
+      const noteIdx = (stepInBar + bar) % chord.length;
+      const freq = chord[noteIdx] * (floor >= 26 && stepInBar % 2 === 1 ? 1.5 : 1);
+      const st = this.ctx.createOscillator();
+      st.type = 'sawtooth';
+      st.frequency.setValueAtTime(freq, now);
+
+      const sf = this.ctx.createBiquadFilter();
+      sf.type = 'lowpass';
+      sf.frequency.value = 1150 + floor * 45;
+
+      const sg = this.ctx.createGain();
+      const sVol = floor >= 20 ? 0.068 : 0.045;
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.linearRampToValueAtTime(sVol, now + 0.03);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.45);
+
+      st.connect(sf);
+      sf.connect(sg);
+      sg.connect(bus);
+      st.start(now);
+      st.stop(now + stepSec * 1.5);
+    }
+
+    const drumHit =
+      floor >= 30
+        ? stepInBar === 0 || stepInBar === 2 || stepInBar === 3 || stepInBar === 4 || stepInBar === 6
+        : floor >= 15
+          ? stepInBar === 0 || stepInBar === 3 || stepInBar === 4 || stepInBar === 6
+          : floor >= 8
+            ? stepInBar === 0 || stepInBar === 4
+            : stepInBar === 0;
+    if (drumHit) {
+      const isAccent = stepInBar === 0 || stepInBar === 4;
+      const timp = this.ctx.createOscillator();
+      timp.type = 'sine';
+      timp.frequency.setValueAtTime(isAccent ? root * 1.9 : root * 2.2, now);
+      timp.frequency.exponentialRampToValueAtTime(root * 0.92, now + 0.24);
+
+      const tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(isAccent ? 0.22 : 0.12, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+      timp.connect(tg);
+      tg.connect(bus);
+      timp.start(now);
+      timp.stop(now + 0.3);
+      if (isAccent) {
+        this.triggerVisualPulse(floor >= 30 ? 0.52 : 0.3);
+      }
+    }
+
+    if (floor >= 12 && (stepInBar === 0 || stepInBar === 3 || stepInBar === 6)) {
+      const melodyPattern = [2, 3, 1, 2, 0, 3, 2, 1];
+      const mNote = chord[melodyPattern[(bar * 3 + stepInBar) % melodyPattern.length]] * (floor >= 25 ? 1 : 0.5);
+      const horn = this.ctx.createOscillator();
+      horn.type = floor >= 20 ? 'sawtooth' : 'triangle';
+      horn.frequency.setValueAtTime(mNote, now);
+
+      const hf = this.ctx.createBiquadFilter();
+      hf.type = 'lowpass';
+      hf.frequency.setValueAtTime(820, now);
+      hf.frequency.linearRampToValueAtTime(2200, now + 0.14);
+      hf.frequency.exponentialRampToValueAtTime(900, now + stepSec * 2.6);
+
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.001, now);
+      hg.gain.linearRampToValueAtTime(floor >= 30 ? 0.12 : 0.08, now + 0.07);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 2.8);
+
+      horn.connect(hf);
+      hf.connect(hg);
+      hg.connect(bus);
+      horn.start(now);
+      horn.stop(now + stepSec * 2.9);
     }
   }
 
@@ -668,5 +927,138 @@ export class AudioEngine {
     g.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.13);
+  }
+
+  public playSoulsParry(): void {
+    this.triggerVisualPulse(1.1);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    [320, 480, 960, 1440].forEach((freq, idx) => {
+      if (!this.ctx || !this.master) return;
+      const osc = this.ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.96, now + 0.55);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(idx === 0 ? 0.28 : 0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    });
+  }
+
+  public playSoulsRiposte(): void {
+    this.triggerVisualPulse(1.35);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(135, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.42, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    sub.connect(sg);
+    sg.connect(this.master);
+    sub.start(now);
+    sub.stop(now + 0.46);
+
+    const ring = this.ctx.createOscillator();
+    ring.type = 'sawtooth';
+    ring.frequency.setValueAtTime(740, now);
+    ring.frequency.exponentialRampToValueAtTime(190, now + 0.25);
+    const rg = this.ctx.createGain();
+    rg.gain.setValueAtTime(0.22, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    ring.connect(rg);
+    rg.connect(this.master);
+    ring.start(now);
+    ring.stop(now + 0.3);
+  }
+
+  public playFlaskDrink(): void {
+    this.triggerVisualPulse(0.65);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    [392, 523.25, 659.25, 783.99].forEach((freq, i) => {
+      if (!this.ctx || !this.master) return;
+      const t = now + i * 0.07;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.37);
+    });
+  }
+
+  public playTransformationAwaken(tier: number): void {
+    this.triggerVisualPulse(1.3);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const sweep = this.ctx.createOscillator();
+    sweep.type = 'sawtooth';
+    sweep.frequency.setValueAtTime(140, now);
+    sweep.frequency.exponentialRampToValueAtTime(520 + tier * 55, now + 0.48);
+
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(600, now);
+    f.frequency.exponentialRampToValueAtTime(4200, now + 0.45);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+
+    sweep.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    sweep.start(now);
+    sweep.stop(now + 0.58);
+
+    const chord = [440, 659.25, 880, 1108.73];
+    chord.forEach((freq, idx) => {
+      if (!this.ctx || !this.master) return;
+      const t = now + 0.14 + idx * 0.04;
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(freq, t);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.14, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      o.connect(og);
+      og.connect(this.master);
+      o.start(t);
+      o.stop(t + 0.52);
+    });
+  }
+
+  public playSymphonicVictory(): void {
+    this.triggerVisualPulse(1.4);
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const fanfare = [293.66, 369.99, 440, 587.33, 739.99, 880];
+    fanfare.forEach((freq, i) => {
+      if (!this.ctx || !this.master) return;
+      const t = now + i * 0.11;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 1.15);
+    });
   }
 }

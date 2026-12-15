@@ -2702,7 +2702,11 @@ function leaveCurrentRoom(conn: ClientConnection): void {
   }
 }
 
-export function attachMultiplayerServer(httpServer: HttpServer): void {
+export interface MultiplayerServerHandle {
+  close: () => Promise<void>;
+}
+
+export function attachMultiplayerServer(httpServer: HttpServer): MultiplayerServerHandle {
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 16 * 1024,
@@ -2838,4 +2842,31 @@ export function attachMultiplayerServer(httpServer: HttpServer): void {
       clients.delete(clientId);
     });
   });
+
+  return {
+    close: async () => {
+      clearInterval(cleanupTimer);
+      for (const room of rooms.values()) {
+        room.destroy();
+      }
+      rooms.clear();
+
+      for (const conn of clients.values()) {
+        try {
+          conn.ws.close(1001, 'Server shutting down');
+        } catch {
+          try {
+            conn.ws.terminate();
+          } catch {
+            // ignore socket termination errors
+          }
+        }
+      }
+      clients.clear();
+
+      await new Promise<void>((resolve) => {
+        wss.close(() => resolve());
+      });
+    },
+  };
 }

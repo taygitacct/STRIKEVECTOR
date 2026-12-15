@@ -32,6 +32,17 @@ export interface GamepadFrameInput {
   navLeftPressed: boolean;
   navRightPressed: boolean;
   confirmPressed: boolean;
+  // Raw semantic buttons for Dark Souls custom control schemes
+  rbPressed: boolean;
+  rtPressed: boolean;
+  lbHeld: boolean;
+  lbEdgePressed: boolean;
+  ltEdgePressed: boolean;
+  xPressed: boolean;
+  yPressed: boolean;
+  bPressed: boolean;
+  aPressed: boolean;
+  dpadUpPressed: boolean;
 }
 
 const STICK_DEADZONE_X = 0.32;
@@ -177,6 +188,16 @@ export class GamepadPoller {
         navLeftPressed: left && !prevState.left,
         navRightPressed: right && !prevState.right,
         confirmPressed: justPressed(0) || justPressed(2), // A or X
+        rbPressed: justPressed(5),
+        rtPressed: justPressed(7),
+        lbHeld: Boolean(btnNow[4] || btnNow[6]),
+        lbEdgePressed: justPressed(4),
+        ltEdgePressed: justPressed(6),
+        xPressed: justPressed(2),
+        yPressed: justPressed(3),
+        bPressed: justPressed(1),
+        aPressed: justPressed(0),
+        dpadUpPressed: justPressed(12),
       };
 
       this.frameCache.set(i, frame);

@@ -150,3 +150,47 @@ export async function submitRunToLeaderboard(
   }
   return (await res.json()) as { runId: number; profile: PlayerProfile };
 }
+
+export interface ShutdownResponse {
+  ok: boolean;
+  serverStopped: boolean;
+  message: string;
+}
+
+export async function requestServerShutdown(): Promise<ShutdownResponse> {
+  try {
+    const res = await fetch('/api/shutdown', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'StrikeVector',
+      },
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      serverStopped?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        serverStopped: false,
+        message: data.error || 'Client session shut down cleanly.',
+      };
+    }
+    return {
+      ok: Boolean(data.ok),
+      serverStopped: Boolean(data.serverStopped),
+      message: data.message || 'STRIKEVECTOR server stopped cleanly.',
+    };
+  } catch {
+    return {
+      ok: true,
+      serverStopped: true,
+      message: 'STRIKEVECTOR server connection closed cleanly.',
+    };
+  }
+}
+

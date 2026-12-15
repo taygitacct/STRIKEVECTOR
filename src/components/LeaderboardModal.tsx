@@ -37,6 +37,7 @@ function formatTime(totalSeconds: number): string {
 }
 
 function formatModeLabel(mode: string, playerCount?: number): string {
+  if (mode === 'dark_souls') return 'Dark Souls';
   if (mode === 'coop_survival' || mode === 'coop_story' || mode === 'coop_roguelike') {
     return playerCount && playerCount > 2 ? `${playerCount}P Co-Op` : 'Co-Op';
   }
@@ -176,7 +177,7 @@ export function LeaderboardModal({
 
   if (!open) return null;
 
-  const pendingRuns = localRuns.filter((r) => !r.synced);
+  const pendingRuns = localRuns.filter((r) => !r.synced && r.mode !== 'dark_souls');
   const hasSyncedRuns = localRuns.some((r) => r.synced);
   const isOnlineReady = globalDbOnline && !error;
 
@@ -628,6 +629,8 @@ export function LeaderboardModal({
                   <span>Story Stg {localRecords.storyBestStage}</span>
                   <span className="text-slate-600" aria-hidden="true">·</span>
                   <span>Rogue Stg {localRecords.roguelikeBestStage}</span>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span>Dark Souls Fl.{localRecords.darkSoulsBestFloor}</span>
                 </div>
               </div>
 
@@ -744,7 +747,9 @@ export function LeaderboardModal({
 
                           <td className="py-2.5 text-right">
                             <div className="inline-flex items-center justify-end gap-2">
-                              {entry.synced ? (
+                              {entry.mode === 'dark_souls' ? (
+                                <span className="text-xs font-medium text-amber-400">Local Only</span>
+                              ) : entry.synced ? (
                                 <span className="text-xs font-medium text-emerald-400">Synced</span>
                               ) : (
                                 <button

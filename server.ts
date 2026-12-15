@@ -1,8 +1,8 @@
 import 'dotenv/config';
 import { createServer as createHttpServer } from 'node:http';
-import express from 'express';
+import express, { type Request } from 'express';
 import path from 'node:path';
-import { isDatabaseConfigured } from './src/db/index.ts';
+import { closeDatabasePool, isDatabaseConfigured } from './src/db/index.ts';
 import {
   getLeaderboard,
   submitVerifiedRun,
@@ -19,12 +19,99 @@ import {
   getPublicRooms,
 } from './src/server/multiplayer.ts';
 
+function isLoopbackIp(addr: string | undefined): boolean {
+  if (!addr) return false;
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function isSameOriginShutdownRequest(req: Request): boolean {
+  if (req.get('x-requested-with') !== 'StrikeVector') {
+    return false;
+  }
+  const origin = req.get('origin');
+  if (!origin) return true;
+  const expectedHost = (req.get('x-forwarded-host') || req.get('host') || '').toLowerCase();
+  if (!expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+function isLocalShutdownAuthorized(req: Request): boolean {
+  if (process.env['NODE_ENV'] !== 'production') {
+    return true;
+  }
+  const remoteAddr = req.socket?.remoteAddress;
+  if (!isLoopbackIp(remoteAddr)) {
+    return false;
+  }
+  const forwardedFor = req.get('x-forwarded-for');
+  if (forwardedFor) {
+    const firstHop = forwardedFor.split(',')[0]?.trim();
+    if (!isLoopbackIp(firstHop)) {
+      return false;
+    }
+  }
+  const host = (req.hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
 async function startServer() {
   const app = express();
   const httpServer = createHttpServer(app);
   const port = Number(process.env['PORT'] || 3000);
 
-  attachMultiplayerServer(httpServer);
+  const multiplayer = attachMultiplayerServer(httpServer);
+  let viteServer: { close: () => Promise<void> } | null = null;
+  let shuttingDown = false;
+
+  const gracefulShutdown = async (reason: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[STRIKEVECTOR] Shutting down cleanly (${reason})...`);
+
+    const forceExitTimer = setTimeout(() => {
+      process.exit(0);
+    }, 2500);
+    forceExitTimer.unref();
+
+    try {
+      await multiplayer.close();
+    } catch {
+      // Ignore multiplayer teardown error
+    }
+
+    if (viteServer) {
+      try {
+        await viteServer.close();
+      } catch {
+        // Ignore Vite teardown error
+      }
+    }
+
+    try {
+      await new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+        httpServer.closeAllConnections?.();
+      });
+    } catch {
+      // Ignore HTTP server close error
+    }
+
+    try {
+      await closeDatabasePool();
+    } catch {
+      // Ignore DB pool close error
+    }
+
+    clearTimeout(forceExitTimer);
+    process.exit(0);
+  };
+
+  process.once('SIGINT', () => void gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
@@ -45,6 +132,36 @@ async function startServer() {
 
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: getPublicRooms() });
+  });
+
+  app.post('/api/shutdown', (req, res) => {
+    if (!isSameOriginShutdownRequest(req)) {
+      res.status(403).json({
+        ok: false,
+        serverStopped: false,
+        error: 'Invalid shutdown request origin.',
+      });
+      return;
+    }
+
+    if (!isLocalShutdownAuthorized(req)) {
+      res.status(403).json({
+        ok: false,
+        serverStopped: false,
+        error: 'Server shutdown is restricted to the local host machine.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      serverStopped: true,
+      message: 'STRIKEVECTOR server shutting down cleanly.',
+    });
+
+    setTimeout(() => {
+      void gracefulShutdown('Main menu shutdown');
+    }, 120);
   });
 
   app.get('/api/leaderboards', async (req, res) => {
@@ -150,6 +267,7 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');

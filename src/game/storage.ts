@@ -1,3 +1,8 @@
+import {
+  DEFAULT_DARK_SOULS_CONTROLS,
+  type DarkSoulsControlsConfig,
+  type DifficultyId,
+} from './difficulty';
 import type { InputSourceId } from './gamepad';
 import type { FighterColorId, LocalRecords, LocalRunEntry, RunSummary } from './types';
 import type { MeleeWeaponId, RangedWeaponId } from './weapons';
@@ -22,9 +27,15 @@ const DEFAULT_RECORDS: LocalRecords = {
   roguelikeBestStage: 0,
   roguelikeBestLevel: 0,
   roguelikeBestScore: 0,
+  darkSoulsBestFloor: 0,
+  darkSoulsBestScore: 0,
+  darkSoulsClears: 0,
   bestCombo: 0,
   lifetimeKills: 0,
   muted: false,
+  reducedFlashing: false,
+  difficulty: 'easy',
+  darkSoulsControls: { ...DEFAULT_DARK_SOULS_CONTROLS },
   p1Color: 'cyan',
   p2Color: 'red',
   playerColors: [...DEFAULT_PLAYER_COLORS],
@@ -60,6 +71,10 @@ export function loadRecords(): LocalRecords {
     return {
       ...DEFAULT_RECORDS,
       ...parsed,
+      darkSoulsControls: {
+        ...DEFAULT_DARK_SOULS_CONTROLS,
+        ...(parsed.darkSoulsControls ?? {}),
+      },
       playerColors,
       playerInputs,
       playerMeleeWeapons,
@@ -126,6 +141,18 @@ export function commitRunRecords(
       isNewBestProgress = true;
     }
     next.storyBestKills = Math.max(prev.storyBestKills, summary.kills);
+  } else if (summary.mode === 'dark_souls') {
+    if (summary.score > prev.darkSoulsBestScore) {
+      next.darkSoulsBestScore = summary.score;
+      isNewBestScore = true;
+    }
+    if (summary.waveOrStage > prev.darkSoulsBestFloor) {
+      next.darkSoulsBestFloor = summary.waveOrStage;
+      isNewBestProgress = true;
+    }
+    if (summary.victory) {
+      next.darkSoulsClears = (prev.darkSoulsClears ?? 0) + 1;
+    }
   }
 
   saveRecords(next);
@@ -135,6 +162,27 @@ export function commitRunRecords(
 export function setMutedPreference(muted: boolean): LocalRecords {
   const records = loadRecords();
   records.muted = muted;
+  saveRecords(records);
+  return records;
+}
+
+export function setReducedFlashingPreference(reducedFlashing: boolean): LocalRecords {
+  const records = loadRecords();
+  records.reducedFlashing = reducedFlashing;
+  saveRecords(records);
+  return records;
+}
+
+export function setDifficultyPreference(difficulty: DifficultyId): LocalRecords {
+  const records = loadRecords();
+  records.difficulty = difficulty;
+  saveRecords(records);
+  return records;
+}
+
+export function setDarkSoulsControlsPreference(controls: DarkSoulsControlsConfig): LocalRecords {
+  const records = loadRecords();
+  records.darkSoulsControls = { ...controls };
   saveRecords(records);
   return records;
 }

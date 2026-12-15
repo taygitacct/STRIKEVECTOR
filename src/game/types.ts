@@ -1,3 +1,4 @@
+import type { DarkSoulsControlsConfig, DifficultyId } from './difficulty';
 import type { InputSourceId } from './gamepad';
 import type { DraftOption } from './perks';
 import type { MeleeWeaponId, RangedWeaponId } from './weapons';
@@ -6,6 +7,7 @@ export type GameMode =
   | 'survival'
   | 'story'
   | 'roguelike'
+  | 'dark_souls'
   | 'coop_survival'
   | 'coop_story'
   | 'coop_roguelike'
@@ -31,7 +33,14 @@ export type GameState =
   | 'ROUND_OVER'
   | 'GAME_OVER';
 
-export type EnemyArchetype = 'rusher' | 'brute' | 'striker' | 'boss';
+export type EnemyArchetype =
+  | 'rusher'
+  | 'brute'
+  | 'striker'
+  | 'boss'
+  | 'hollow'
+  | 'dread_knight'
+  | 'gargoyle';
 
 export type PickupType = 'heal' | 'maxhp' | 'dmg' | 'armor' | 'xp';
 
@@ -41,6 +50,9 @@ export type FighterAction =
   | 'jump'
   | 'fall'
   | 'dash'
+  | 'backstep'
+  | 'roll'
+  | 'flask'
   | 'block'
   | 'light1'
   | 'light2'
@@ -48,7 +60,9 @@ export type FighterAction =
   | 'heavy'
   | 'airSlam'
   | 'special'
+  | 'riposte'
   | 'hitstun'
+  | 'staggered'
   | 'windup'
   | 'downed';
 
@@ -124,14 +138,19 @@ export interface StageConfig {
   hazards: HazardDef[];
   enemyCount: number;
   hasBoss: boolean;
+  isDarkSouls?: boolean;
+  isBonfireFloor?: boolean;
+  diabloSeed?: number;
 }
 
 export type PlayerSlot = 1 | 2 | 3 | 4;
 
 export interface BossHudInfo {
   name: string;
+  subtitle?: string;
   hp: number;
   maxHp: number;
+  accentHex?: string;
 }
 
 export type RewardEventKind = 'wave' | 'stage' | 'level' | 'boss' | 'jackpot' | 'streak' | 'milestone';
@@ -175,6 +194,13 @@ export interface PlayerHudInfo {
   pvpWins: number;
   lastPickupLabel: string | null;
   perkCount: number;
+  stamina?: number;
+  maxStamina?: number;
+  flaskCharges?: number;
+  maxFlaskCharges?: number;
+  transformTier?: number;
+  transformName?: string;
+  souls?: number;
 }
 
 export interface DraftPromptState {
@@ -187,6 +213,8 @@ export interface DraftPromptState {
 
 export interface RunOptions {
   mode: GameMode;
+  difficulty?: DifficultyId;
+  darkSoulsControls?: DarkSoulsControlsConfig;
   playerCount?: PlayerSlot;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
@@ -201,6 +229,10 @@ export interface RunOptions {
 export interface HudSnapshot {
   gameState: GameState;
   mode: GameMode;
+  difficulty?: DifficultyId;
+  threatTier?: number;
+  darkSoulsMaxFloors?: number;
+  darkSoulsVictory?: boolean;
   players: PlayerHudInfo[];
   combo: number;
   comboTimerRatio: number;
@@ -236,6 +268,8 @@ export interface PvpStanding {
 
 export interface RunSummary {
   mode: GameMode;
+  difficulty?: DifficultyId;
+  victory?: boolean;
   playerCount?: number;
   kills: number;
   score: number;
@@ -247,6 +281,9 @@ export interface RunSummary {
   finalMaxHp: number;
   finalArmorPct: number;
   finalLevel?: number;
+  transformTier?: number;
+  soulsCollected?: number;
+  flasksUsed?: number;
   isNewBestScore: boolean;
   isNewBestProgress: boolean;
   pvpWinnerSlot?: PlayerSlot;
@@ -286,9 +323,15 @@ export interface LocalRecords {
   roguelikeBestStage: number;
   roguelikeBestLevel: number;
   roguelikeBestScore: number;
+  darkSoulsBestFloor: number;
+  darkSoulsBestScore: number;
+  darkSoulsClears: number;
   bestCombo: number;
   lifetimeKills: number;
   muted: boolean;
+  reducedFlashing: boolean;
+  difficulty: DifficultyId;
+  darkSoulsControls: DarkSoulsControlsConfig;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
   playerColors?: FighterColorId[];

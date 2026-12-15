@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Check,
   Copy,
+  EyeOff,
+  Flame,
   Gamepad2,
   Globe,
   LogIn,
+  Palette,
   Pause,
   Play,
+  Power,
   RefreshCw,
   RotateCcw,
+  Shield,
   Shuffle,
   Sparkles,
   Trophy,
@@ -19,6 +24,7 @@ import {
 } from 'lucide-react';
 import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
 import { FIGHTER_COLORS } from './game/colors';
@@ -37,18 +43,33 @@ import {
   type MmtmMode,
   type MmtmSettings,
 } from './game/mmtm';
+import {
+  hexToRgba,
+  loadMenuTheme,
+  saveMenuTheme,
+  type MenuThemeConfig,
+} from './game/menuTheme';
 import { STAGE_THEMES } from './game/stages';
 import { RARITY_COLORS } from './game/stats';
+import {
+  DIFFICULTY_CONFIGS,
+  getDifficultyConfig,
+  type DarkSoulsControlsConfig,
+  type DifficultyId,
+} from './game/difficulty';
 import {
   clearSyncedLocalRuns,
   deleteLocalRun,
   loadLocalRuns,
   loadRecords,
   recordLocalRun,
+  setDarkSoulsControlsPreference,
+  setDifficultyPreference,
   setFighterColorsPreference,
   setMutedPreference,
   setPlayerInputsPreference,
   setPlayerWeaponsPreference,
+  setReducedFlashingPreference,
   updateLocalRunSyncState,
 } from './game/storage';
 import type {
@@ -73,6 +94,7 @@ import {
 import {
   fetchProfile,
   fetchServerHealth,
+  requestServerShutdown,
   submitRunToLeaderboard,
   type LeaderboardCategory,
   type PlayerProfile,
@@ -113,7 +135,15 @@ function shortInputLabel(source?: InputSourceId): string {
   return idx !== null ? `Pad #${idx + 1}` : '';
 }
 
-type MenuTab = 'survival' | 'story' | 'roguelike' | 'coop' | 'pvp' | 'online' | 'mmtm';
+type MenuTab =
+  | 'survival'
+  | 'story'
+  | 'roguelike'
+  | 'dark_souls'
+  | 'coop'
+  | 'pvp'
+  | 'online'
+  | 'mmtm';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE_MENU',
@@ -174,6 +204,7 @@ function PlayerVitalCard({
   player,
   isPvp,
   isRoguelike,
+  isDarkSouls,
   isOnline,
   isMultiPlayer,
   compact,
@@ -182,6 +213,7 @@ function PlayerVitalCard({
   player: PlayerHudInfo;
   isPvp: boolean;
   isRoguelike: boolean;
+  isDarkSouls?: boolean;
   isOnline: boolean;
   isMultiPlayer: boolean;
   compact?: boolean;
@@ -193,6 +225,10 @@ function PlayerVitalCard({
       ? Math.max(0, Math.min(100, (player.shield / player.maxShield) * 100))
       : 0;
   const energyPct = Math.max(0, Math.min(100, (player.energy / Math.max(1, player.maxEnergy)) * 100));
+  const staminaPct = Math.max(
+    0,
+    Math.min(100, ((player.stamina ?? 0) / Math.max(1, player.maxStamina ?? 100)) * 100),
+  );
   const surgeReady = player.energy >= player.maxEnergy;
   const isPad = parseGamepadIndex(player.inputSource ?? 'keyboard_p1') !== null;
   const surgeKey = isPad ? 'RT' : !isOnline && player.inputSource === 'keyboard_p2' ? 'KP3' : 'L';
@@ -271,31 +307,52 @@ function PlayerVitalCard({
         </div>
       )}
 
-      <div className="flex items-baseline justify-between mt-2.5 mb-1">
-        <span className={`${compact ? 'text-xs' : 'text-sm'} text-slate-300 font-medium`}>
-          Vector Surge
-        </span>
-        <span
-          className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold`}
-          style={{ color: surgeReady ? player.colorHex : '#94a3b8' }}
-        >
-          {surgeReady ? `READY [${surgeKey}]` : `${player.energy}%`}
-        </span>
-      </div>
-      <div
-        className={`${
-          compact ? 'h-2' : 'h-2.5'
-        } w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800`}
-      >
-        <div
-          className="h-full transition-[width] duration-100 ease-out"
-          style={{
-            width: `${energyPct}%`,
-            backgroundColor: player.colorHex,
-            opacity: surgeReady ? 1 : 0.72,
-          }}
-        />
-      </div>
+      {isDarkSouls ? (
+        <>
+          <div className="flex items-baseline justify-between mt-2.5 mb-1">
+            <span className={`${compact ? 'text-xs' : 'text-sm'} text-emerald-300/90 font-medium`}>
+              Stamina
+            </span>
+            <span className="font-mono-num text-xs font-bold text-amber-300">
+              {player.flaskCharges ?? 0}/{player.maxFlaskCharges ?? 3} Estus · {(player.souls ?? 0).toLocaleString()} Souls
+            </span>
+          </div>
+          <div className="h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800">
+            <div
+              className="h-full transition-[width] duration-75 ease-out bg-emerald-400"
+              style={{ width: `${staminaPct}%` }}
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex items-baseline justify-between mt-2.5 mb-1">
+            <span className={`${compact ? 'text-xs' : 'text-sm'} text-slate-300 font-medium`}>
+              Vector Surge
+            </span>
+            <span
+              className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold`}
+              style={{ color: surgeReady ? player.colorHex : '#94a3b8' }}
+            >
+              {surgeReady ? `READY [${surgeKey}]` : `${player.energy}%`}
+            </span>
+          </div>
+          <div
+            className={`${
+              compact ? 'h-2' : 'h-2.5'
+            } w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800`}
+          >
+            <div
+              className="h-full transition-[width] duration-100 ease-out"
+              style={{
+                width: `${energyPct}%`,
+                backgroundColor: player.colorHex,
+                opacity: surgeReady ? 1 : 0.72,
+              }}
+            />
+          </div>
+        </>
+      )}
 
       {isPvp ? (
         <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs md:text-sm text-slate-200">
@@ -328,7 +385,13 @@ function PlayerVitalCard({
             </>
           )}
           <span className={`w-full mt-1 ${compact ? 'text-[11px]' : 'text-xs'} text-sky-300/95 font-sans font-medium truncate`}>
-            {getMeleeWeaponDef(player.meleeWeapon).shortLabel} · {getRangedWeaponDef(player.rangedWeapon).shortLabel}
+            {getMeleeWeaponDef(player.meleeWeapon).shortLabel} ·{' '}
+            {isDarkSouls || !player.rangedWeapon
+              ? 'Ranged Locked'
+              : getRangedWeaponDef(player.rangedWeapon).shortLabel}
+            {(player.transformTier ?? 0) > 1 && player.transformName
+              ? ` · ${player.transformName}`
+              : ''}
           </span>
           {player.lastPickupLabel && (
             <span className="w-full mt-0.5 text-xs md:text-sm text-amber-300 font-semibold truncate">
@@ -586,6 +649,18 @@ export default function App() {
   const [effectiveMmtmMode, setEffectiveMmtmMode] = useState<MmtmMode>(
     () => loadMmtmSettings().mode,
   );
+  const [menuTheme, setMenuTheme] = useState<MenuThemeConfig>(() => loadMenuTheme());
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [shutdownConfirmOpen, setShutdownConfirmOpen] = useState(false);
+  const [shuttingDown, setShuttingDown] = useState(false);
+  const [shutdownComplete, setShutdownComplete] = useState<{
+    serverStopped: boolean;
+    detail: string;
+  } | null>(null);
+  const [difficulty, setDifficulty] = useState<DifficultyId>(() => loadRecords().difficulty);
+  const [darkSoulsControls, setDarkSoulsControls] = useState<DarkSoulsControlsConfig>(
+    () => loadRecords().darkSoulsControls,
+  );
   const [displayScore, setDisplayScore] = useState(0);
   const [scoreFlash, setScoreFlash] = useState(false);
 
@@ -709,11 +784,11 @@ export default function App() {
     engineRef.current?.setOnlineInputSource(p1Input === 'keyboard_p1' ? 'auto' : p1Input);
   }, [playerInputs]);
 
-  // Sync MMTM visual state & overlay opacity into Pixi middle layer
+  // Sync MMTM visual state & overlay opacity into Pixi middle layer (disabled when Reduced Flashing is active)
   useEffect(() => {
     const activeMode = mmtmSettings.dynamicMode ? effectiveMmtmMode : mmtmSettings.mode;
     engineRef.current?.setMmtmVisualState(
-      mmtmSettings.enabled,
+      mmtmSettings.enabled && !records.reducedFlashing,
       activeMode,
       mmtmSettings.overlayOpacity,
     );
@@ -723,6 +798,7 @@ export default function App() {
     mmtmSettings.dynamicMode,
     effectiveMmtmMode,
     mmtmSettings.overlayOpacity,
+    records.reducedFlashing,
   ]);
 
   // Animated rolling arcade score counter
@@ -759,7 +835,7 @@ export default function App() {
   }, []);
 
   const handleSubmitRun = async (runSummary: RunSummary, localRunId?: string | null) => {
-    if (runSummary.mode === 'pvp' || !auth.currentUser) return;
+    if (runSummary.mode === 'pvp' || runSummary.mode === 'dark_souls' || !auth.currentUser) return;
     setSubmissionState('submitting');
     setSubmissionMessage(null);
     try {
@@ -806,7 +882,7 @@ export default function App() {
 
   const handleSubmitAllPending = async () => {
     if (!auth.currentUser) return;
-    const pending = loadLocalRuns().filter((r) => !r.synced);
+    const pending = loadLocalRuns().filter((r) => !r.synced && r.mode !== 'dark_souls');
     if (pending.length === 0) return;
 
     setSubmittingAll(true);
@@ -899,7 +975,11 @@ export default function App() {
             setLocalRuns(loadLocalRuns());
             setLastLocalRunId(saved?.id ?? null);
 
-            if (auth.currentUser && dbAvailableRef.current) {
+            if (runSummary.mode === 'dark_souls') {
+              setSubmissionMessage(
+                'Dark Souls Gauntlet tracked locally on this device.',
+              );
+            } else if (auth.currentUser && dbAvailableRef.current) {
               void handleSubmitRun(runSummary, saved?.id ?? null);
             } else if (!dbAvailableRef.current) {
               setSubmissionMessage(
@@ -920,7 +1000,14 @@ export default function App() {
 
     engineRef.current = engine;
     const initMmtm = loadMmtmSettings();
-    engine.setMmtmVisualState(initMmtm.enabled, initMmtm.mode, initMmtm.overlayOpacity);
+    engine.setDifficulty(initialRecords.difficulty);
+    engine.setDarkSoulsControls(initialRecords.darkSoulsControls);
+    engine.setReducedFlashing(initialRecords.reducedFlashing);
+    engine.setMmtmVisualState(
+      initMmtm.enabled && !initialRecords.reducedFlashing,
+      initMmtm.mode,
+      initMmtm.overlayOpacity,
+    );
     if (mmtmCanvasRef.current) {
       engine.setMmtmCanvas(mmtmCanvasRef.current);
     }
@@ -1046,7 +1133,7 @@ export default function App() {
       setEffectiveMmtmMode(next.mode);
     }
     engineRef.current?.setMmtmVisualState(
-      next.enabled,
+      next.enabled && !records.reducedFlashing,
       next.dynamicMode ? effectiveMmtmMode : next.mode,
       next.overlayOpacity,
     );
@@ -1070,7 +1157,41 @@ export default function App() {
     saveMmtmSettings(next);
     setMmtmSettings(next);
     setEffectiveMmtmMode(next.mode);
-    engineRef.current?.setMmtmVisualState(next.enabled, next.mode, next.overlayOpacity);
+    engineRef.current?.setMmtmVisualState(
+      next.enabled && !records.reducedFlashing,
+      next.mode,
+      next.overlayOpacity,
+    );
+  };
+
+  const handleToggleReducedFlashing = () => {
+    const next = !records.reducedFlashing;
+    const updated = setReducedFlashingPreference(next);
+    setRecords(updated);
+    engineRef.current?.setReducedFlashing(next);
+    const activeMode = mmtmSettings.dynamicMode ? effectiveMmtmMode : mmtmSettings.mode;
+    engineRef.current?.setMmtmVisualState(
+      mmtmSettings.enabled && !next,
+      activeMode,
+      mmtmSettings.overlayOpacity,
+    );
+  };
+
+  const handleSelectDifficulty = (id: DifficultyId) => {
+    setDifficulty(id);
+    setRecords(setDifficultyPreference(id));
+    engineRef.current?.setDifficulty(id);
+  };
+
+  const handleUpdateDarkSoulsControls = (next: DarkSoulsControlsConfig) => {
+    setDarkSoulsControls(next);
+    setRecords(setDarkSoulsControlsPreference(next));
+    engineRef.current?.setDarkSoulsControls(next);
+  };
+
+  const handleUpdateMenuTheme = (next: MenuThemeConfig) => {
+    setMenuTheme(next);
+    saveMenuTheme(next);
   };
 
   const handleSelectPlayerColor = (slotIndex: number, id: FighterColorId) => {
@@ -1143,6 +1264,7 @@ export default function App() {
     let mode: GameMode = 'survival';
     if (menuTab === 'story') mode = 'story';
     else if (menuTab === 'roguelike') mode = 'roguelike';
+    else if (menuTab === 'dark_souls') mode = 'dark_souls';
     else if (menuTab === 'coop') mode = coopSubMode;
     else if (menuTab === 'pvp') mode = 'pvp';
 
@@ -1162,6 +1284,8 @@ export default function App() {
       playerRangedWeapons: [...playerRangedWeapons],
       pvpRoundsToWin,
       pvpThemeIndex,
+      difficulty,
+      darkSoulsControls,
     });
   };
 
@@ -1281,7 +1405,7 @@ export default function App() {
       await signInWithGoogle();
       const synced = await fetchProfile();
       setProfile(synced);
-      if (submitAfterSummary && submitAfterSummary.mode !== 'pvp') {
+      if (submitAfterSummary && submitAfterSummary.mode !== 'pvp' && submitAfterSummary.mode !== 'dark_souls') {
         await handleSubmitRun(submitAfterSummary, localId);
       }
     } catch {
@@ -1301,6 +1425,41 @@ export default function App() {
     }
   };
 
+  const handleConfirmShutdown = async () => {
+    if (shuttingDown) return;
+    setShuttingDown(true);
+    setThemeModalOpen(false);
+    setLeaderboardOpen(false);
+
+    saveMenuTheme(menuTheme);
+    saveMmtmSettings(mmtmSettings);
+
+    if (onlineClientRef.current) {
+      try {
+        onlineClientRef.current.leaveRoom();
+      } catch {
+        // Ignore leave errors on shutdown
+      }
+      onlineClientRef.current.destroy();
+      onlineClientRef.current = null;
+    }
+    setOnlineRoom(null);
+    activeOnlineMatchRef.current = false;
+
+    if (engineRef.current) {
+      engineRef.current.destroy();
+      engineRef.current = null;
+    }
+
+    const result = await requestServerShutdown();
+    setShutdownConfirmOpen(false);
+    setShuttingDown(false);
+    setShutdownComplete({
+      serverStopped: result.serverStopped,
+      detail: result.message,
+    });
+  };
+
   const isOnlineSession = onlineRoom?.status === 'IN_MATCH';
   const myOnlineMember = onlineRoom?.players.find((m) => m.clientId === onlineClientId) ?? null;
   const partnerOnlineMember =
@@ -1310,28 +1469,46 @@ export default function App() {
   const isMultiPlayerHud = hud.players.length > 1;
   const isCompactHud = hud.players.length >= 3;
   const isPvpHud = hud.mode === 'pvp';
+  const isDarkSoulsHud = hud.mode === 'dark_souls';
   const isRoguelikeHud = hud.mode === 'roguelike' || hud.mode === 'coop_roguelike';
+  const isReducedFlashing = records.reducedFlashing;
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
-  const pendingCount = localRuns.filter((r) => !r.synced).length;
+  const pendingCount = localRuns.filter((r) => !r.synced && r.mode !== 'dark_souls').length;
+  const effectiveMmtmSettings = isReducedFlashing
+    ? { ...mmtmSettings, enabled: false }
+    : mmtmSettings;
+  const difficultyLabel = getDifficultyConfig(hud.difficulty ?? difficulty).label;
+  const flaskKeyShort =
+    darkSoulsControls.flaskKey === 'KeyQ'
+      ? 'Q'
+      : darkSoulsControls.flaskKey === 'KeyR'
+        ? 'R'
+        : 'U';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#07090f] text-slate-100">
-      <MmtmBackground
-        settings={mmtmSettings}
-        audio={engineRef.current?.audio ?? null}
-        stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
-        stageBgHex={hud.stageBgHex ?? '#0b0d12'}
-        onCanvasReady={(canvas) => {
-          mmtmCanvasRef.current = canvas;
-          engineRef.current?.setMmtmCanvas(canvas);
-        }}
-        onEffectiveModeChange={setEffectiveMmtmMode}
-      />
+    <div
+      className={`relative w-screen h-screen overflow-hidden bg-[#07090f] text-slate-100 ${
+        isReducedFlashing ? 'brightness-90 saturate-75' : ''
+      }`}
+    >
+      {!shutdownComplete && (
+        <MmtmBackground
+          settings={effectiveMmtmSettings}
+          audio={engineRef.current?.audio ?? null}
+          stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
+          stageBgHex={hud.stageBgHex ?? '#0b0d12'}
+          onCanvasReady={(canvas) => {
+            mmtmCanvasRef.current = canvas;
+            engineRef.current?.setMmtmCanvas(canvas);
+          }}
+          onEffectiveModeChange={setEffectiveMmtmMode}
+        />
+      )}
 
       <div ref={canvasHostRef} className="relative z-10 w-full h-full" />
 
       {/* Active Gameplay HUD — Wide & Evenly Distributed Arcade Header */}
-      {gameState !== 'TITLE_MENU' && (
+      {!shutdownComplete && gameState !== 'TITLE_MENU' && (
         <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 md:p-5">
           <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1.1fr_1.15fr] items-start gap-3.5 w-full">
             {/* Left Column: P1 & P3 Vital Cards */}
@@ -1341,6 +1518,7 @@ export default function App() {
                   player={hud.players[0]}
                   isPvp={isPvpHud}
                   isRoguelike={isRoguelikeHud}
+                  isDarkSouls={isDarkSoulsHud}
                   isOnline={isOnlineSession}
                   isMultiPlayer={isMultiPlayerHud}
                   compact={isCompactHud}
@@ -1352,6 +1530,7 @@ export default function App() {
                   player={hud.players[2]}
                   isPvp={isPvpHud}
                   isRoguelike={isRoguelikeHud}
+                  isDarkSouls={isDarkSoulsHud}
                   isOnline={isOnlineSession}
                   isMultiPlayer={isMultiPlayerHud}
                   compact={isCompactHud}
@@ -1365,25 +1544,35 @@ export default function App() {
               <div
                 className="w-full bg-[#0b0f18]/86 backdrop-blur-md border-2 rounded-xl px-4 py-2.5 shadow-2xl transition-all duration-150"
                 style={{
-                  borderColor: scoreFlash
-                    ? '#facc15'
-                    : (hud.jackpotMeter ?? 0) >= 80
-                      ? '#f59e0b'
-                      : 'rgba(51, 65, 85, 0.9)',
-                  boxShadow: scoreFlash
-                    ? '0 0 28px rgba(250, 204, 21, 0.35)'
-                    : `0 0 24px ${(hud.stageAccentHex ?? '#38bdf8')}1f`,
+                  borderColor:
+                    scoreFlash && !isReducedFlashing
+                      ? '#facc15'
+                      : (hud.jackpotMeter ?? 0) >= 80 && !isReducedFlashing && !isDarkSoulsHud
+                        ? '#f59e0b'
+                        : 'rgba(51, 65, 85, 0.9)',
+                  boxShadow:
+                    scoreFlash && !isReducedFlashing
+                      ? '0 0 28px rgba(250, 204, 21, 0.35)'
+                      : `0 0 24px ${(hud.stageAccentHex ?? '#38bdf8')}1f`,
                 }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold tracking-wide text-slate-300 border-b border-slate-800/90 pb-1.5">
                   <span className="text-white font-display text-sm tracking-wide">
                     {isPvpHud
                       ? `${isOnlineSession ? 'Online' : hud.players.length > 2 ? `${hud.players.length}P ` : 'Local'} PvP · Round ${hud.pvpRound} (First to ${hud.pvpRoundsToWin})`
-                      : isRoguelikeHud
-                        ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Roguelike · Stage ${hud.waveOrStage}`
-                        : hud.mode === 'survival' || hud.mode === 'coop_survival'
-                          ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Survival · Wave ${hud.waveOrStage}`
-                          : `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Story · Stage ${hud.waveOrStage}`}
+                      : isDarkSoulsHud
+                        ? `Dark Souls · Floor ${hud.waveOrStage}/${hud.darkSoulsMaxFloors ?? 30}`
+                        : isRoguelikeHud
+                          ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Roguelike · Stage ${hud.waveOrStage}`
+                          : hud.mode === 'survival' || hud.mode === 'coop_survival'
+                            ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Survival · Wave ${hud.waveOrStage}`
+                            : `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Story · Stage ${hud.waveOrStage}`}
+                    {!isPvpHud && (
+                      <span className="ml-2 text-xs font-sans font-semibold text-amber-300">
+                        · {difficultyLabel}
+                        {(hud.threatTier ?? 0) > 0 ? ` · Threat +${hud.threatTier}` : ''}
+                      </span>
+                    )}
                   </span>
                   <div className="flex items-center gap-2.5">
                     <span
@@ -1459,32 +1648,46 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
-                      <div className="flex items-center justify-between text-[10px] uppercase tracking-widest">
-                        <span
-                          className={
-                            (hud.jackpotMeter ?? 0) >= 80
-                              ? 'text-amber-300 font-bold animate-pulse'
-                              : 'text-slate-400'
-                          }
-                        >
-                          {(hud.jackpotMeter ?? 0) >= 80 ? 'Spin Ready!' : 'Jackpot'}
-                        </span>
-                        <span className="font-mono-num text-amber-300 font-bold">
-                          {Math.round(hud.jackpotMeter ?? 0)}%
-                        </span>
+                    {isDarkSoulsHud ? (
+                      <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                        <div className="flex items-center justify-between text-[10px] uppercase tracking-widest">
+                          <span className="text-rose-300 font-bold">Estus</span>
+                          <span className="font-mono-num text-amber-300 font-bold">
+                            {hud.players[0]?.flaskCharges ?? 0}/{hud.players[0]?.maxFlaskCharges ?? 3}
+                          </span>
+                        </div>
+                        <div className="font-display text-lg font-black font-mono-num text-amber-200 leading-tight mt-0.5">
+                          {(hud.players[0]?.souls ?? 0).toLocaleString()} Souls
+                        </div>
                       </div>
-                      <div className="mt-1.5 h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800">
-                        <div
-                          className="h-full transition-[width] duration-150"
-                          style={{
-                            width: `${Math.min(100, Math.max(0, hud.jackpotMeter ?? 0))}%`,
-                            background:
-                              'linear-gradient(90deg, #f59e0b 0%, #fde047 65%, #ffffff 100%)',
-                          }}
-                        />
+                    ) : (
+                      <div className="bg-slate-950/75 border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                        <div className="flex items-center justify-between text-[10px] uppercase tracking-widest">
+                          <span
+                            className={
+                              (hud.jackpotMeter ?? 0) >= 80 && !isReducedFlashing
+                                ? 'text-amber-300 font-bold animate-pulse'
+                                : 'text-slate-400'
+                            }
+                          >
+                            {(hud.jackpotMeter ?? 0) >= 80 ? 'Spin Ready!' : 'Jackpot'}
+                          </span>
+                          <span className="font-mono-num text-amber-300 font-bold">
+                            {Math.round(hud.jackpotMeter ?? 0)}%
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden border border-slate-800">
+                          <div
+                            className="h-full transition-[width] duration-150"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, hud.jackpotMeter ?? 0))}%`,
+                              background:
+                                'linear-gradient(90deg, #f59e0b 0%, #fde047 65%, #ffffff 100%)',
+                            }}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -1507,20 +1710,37 @@ export default function App() {
               </div>
 
               {hud.boss && (
-                <div className="w-80 md:w-[440px] bg-[#0e1118]/90 backdrop-blur-sm border-2 border-rose-500/75 rounded-lg px-4 py-2 shadow-[0_0_24px_rgba(244,63,94,0.3)]">
-                  <div className="flex items-baseline justify-between mb-1">
-                    <span className="font-display text-base font-bold tracking-wide text-rose-300 uppercase">
-                      {hud.boss.name}
-                    </span>
-                    <span className="font-mono-num text-xs font-bold text-rose-200">
+                <div
+                  className="w-80 md:w-[460px] bg-[#0e1118]/92 backdrop-blur-sm border-2 rounded-lg px-4 py-2 shadow-2xl"
+                  style={{
+                    borderColor: hud.boss.accentHex ?? '#f43f5e',
+                    boxShadow: `0 0 24px ${(hud.boss.accentHex ?? '#f43f5e')}40`,
+                  }}
+                >
+                  <div className="flex items-baseline justify-between gap-2 mb-1">
+                    <div className="min-w-0">
+                      <span
+                        className="font-display text-base font-bold tracking-wide uppercase block truncate"
+                        style={{ color: hud.boss.accentHex ?? '#fda4af' }}
+                      >
+                        {hud.boss.name}
+                      </span>
+                      {hud.boss.subtitle && (
+                        <span className="text-[11px] text-slate-300 block truncate">
+                          {hud.boss.subtitle}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono-num text-xs font-bold text-slate-100 shrink-0">
                       {hud.boss.hp} / {hud.boss.maxHp}
                     </span>
                   </div>
                   <div className="h-2.5 w-full bg-slate-900 rounded-sm overflow-hidden">
                     <div
-                      className="h-full bg-rose-500 transition-[width] duration-75"
+                      className="h-full transition-[width] duration-75"
                       style={{
                         width: `${Math.max(0, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100)}%`,
+                        backgroundColor: hud.boss.accentHex ?? '#f43f5e',
                       }}
                     />
                   </div>
@@ -1584,7 +1804,10 @@ export default function App() {
                   </div>
                   {hud.players[0] && (
                     <div className="mt-2 text-xs text-sky-300/95 font-medium truncate">
-                      {getMeleeWeaponDef(hud.players[0].meleeWeapon).shortLabel} · {getRangedWeaponDef(hud.players[0].rangedWeapon).shortLabel}
+                      {getMeleeWeaponDef(hud.players[0].meleeWeapon).shortLabel} ·{' '}
+                      {isDarkSoulsHud || !hud.players[0].rangedWeapon
+                        ? 'Ranged Locked'
+                        : getRangedWeaponDef(hud.players[0].rangedWeapon).shortLabel}
                     </div>
                   )}
                 </div>
@@ -1609,30 +1832,44 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  disabled={isReducedFlashing}
                   onClick={handleToggleMmtm}
-                  title={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
+                  title={
+                    isReducedFlashing
+                      ? 'Disabled while Reduced Flashing is active'
+                      : mmtmSettings.enabled
+                        ? 'Disable MMTM Background'
+                        : 'Enable MMTM Background'
+                  }
                   aria-label={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
-                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-                    mmtmSettings.enabled
-                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30'
-                      : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
+                    isReducedFlashing
+                      ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                      : mmtmSettings.enabled
+                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30 cursor-pointer'
+                        : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
                   }`}
                 >
                   <Sparkles className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
+                  disabled={isReducedFlashing}
                   onClick={handleToggleMmtmDynamic}
                   title={
-                    mmtmSettings.enabled && mmtmSettings.dynamicMode
-                      ? 'Dynamic MMTM Cycle Active (2.5m) — Click to disable'
-                      : 'Enable Dynamic MMTM Cycle (rotates effects every 2.5m)'
+                    isReducedFlashing
+                      ? 'Disabled while Reduced Flashing is active'
+                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
+                        ? 'Dynamic MMTM Cycle Active (2.5m) — Click to disable'
+                        : 'Enable Dynamic MMTM Cycle (rotates effects every 2.5m)'
                   }
                   aria-label="Toggle Dynamic MMTM Mode"
-                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-                    mmtmSettings.enabled && mmtmSettings.dynamicMode
-                      ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30'
-                      : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600'
+                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
+                    isReducedFlashing
+                      ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
+                        ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
+                        : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
                   }`}
                 >
                   <Shuffle className="w-4 h-4" />
@@ -1653,6 +1890,32 @@ export default function App() {
                 <span className="text-slate-700" aria-hidden="true">|</span>
                 <span>
                   XInput: L-Stick Move · A Jump · X Light · Y Heavy · RB Shoot · B Dash · LB/LT Block · RT Surge
+                </span>
+              </div>
+            ) : isDarkSoulsHud ? (
+              <div className="bg-[#0e1118]/85 backdrop-blur-sm border border-rose-900/60 rounded-md px-4 py-1.5 text-xs text-slate-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span className="text-rose-300 font-semibold">Dark Souls Controls</span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>Move: A/D or L-Stick</span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>Jump: W/Space/A</span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>Guard+Parry: S/LB</span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>
+                  {darkSoulsControls.dodgeStyle === 'backstep_and_roll'
+                    ? 'Backstep/Roll: Shift/B'
+                    : 'Jump Back: Shift/B'}
+                </span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span>
+                  {darkSoulsControls.scheme === 'souls_shoulder'
+                    ? 'Light: J/RB · Heavy+Riposte: K/RT'
+                    : 'Light: J/X · Heavy+Riposte: K/Y'}
+                </span>
+                <span className="text-slate-700" aria-hidden="true">·</span>
+                <span className="text-amber-300 font-semibold">
+                  Estus Flask: {flaskKeyShort}/{darkSoulsControls.scheme === 'souls_shoulder' ? 'X' : 'Y'}
                 </span>
               </div>
             ) : (
@@ -1687,15 +1950,16 @@ export default function App() {
       )}
 
       {/* Full-Screen / Central Slot-Machine Celebration Overlay */}
-      {gameState !== 'TITLE_MENU' && (
+      {!shutdownComplete && gameState !== 'TITLE_MENU' && (
         <ArcadeRewardOverlay
           reward={hud.activeReward ?? null}
           audio={engineRef.current?.audio ?? null}
+          reducedFlashing={isReducedFlashing}
         />
       )}
 
       {/* Title Screen & Character Select */}
-      {gameState === 'TITLE_MENU' && (
+      {!shutdownComplete && gameState === 'TITLE_MENU' && (
         <div
           className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
             mmtmSettings.enabled
@@ -1704,44 +1968,111 @@ export default function App() {
           }`}
         >
           <div
-            className={`w-full max-w-5xl backdrop-blur-md border border-slate-800 rounded-xl p-5 md:p-6 shadow-2xl my-auto ${
-              mmtmSettings.enabled && menuTab === 'mmtm' ? 'bg-[#0e1118]/78' : 'bg-[#0e1118]/88'
-            }`}
+            className="sv-menu-themed w-full max-w-5xl backdrop-blur-md border rounded-xl p-5 md:p-6 shadow-2xl my-auto transition-colors"
+            style={
+              {
+                backgroundColor: hexToRgba(
+                  menuTheme.panelBg,
+                  mmtmSettings.enabled && menuTab === 'mmtm'
+                    ? Math.max(0.55, menuTheme.panelOpacity - 0.1)
+                    : menuTheme.panelOpacity,
+                ),
+                borderColor: menuTheme.borderColor,
+                '--sv-panel-bg': menuTheme.panelBg,
+                '--sv-card-bg': menuTheme.cardBg,
+                '--sv-inset-bg': menuTheme.insetBg,
+                '--sv-border': menuTheme.borderColor,
+                '--sv-heading': menuTheme.headingColor,
+                '--sv-body': menuTheme.bodyTextColor,
+                '--sv-muted': menuTheme.mutedTextColor,
+                '--sv-accent': menuTheme.primaryAccent,
+                '--sv-cta-text': menuTheme.primaryButtonText,
+                '--sv-secondary': menuTheme.secondaryAccent,
+                '--sv-tab-active-bg': menuTheme.activeTabBg,
+                '--sv-tab-active-text': menuTheme.activeTabText,
+                '--sv-control-bg': menuTheme.controlBg,
+                '--sv-control-text': menuTheme.controlText,
+              } as CSSProperties
+            }
           >
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800/90 pb-4">
-              <div>
-                <p className="text-xs font-medium text-sky-400 tracking-wide">
-                  WebGL2 Procedural Vector Stick Fighter
-                </p>
-                <h1 className="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white mt-0.5 leading-none">
-                  STRIKEVECTOR
-                </h1>
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="border-b border-slate-800/90 pb-4 space-y-3.5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium text-sky-400 tracking-wide">
+                    WebGL2 Procedural Vector Stick Fighter
+                  </p>
+                  <h1 className="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white mt-0.5 leading-none">
+                    STRIKEVECTOR
+                  </h1>
+                </div>
                 <button
                   type="button"
-                  onClick={handleToggleMmtm}
-                  className={`h-10 px-3.5 flex items-center gap-2 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                    mmtmSettings.enabled
-                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30'
+                  onClick={() => setShutdownConfirmOpen(true)}
+                  aria-label="Exit and Shut Down"
+                  title="Save preferences, stop renderer & audio, and shut down cleanly"
+                  className="w-14 h-14 flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-900 border border-slate-700 hover:!border-rose-400/80 hover:!text-rose-300 text-slate-200 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Power className="w-5 h-5" />
+                  <span className="text-[10px] font-semibold tracking-wider uppercase leading-none">
+                    Exit
+                  </span>
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleReducedFlashing}
+                  title="Accessibility: Disables upward particles, MMTM backdrop overlays, strobing bursts, and softens color intensity"
+                  className={`h-10 px-3 flex items-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    isReducedFlashing
+                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-200 hover:bg-amber-500/30'
                       : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300'
                   }`}
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>MMTM: {mmtmSettings.enabled ? 'ON' : 'OFF'}</span>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>Flash: {isReducedFlashing ? 'Reduced' : 'Full'}</span>
                 </button>
                 <button
                   type="button"
+                  disabled={isReducedFlashing}
+                  onClick={handleToggleMmtm}
+                  title={
+                    isReducedFlashing
+                      ? 'MMTM is disabled while Reduced Flashing is ON'
+                      : 'Toggle MMTM diffused color backdrop'
+                  }
+                  className={`h-10 px-3.5 flex items-center gap-2 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
+                    isReducedFlashing
+                      ? 'bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed'
+                      : mmtmSettings.enabled
+                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30 cursor-pointer'
+                        : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300 cursor-pointer'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>MMTM: {mmtmSettings.enabled && !isReducedFlashing ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isReducedFlashing}
                   onClick={handleToggleMmtmDynamic}
-                  title="Automatically cycle through MMTM visual effects every 2–3 minutes"
-                  className={`h-10 px-3 flex items-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
-                    mmtmSettings.enabled && mmtmSettings.dynamicMode
-                      ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30'
-                      : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300'
+                  title={
+                    isReducedFlashing
+                      ? 'Dynamic MMTM is disabled while Reduced Flashing is ON'
+                      : 'Automatically cycle through MMTM visual effects every 2–3 minutes'
+                  }
+                  className={`h-10 px-3 flex items-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
+                    isReducedFlashing
+                      ? 'bg-slate-900/60 border-slate-800 text-slate-500 cursor-not-allowed'
+                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
+                        ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
+                        : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300 cursor-pointer'
                   }`}
                 >
                   <Shuffle className="w-3.5 h-3.5" />
-                  <span>Dynamic: {mmtmSettings.enabled && mmtmSettings.dynamicMode ? 'ON' : 'OFF'}</span>
+                  <span>
+                    Dynamic: {mmtmSettings.enabled && mmtmSettings.dynamicMode && !isReducedFlashing ? 'ON' : 'OFF'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1781,16 +2112,30 @@ export default function App() {
                   {records.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   <span>{records.muted ? 'Muted' : 'Audio On'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeModalOpen(true)}
+                  title="Customize all menu UI colors"
+                  className={`h-10 px-3.5 flex items-center gap-2 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    themeModalOpen
+                      ? 'sv-tab-active'
+                      : 'bg-slate-900 border-slate-700 hover:border-sky-400/70 text-slate-200'
+                  }`}
+                >
+                  <Palette className="w-4 h-4" />
+                  <span>Theme</span>
+                </button>
               </div>
             </div>
 
             {/* Mode & Visuals Segmented Tabs */}
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg">
               {(
                 [
                   { id: 'survival', label: 'Survival (1P)' },
                   { id: 'story', label: 'Story (1P)' },
                   { id: 'roguelike', label: 'Roguelike (1P)' },
+                  { id: 'dark_souls', label: 'Dark Souls (1P)' },
                   { id: 'coop', label: 'Local Co-Op (2-4P)' },
                   { id: 'pvp', label: 'Local PvP (2-4P)' },
                   { id: 'online', label: 'Online (2P)' },
@@ -1807,7 +2152,9 @@ export default function App() {
                       active
                         ? tab.id === 'mmtm'
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/60'
-                          : 'bg-slate-800 text-white border border-slate-700'
+                          : tab.id === 'dark_souls'
+                            ? 'bg-rose-500/20 text-rose-200 border border-rose-500/60'
+                            : 'sv-tab-active border'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
@@ -2337,23 +2684,29 @@ export default function App() {
               <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
                 <div className="md:col-span-5 flex flex-col justify-between">
                   <div>
-                    <h2 className="font-display text-2xl font-bold text-white">
-                      {menuTab === 'survival' && 'Survival Mode'}
-                      {menuTab === 'story' && 'Story Endless Stages'}
-                      {menuTab === 'roguelike' && 'Roguelike Ascent'}
-                      {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
-                      {menuTab === 'pvp' &&
-                        (localPlayerCount === 2
-                          ? 'Local 1v1 PvP'
-                          : `Local ${localPlayerCount}P Free-For-All`)}
+                    <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
+                      {menuTab === 'dark_souls' && <Flame className="w-5 h-5 text-rose-400" />}
+                      <span>
+                        {menuTab === 'survival' && 'Survival Mode'}
+                        {menuTab === 'story' && 'Story Endless Stages'}
+                        {menuTab === 'roguelike' && 'Roguelike Ascent'}
+                        {menuTab === 'dark_souls' && 'Dark Souls Gauntlet (30 Floors)'}
+                        {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
+                        {menuTab === 'pvp' &&
+                          (localPlayerCount === 2
+                            ? 'Local 1v1 PvP'
+                            : `Local ${localPlayerCount}P Free-For-All`)}
+                      </span>
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
                       {menuTab === 'survival' &&
-                        'Endless escalating waves in the Vector Colosseum. Collect stat cores and battle mini-bosses every 5th wave.'}
+                        'Endless escalating waves in the Vector Colosseum. Collect stat cores and battle creator stage bosses every 5th wave.'}
                       {menuTab === 'story' &&
-                        'Battle across shifting themed arenas with elevated platforms, floor hazards, and armored bosses every 3rd stage.'}
+                        'Battle larger escalating waves across themed arenas with floor hazards and creator-inspired stage bosses every 3rd stage.'}
                       {menuTab === 'roguelike' &&
-                        'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Stack energy slashes, chain lightning, and overcrit multipliers.'}
+                        'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Unlock 10 glowing Vector Transformations as your power surges.'}
+                      {menuTab === 'dark_souls' &&
+                        'A brutal stick-fighter Souls gauntlet across 30 procedural Diablo-style gothic floors. Duel 1–2 lethal foes per floor with stamina management, Estus Flasks, Shield Parries, Jump-Back evades, and an escalating Symphonic OST leading to Lord Malakor.'}
                       {menuTab === 'coop' &&
                         'Fight side-by-side locally using keyboard splits and XInput controllers with shared zoom, individual drafts, and ally revives.'}
                       {menuTab === 'pvp' &&
@@ -2361,6 +2714,45 @@ export default function App() {
                           ? 'Head-to-head local duel with keyboard or XInput gamepads. Land launchers, slams, and parries to win.'
                           : `Free-for-all local arena brawl for ${localPlayerCount} players. Last standing fighter wins each round.`)}
                     </p>
+
+                    {menuTab !== 'pvp' && (
+                      <div className="mt-4">
+                        <div className="flex items-baseline justify-between mb-1.5">
+                          <span className="text-xs font-semibold text-slate-300">
+                            Difficulty Tier
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {getDifficultyConfig(difficulty).tagline}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {DIFFICULTY_CONFIGS.map((cfg) => {
+                            const selected = difficulty === cfg.id;
+                            return (
+                              <button
+                                key={cfg.id}
+                                type="button"
+                                onClick={() => handleSelectDifficulty(cfg.id)}
+                                className={`py-1.5 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  selected
+                                    ? 'bg-slate-800 text-white'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                                style={{
+                                  borderColor: selected ? cfg.accentHex : undefined,
+                                  color: selected ? cfg.accentHex : undefined,
+                                }}
+                              >
+                                {cfg.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-slate-400">
+                          Every 5 &amp; 8 stages alternating: enemies gain +5% HP &amp; +7% DMG (no speed bump).
+                        </p>
+                      </div>
+                    )}
 
                     {(menuTab === 'coop' || menuTab === 'pvp') && (
                       <div className="mt-4">
@@ -2485,7 +2877,7 @@ export default function App() {
                       </div>
                     )}
 
-                    {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike') && (
+                    {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'dark_souls') && (
                       <div className="mt-4 text-xs text-slate-400 font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-1">
                         {menuTab === 'survival' && (
                           <>
@@ -2512,6 +2904,15 @@ export default function App() {
                             <span>Best Level: {records.roguelikeBestLevel}</span>
                             <span aria-hidden="true">·</span>
                             <span>Best Score: {records.roguelikeBestScore.toLocaleString()}</span>
+                          </>
+                        )}
+                        {menuTab === 'dark_souls' && (
+                          <>
+                            <span>Best Floor: {records.darkSoulsBestFloor} / 30</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Clears: {records.darkSoulsClears}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Best Score: {records.darkSoulsBestScore.toLocaleString()}</span>
                           </>
                         )}
                       </div>
@@ -2649,36 +3050,190 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-xs font-semibold text-slate-200">
-                            Ranged Firearm (F / KP4 / RB)
-                          </span>
-                          <span className="text-[11px] text-amber-300">
-                            {getRangedWeaponDef(playerRangedWeapons[0]).name}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {RANGED_WEAPONS.map((w) => {
-                            const selected = playerRangedWeapons[0] === w.id;
-                            return (
+                      {menuTab === 'dark_souls' ? (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+                          <div className="rounded-md bg-rose-950/35 border border-rose-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-rose-200 flex items-center gap-1.5">
+                              <Shield className="w-3.5 h-3.5 text-rose-400" />
+                              <span>Ranged Firearms Disabled in Dark Souls Mode</span>
+                            </span>
+                            <span className="text-[11px] text-rose-300/90">
+                              Melee · Parry · Riposte
+                            </span>
+                          </div>
+
+                          <div className="rounded-md bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-slate-200">
+                                Dark Souls Custom Controls
+                              </span>
+                              <span className="text-[11px] text-amber-300">
+                                Dash = Jump Back
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <span className="text-[11px] text-slate-400 block mb-1">
+                                  Gamepad / Attack Scheme
+                                </span>
+                                <div className="grid grid-cols-2 gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        scheme: 'souls_shoulder',
+                                      })
+                                    }
+                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                      darkSoulsControls.scheme === 'souls_shoulder'
+                                        ? 'bg-slate-800 border-rose-400/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Souls RB/RT
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        scheme: 'classic_backstep',
+                                      })
+                                    }
+                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                      darkSoulsControls.scheme === 'classic_backstep'
+                                        ? 'bg-slate-800 border-rose-400/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Classic X/Y
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div>
+                                <span className="text-[11px] text-slate-400 block mb-1">
+                                  Evade Input (Shift / B)
+                                </span>
+                                <div className="grid grid-cols-2 gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        dodgeStyle: 'jump_back_only',
+                                      })
+                                    }
+                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                      darkSoulsControls.dodgeStyle === 'jump_back_only'
+                                        ? 'bg-slate-800 border-rose-400/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Jump Back Only
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        dodgeStyle: 'backstep_and_roll',
+                                      })
+                                    }
+                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                      darkSoulsControls.dodgeStyle === 'backstep_and_roll'
+                                        ? 'bg-slate-800 border-rose-400/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Backstep + Roll
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-400">Estus Key:</span>
+                                {(
+                                  [
+                                    { id: 'KeyQ', label: 'Q' },
+                                    { id: 'KeyR', label: 'R' },
+                                    { id: 'KeyU', label: 'U' },
+                                  ] as const
+                                ).map((k) => (
+                                  <button
+                                    key={k.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        flaskKey: k.id,
+                                      })
+                                    }
+                                    className={`px-2 py-1 rounded border font-mono-num font-bold cursor-pointer ${
+                                      darkSoulsControls.flaskKey === k.id
+                                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {k.label}
+                                  </button>
+                                ))}
+                              </div>
                               <button
-                                key={w.id}
                                 type="button"
-                                title={w.tagline}
-                                onClick={() => handleSelectPlayerRanged(0, w.id)}
-                                className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                  selected
-                                    ? 'bg-slate-800 border-amber-400 text-white'
-                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                onClick={() =>
+                                  handleUpdateDarkSoulsControls({
+                                    ...darkSoulsControls,
+                                    autoFaceEnemy: !darkSoulsControls.autoFaceEnemy,
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded border font-semibold cursor-pointer ${
+                                  darkSoulsControls.autoFaceEnemy
+                                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                                 }`}
                               >
-                                {w.shortLabel}
+                                Auto-Face Lock: {darkSoulsControls.autoFaceEnemy ? 'ON' : 'OFF'}
                               </button>
-                            );
-                          })}
+                            </div>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="flex items-baseline justify-between">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Ranged Firearm (F / KP4 / RB)
+                            </span>
+                            <span className="text-[11px] text-amber-300">
+                              {getRangedWeaponDef(playerRangedWeapons[0]).name}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {RANGED_WEAPONS.map((w) => {
+                              const selected = playerRangedWeapons[0] === w.id;
+                              return (
+                                <button
+                                  key={w.id}
+                                  type="button"
+                                  title={w.tagline}
+                                  onClick={() => handleSelectPlayerRanged(0, w.id)}
+                                  className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                    selected
+                                      ? 'bg-slate-800 border-amber-400 text-white'
+                                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {w.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="pt-2 border-t border-slate-800/80">
                         <ControllerSlotSelector
@@ -2701,11 +3256,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleStartSelectedMode}
-                    className="w-full py-3 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+                    className={`w-full py-3 px-4 rounded-lg font-semibold text-sm transition-all cursor-pointer whitespace-nowrap ${
+                      menuTab === 'dark_souls' ? 'sv-cta-secondary' : 'sv-cta-primary'
+                    }`}
                   >
                     {menuTab === 'survival' && 'Start Survival'}
                     {menuTab === 'story' && 'Start Story Stages'}
                     {menuTab === 'roguelike' && 'Start Roguelike Run'}
+                    {menuTab === 'dark_souls' && 'Enter the Abyss (30 Floors)'}
                     {menuTab === 'coop' &&
                       (coopSubMode === 'coop_roguelike'
                         ? `Start ${localPlayerCount}P Co-Op Roguelike`
@@ -2733,6 +3291,16 @@ export default function App() {
                   <span>
                     <strong className="text-slate-200">XInput:</strong> L-Stick · A Jump · X/Y/RT Atk · RB Shoot · B Dash · LB/LT Block
                   </span>
+                </div>
+              ) : menuTab === 'dark_souls' ? (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-rose-300 font-medium">Dark Souls Controls:</span>
+                  <span>A/D Move</span>
+                  <span>W/Space/A Jump</span>
+                  <span>Shift/B Jump Back</span>
+                  <span>S/LB Guard+Parry</span>
+                  <span>{darkSoulsControls.scheme === 'souls_shoulder' ? 'J/RB Light · K/RT Heavy' : 'J/X Light · K/Y Heavy'}</span>
+                  <span>{flaskKeyShort}/X Estus Flask</span>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -2838,13 +3406,17 @@ export default function App() {
         <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
           <div className="bg-[#0e1118]/90 backdrop-blur-md border border-emerald-500/50 rounded-xl px-8 py-5 text-center shadow-2xl">
             <p className="text-xs font-semibold tracking-wider text-emerald-400">
-              Stage {hud.waveOrStage} Complete
+              {isDarkSoulsHud
+                ? `Abyss Floor ${hud.waveOrStage} / ${hud.darkSoulsMaxFloors ?? 30} Complete`
+                : `Stage ${hud.waveOrStage} Complete`}
             </p>
             <h2 className="font-display text-4xl font-extrabold text-white mt-0.5">
               {hud.stageTitle} Cleared
             </h2>
             <p className="text-xs text-slate-300 mt-1">
-              Advancing to Stage {hud.waveOrStage + 1} · +20% Vitality Restored
+              {isDarkSoulsHud
+                ? `Descending to Floor ${hud.waveOrStage + 1} · Stamina & Vitality Steadied`
+                : `Advancing to Stage ${hud.waveOrStage + 1} · +20% Vitality Restored`}
             </p>
           </div>
         </div>
@@ -2880,11 +3452,13 @@ export default function App() {
             <p className="mt-1 text-xs text-slate-400">
               {isPvpHud
                 ? `${isOnlineSession ? 'Online' : 'Local'} PvP · Round ${hud.pvpRound}`
-                : isRoguelikeHud
-                  ? `Roguelike · Stage ${hud.waveOrStage} (Lv.${hud.level})`
-                  : hud.mode === 'survival' || hud.mode === 'coop_survival'
-                    ? `Survival · Wave ${hud.waveOrStage}`
-                    : `Story · Stage ${hud.waveOrStage}`}
+                : isDarkSoulsHud
+                  ? `Dark Souls · Floor ${hud.waveOrStage}/${hud.darkSoulsMaxFloors ?? 30} (${difficultyLabel})`
+                  : isRoguelikeHud
+                    ? `Roguelike · Stage ${hud.waveOrStage} (Lv.${hud.level})`
+                    : hud.mode === 'survival' || hud.mode === 'coop_survival'
+                      ? `Survival · Wave ${hud.waveOrStage}`
+                      : `Story · Stage ${hud.waveOrStage}`}
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -2896,10 +3470,13 @@ export default function App() {
               </button>
               <button
                 type="button"
+                disabled={isReducedFlashing}
                 onClick={handleToggleMmtm}
-                className="w-full py-2 px-4 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+                className="w-full py-2 px-4 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-medium text-xs transition-colors cursor-pointer"
               >
-                MMTM Background: {mmtmSettings.enabled ? 'ON' : 'OFF'}
+                {isReducedFlashing
+                  ? 'MMTM Background: Disabled (Reduced Flashing)'
+                  : `MMTM Background: ${mmtmSettings.enabled ? 'ON' : 'OFF'}`}
               </button>
               {isOnlineSession ? (
                 <>
@@ -3009,6 +3586,77 @@ export default function App() {
                   </div>
                 )}
               </>
+            ) : summary.mode === 'dark_souls' ? (
+              <>
+                <div className="border-b border-slate-800 pb-4">
+                  <p className="text-xs font-medium text-rose-400">
+                    Dark Souls Gauntlet · {getDifficultyConfig(summary.difficulty ?? difficulty).label} · Floor {summary.waveOrStage}/30 ({summary.stageTitle})
+                  </p>
+                  <h2
+                    className={`font-display text-4xl font-extrabold mt-0.5 ${
+                      summary.victory ? 'text-amber-300' : 'text-rose-400'
+                    }`}
+                  >
+                    {summary.victory ? 'ABYSS CONQUERED' : 'YOU DIED'}
+                  </h2>
+                  {summary.victory ? (
+                    <div className="mt-3 rounded-lg bg-amber-950/30 border border-amber-500/40 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed">
+                      <strong className="text-amber-300 block mb-0.5">
+                        Lord Malakor Vanquished — 30/30 Floors Cleared
+                      </strong>
+                      The First Abyssal Gauntlet is broken. More Bosses, Deeper Realms &amp; Chapters Coming Soon!
+                    </div>
+                  ) : (
+                    (summary.isNewBestScore || summary.isNewBestProgress) && (
+                      <p className="mt-1.5 text-xs font-semibold text-amber-400">
+                        New Personal Abyss Record Achieved
+                      </p>
+                    )
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-5 border-b border-slate-800 font-mono-num">
+                  <div>
+                    <div className="text-xs text-slate-400">Floor Reached</div>
+                    <div className="text-xl font-bold text-white mt-0.5">
+                      {summary.waveOrStage} / 30
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">Souls Claimed</div>
+                    <div className="text-xl font-bold text-amber-300 mt-0.5">
+                      {(summary.soulsCollected ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">Final Score</div>
+                    <div className="text-xl font-bold text-white mt-0.5">
+                      {summary.score.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">Time</div>
+                    <div className="text-xl font-bold text-sky-400 mt-0.5">
+                      {formatTime(summary.elapsedSeconds)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="py-4 text-xs text-slate-400 font-mono-num flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>End Build:</span>
+                  <span className="text-slate-200">{summary.finalMaxHp} Max HP</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-200">{summary.finalDamage} DMG</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-200">{summary.flasksUsed ?? 0} Flasks Used</span>
+                  {(summary.transformTier ?? 0) > 1 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-300">Mode {summary.transformTier}</span>
+                    </>
+                  )}
+                </div>
+              </>
             ) : (
               <>
                 <div className="border-b border-slate-800 pb-4">
@@ -3018,6 +3666,7 @@ export default function App() {
                       : summary.mode === 'survival' || summary.mode === 'coop_survival'
                         ? `${summary.mode === 'coop_survival' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Survival · Wave ${summary.waveOrStage}`
                         : `${summary.mode === 'coop_story' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Story · Stage ${summary.waveOrStage} (${summary.stageTitle})`}
+                    {summary.difficulty ? ` · ${getDifficultyConfig(summary.difficulty).label}` : ''}
                   </p>
                   <h2 className="font-display text-4xl font-extrabold text-white mt-0.5">
                     Fighter Down
@@ -3059,11 +3708,31 @@ export default function App() {
                   <span className="text-slate-200">{summary.finalDamage} DMG</span>
                   <span aria-hidden="true">·</span>
                   <span className="text-slate-200">{summary.finalArmorPct}% Armor</span>
+                  {(summary.transformTier ?? 0) > 1 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-300">Mode {summary.transformTier}</span>
+                    </>
+                  )}
                 </div>
               </>
             )}
 
-            {summary.mode !== 'pvp' && (
+            {summary.mode === 'dark_souls' ? (
+              <div className="mt-2 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-400">
+                  Tracked locally on this device.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenLeaderboards('survival_time')}
+                  className="py-1.5 px-3 rounded-md bg-slate-900 border border-slate-700 hover:border-amber-400/70 text-amber-300 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Records</span>
+                </button>
+              </div>
+            ) : summary.mode !== 'pvp' && (
               <div className="mt-2 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span
                   className={
@@ -3196,6 +3865,101 @@ export default function App() {
         onClearSyncedRuns={handleClearSyncedRuns}
         onDbStatusDetected={(available) => setDbAvailable(available)}
       />
+
+      <MenuThemeModal
+        open={!shutdownComplete && themeModalOpen && gameState === 'TITLE_MENU'}
+        theme={menuTheme}
+        onChange={handleUpdateMenuTheme}
+        onClose={() => setThemeModalOpen(false)}
+      />
+
+      {!shutdownComplete && shutdownConfirmOpen && gameState === 'TITLE_MENU' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-xl bg-[#0e1118] border border-slate-700 p-6 shadow-2xl text-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+                <Power className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-2xl font-bold text-white leading-tight">
+                  Shut Down STRIKEVECTOR?
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Clean exit &amp; resource teardown
+                </p>
+              </div>
+            </div>
+            <p className="mt-4 text-sm text-slate-300 leading-relaxed">
+              This will save your settings, disconnect active rooms, stop the audio and WebGL2 engine, and cleanly shut down the local server process.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={shuttingDown}
+                onClick={() => setShutdownConfirmOpen(false)}
+                className="h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={shuttingDown}
+                onClick={() => void handleConfirmShutdown()}
+                className="h-10 px-4 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Power className="w-4 h-4" />
+                <span>{shuttingDown ? 'Shutting Down...' : 'Confirm Shutdown'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shutdownComplete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-[#07090f]">
+          <div className="w-full max-w-md rounded-xl bg-[#0e1118] border border-slate-800 p-7 shadow-2xl text-center">
+            <div className="mx-auto w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+              <Power className="w-6 h-6" />
+            </div>
+            <h1 className="font-display text-3xl font-extrabold text-white mt-4">
+              STRIKEVECTOR Shut Down
+            </h1>
+            <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+              {shutdownComplete.detail}
+            </p>
+            <div className="mt-4 rounded-lg bg-slate-950/80 border border-slate-800 p-3 text-left text-xs text-slate-400 space-y-1">
+              <div>• Preferences &amp; local records saved</div>
+              <div>• WebGL2 renderer, audio engine &amp; sockets closed</div>
+              <div>
+                •{' '}
+                {shutdownComplete.serverStopped
+                  ? 'Local host server exited cleanly (port 3000 released)'
+                  : 'Remote host kept running; local client session stopped'}
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 mt-4">
+              You can safely close this browser window or tab now.
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.close()}
+                className="h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Close Tab
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="h-10 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Reload</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
