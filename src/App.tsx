@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  BarChart3,
   Calendar,
   Check,
   Copy,
+  Crown,
   EyeOff,
   Flame,
   Gamepad2,
@@ -25,11 +27,22 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
+import { BossAvatarModal } from './components/BossAvatarModal';
+import { BossStatsModal } from './components/BossStatsModal';
 import { DailyChallengesModal } from './components/DailyChallengesModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
+import {
+  BOSS_CATALOG,
+  getBossCatalogEntry,
+  getTotalBossKillCount,
+  getUnlockedBossCount,
+  loadBossCompendium,
+  setSelectedBossAvatar,
+  type BossCompendiumState,
+} from './game/bossCatalog';
 import { FIGHTER_COLORS } from './game/colors';
 import { StickFighterEngine } from './game/engine';
 import {
@@ -274,14 +287,16 @@ function PlayerVitalCard({
           className={`${
             compact ? 'text-xs' : 'text-sm'
           } font-bold tracking-wide flex items-center gap-1.5 truncate`}
-          style={{ color: player.colorHex }}
+          style={{ color: player.bossAvatarAccentHex ?? player.colorHex }}
         >
           <span>P{player.slot}</span>
           <span className="text-slate-300 font-medium truncate">
             ·{' '}
-            {player.southParkBoy
-              ? SOUTH_PARK_BOYS[player.southParkBoy].name
-              : player.nickname || inputTag || player.colorName}
+            {player.bossAvatarName
+              ? player.bossAvatarName
+              : player.southParkBoy
+                ? SOUTH_PARK_BOYS[player.southParkBoy].name
+                : player.nickname || inputTag || player.colorName}
           </span>
         </span>
         {player.pvpEliminated ? (
@@ -720,6 +735,11 @@ export default function App() {
   const [dailyState, setDailyState] = useState<DailyChallengesState>(
     () => loadDailyChallengesState(),
   );
+  const [bossCompendium, setBossCompendium] = useState<BossCompendiumState>(
+    () => loadBossCompendium(),
+  );
+  const [bossAvatarModalOpen, setBossAvatarModalOpen] = useState(false);
+  const [bossStatsModalOpen, setBossStatsModalOpen] = useState(false);
   const [displayScore, setDisplayScore] = useState(0);
   const [scoreFlash, setScoreFlash] = useState(false);
 
@@ -1046,6 +1066,7 @@ export default function App() {
           setSummary(runSummary);
           setRecords(loadRecords());
           setDailyState(loadDailyChallengesState());
+          setBossCompendium(loadBossCompendium());
           setSubmissionState('idle');
           setSubmissionMessage(null);
           setLastLocalRunId(null);
@@ -1169,6 +1190,10 @@ export default function App() {
   }, [menuTab, onlineRoom, gameState, refreshPublicRooms]);
 
   useEffect(() => {
+    setBossCompendium(loadBossCompendium());
+  }, [hud.unlockedBossCount, gameState]);
+
+  useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
     const isLocalMulti = menuTab === 'coop' || menuTab === 'pvp';
     const isTwoOnline = menuTab === 'online';
@@ -1197,6 +1222,7 @@ export default function App() {
       menuTab === 'south_park' ? southParkBoy : undefined,
       menuTab === 'south_park' ? southParkMelee : undefined,
       menuTab === 'south_park' ? southParkRanged : undefined,
+      bossCompendium.selectedAvatarBossId,
     );
   }, [
     gameState,
@@ -1209,6 +1235,7 @@ export default function App() {
     southParkBoy,
     southParkMelee,
     southParkRanged,
+    bossCompendium.selectedAvatarBossId,
     onlineMode,
     onlineRoom,
   ]);
@@ -1429,8 +1456,14 @@ export default function App() {
       southParkBoy,
       southParkMelee,
       southParkRanged,
+      bossAvatarId: bossCompendium.selectedAvatarBossId,
       musicPreference,
     });
+  };
+
+  const handleSelectBossAvatar = (bossId: string | null) => {
+    const next = setSelectedBossAvatar(bossId);
+    setBossCompendium(next);
   };
 
   const handleCreateOnlineRoom = () => {
@@ -1630,6 +1663,12 @@ export default function App() {
     (r) => !r.synced && r.mode !== 'dark_souls' && r.mode !== 'south_park',
   ).length;
   const unclaimedDailyCount = getUnclaimedDailyRewardCount(dailyState);
+  const unlockedBossCount = Math.max(
+    getUnlockedBossCount(bossCompendium),
+    hud.unlockedBossCount ?? 0,
+  );
+  const totalBossKills = getTotalBossKillCount(bossCompendium);
+  const selectedBossEntry = getBossCatalogEntry(bossCompendium.selectedAvatarBossId);
   const effectiveMmtmSettings =
     isReducedFlashing || suppressMmtmForSouthPark
       ? { ...mmtmSettings, enabled: false }
@@ -3326,6 +3365,59 @@ export default function App() {
                         />
                       )}
 
+                      {unlockedBossCount > 0 && (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-amber-200 flex items-center gap-1.5">
+                              <Crown className="w-3.5 h-3.5 text-amber-300" />
+                              Boss Vault Unlocked
+                            </span>
+                            <span className="text-[11px] font-mono-num text-slate-400">
+                              {unlockedBossCount} / {BOSS_CATALOG.length} Models · {totalBossKills} Kills
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setBossAvatarModalOpen(true)}
+                              className="px-3 py-2 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-amber-500/45 hover:border-amber-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                                  <Crown className="w-3.5 h-3.5 shrink-0" />
+                                  Boss Avatar
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                  {selectedBossEntry ? `Equipped: ${selectedBossEntry.name}` : 'Default Fighter Model'}
+                                </div>
+                              </div>
+                              <span
+                                className="w-2.5 h-6 rounded-xs shrink-0 border border-black/40"
+                                style={{
+                                  backgroundColor: selectedBossEntry ? selectedBossEntry.accentHex : '#38bdf8',
+                                }}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setBossStatsModalOpen(true)}
+                              className="px-3 py-2 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-emerald-500/45 hover:border-emerald-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-emerald-200 flex items-center gap-1.5">
+                                  <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                                  Boss Kill Stats
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                  {unlockedBossCount} / {BOSS_CATALOG.length} Bosses Defeated
+                                </div>
+                              </div>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       {menuTab === 'south_park' ? (
                         <>
                           <div className="pt-2 border-t border-slate-800/80 space-y-2">
@@ -3667,14 +3759,18 @@ export default function App() {
                           slotIndex={0}
                           value={playerInputs[0]}
                           colorHex={
-                            menuTab === 'south_park'
-                              ? SOUTH_PARK_BOYS[southParkBoy].accentHex
-                              : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8')
+                            selectedBossEntry
+                              ? selectedBossEntry.accentHex
+                              : menuTab === 'south_park'
+                                ? SOUTH_PARK_BOYS[southParkBoy].accentHex
+                                : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8')
                           }
                           colorName={
-                            menuTab === 'south_park'
-                              ? SOUTH_PARK_BOYS[southParkBoy].name
-                              : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue')
+                            selectedBossEntry
+                              ? selectedBossEntry.name
+                              : menuTab === 'south_park'
+                                ? SOUTH_PARK_BOYS[southParkBoy].name
+                                : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue')
                           }
                           connectedPads={connectedPads}
                           detectingSlot={detectingSlot}
@@ -4336,6 +4432,19 @@ export default function App() {
           setDailyState(loadDailyChallengesState());
         }}
         onStateUpdated={setDailyState}
+      />
+
+      <BossAvatarModal
+        open={!shutdownComplete && bossAvatarModalOpen && gameState === 'TITLE_MENU'}
+        compendium={bossCompendium}
+        onSelectBoss={handleSelectBossAvatar}
+        onClose={() => setBossAvatarModalOpen(false)}
+      />
+
+      <BossStatsModal
+        open={!shutdownComplete && bossStatsModalOpen && gameState === 'TITLE_MENU'}
+        compendium={bossCompendium}
+        onClose={() => setBossStatsModalOpen(false)}
       />
 
       {!shutdownComplete && shutdownConfirmOpen && gameState === 'TITLE_MENU' && (

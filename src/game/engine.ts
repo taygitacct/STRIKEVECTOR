@@ -10,10 +10,16 @@ import {
 } from 'pixi.js';
 import { AudioEngine } from './audio';
 import {
+  CREATOR_BOSSES,
   DARK_SOULS_BOSSES,
-  pickCreatorBoss,
   type BossProfileDef,
 } from './bosses';
+import {
+  getBossCatalogEntry,
+  getUnlockedBossCount,
+  loadBossCompendium,
+  recordBossDefeat,
+} from './bossCatalog';
 import { getFighterColor } from './colors';
 import { PLAYER_MOVES, isAttackAction } from './combat';
 import {
@@ -44,10 +50,10 @@ import {
   type StickAppearance,
 } from './rig';
 import {
+  SOUTH_PARK_BOSSES,
   SOUTH_PARK_BOYS,
+  SOUTH_PARK_CELEBRITY_MINI_BOSSES,
   pickRandomSouthParkEnemy,
-  pickSouthParkBoss,
-  pickSouthParkCelebrityMiniBoss,
   type SouthParkCharacterSpec,
 } from './southPark';
 import {
@@ -320,6 +326,10 @@ interface PlayerEntity {
   lastPickupLabel: string | null;
   lastPickupTimer: number;
   southParkSpec?: SouthParkCharacterSpec;
+  bossAvatarId?: string | null;
+  bossAvatarName?: string;
+  bossAvatarAccentHex?: string;
+  bossAvatarProfile?: BossProfileDef;
   input: PlayerInputBuffer;
   rig: RigState;
 }
@@ -328,6 +338,7 @@ interface EnemyEntity {
   id: number;
   archetype: EnemyArchetype;
   name: string;
+  catalogBossId?: string;
   bossProfile?: BossProfileDef;
   southParkSpec?: SouthParkCharacterSpec;
   spawnShieldTimer: number;
@@ -418,6 +429,13 @@ export class StickFighterEngine {
   private difficulty: DifficultyId = 'easy';
   private darkSoulsControls: DarkSoulsControlsConfig = { ...DEFAULT_DARK_SOULS_CONTROLS };
   private bossCounter = 0;
+  private creatorBossDeck: BossProfileDef[] = [];
+  private southParkBossDeck: SouthParkCharacterSpec[] = [];
+  private southParkMiniBossDeck: SouthParkCharacterSpec[] = [];
+  private lastSpawnedCreatorBossId: string | null = null;
+  private lastSpawnedSouthParkBossId: string | null = null;
+  private bossAvatarId: string | null = loadBossCompendium().selectedAvatarBossId;
+  private unlockedBossCount: number = getUnlockedBossCount();
   private transformCutsceneTimer = 0;
   private transformCutsceneDuration = 2.1;
   private transformFocusPlayer: PlayerEntity | null = null;
@@ -427,7 +445,6 @@ export class StickFighterEngine {
   private southParkBoy: SouthParkBoyId = 'stan';
   private southParkMelee: SouthParkMeleeId = 'sp_sword_truths';
   private southParkRanged: SouthParkRangedId = 'sp_boomstick';
-  private southParkMiniBossCounter = 0;
   private musicPreference: MusicPreference = 'arcade';
   private bossMusicOverrideActive = false;
   private shieldDeflectSfxCooldown = 0;
@@ -873,6 +890,7 @@ export class StickFighterEngine {
     southParkBoy?: SouthParkBoyId,
     southParkMelee?: SouthParkMeleeId,
     southParkRanged?: SouthParkRangedId,
+    bossAvatarId?: string | null,
   ): void {
     this.lastRunOptions.p1Color = p1Color;
     this.lastRunOptions.p2Color = p2Color;
@@ -896,6 +914,10 @@ export class StickFighterEngine {
     if (southParkRanged) {
       this.southParkRanged = southParkRanged;
       this.lastRunOptions.southParkRanged = southParkRanged;
+    }
+    if (bossAvatarId !== undefined) {
+      this.bossAvatarId = bossAvatarId;
+      this.lastRunOptions.bossAvatarId = bossAvatarId;
     }
     this.lastRunOptions.pvpThemeIndex = themeIndex;
 
@@ -941,6 +963,9 @@ export class StickFighterEngine {
         pl.southParkMelee = southParkMelee ?? this.southParkMelee;
         pl.southParkRanged = southParkRanged ?? this.southParkRanged;
       }
+      if (idx === 0) {
+        this.applyBossAvatarToPlayer(pl, this.bossAvatarId);
+      }
       return pl;
     });
   }
@@ -985,6 +1010,12 @@ export class StickFighterEngine {
     const defaultBoyLoadout = SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[this.southParkBoy];
     this.southParkMelee = options.southParkMelee ?? defaultBoyLoadout.melee;
     this.southParkRanged = options.southParkRanged ?? defaultBoyLoadout.ranged;
+    if (options.bossAvatarId !== undefined) {
+      this.bossAvatarId = options.bossAvatarId;
+    } else {
+      this.bossAvatarId = loadBossCompendium().selectedAvatarBossId;
+    }
+    this.unlockedBossCount = getUnlockedBossCount();
     if (options.musicPreference) {
       this.musicPreference = options.musicPreference;
     }
@@ -996,6 +1027,7 @@ export class StickFighterEngine {
       southParkBoy: this.southParkBoy,
       southParkMelee: this.southParkMelee,
       southParkRanged: this.southParkRanged,
+      bossAvatarId: this.bossAvatarId,
       musicPreference: this.musicPreference,
       playerCount,
       playerColors: colors,
@@ -1020,6 +1052,11 @@ export class StickFighterEngine {
     this.triggeredMilestones.clear();
     this.colorRainParticles = [];
     this.bossCounter = 0;
+    this.creatorBossDeck = [];
+    this.southParkBossDeck = [];
+    this.southParkMiniBossDeck = [];
+    this.lastSpawnedCreatorBossId = null;
+    this.lastSpawnedSouthParkBossId = null;
     this.transformCutsceneTimer = 0;
     this.transformFocusPlayer = null;
     this.bossIntroCutsceneTimer = 0;
@@ -1064,17 +1101,17 @@ export class StickFighterEngine {
 
     if (options.mode === 'dark_souls') {
       this.stage = buildDarkSoulsStage(1);
-      this.players = [
-        this.createPlayer(
-          1,
-          colors[0] ?? 'cyan',
-          ARENA_WIDTH * 0.22,
-          1,
-          inputs[0] ?? 'keyboard_p1',
-          melees[0] ?? 'sword',
-          rangeds[0] ?? 'dual_handguns',
-        ),
-      ];
+      const p1 = this.createPlayer(
+        1,
+        colors[0] ?? 'cyan',
+        ARENA_WIDTH * 0.22,
+        1,
+        inputs[0] ?? 'keyboard_p1',
+        melees[0] ?? 'sword',
+        rangeds[0] ?? 'dual_handguns',
+      );
+      this.applyBossAvatarToPlayer(p1, this.bossAvatarId);
+      this.players = [p1];
       this.applyBaseMusicForMode();
       this.drawStaticArena();
       this.setupDarkSoulsFloor(1);
@@ -1109,6 +1146,7 @@ export class StickFighterEngine {
         p1.stats.addModifier({ stat: 'attackSpeed', op: 'percentAdd', value: 0.08 }, 'common');
         p1.stats.addModifier({ stat: 'armor', op: 'flatAdd', value: 5 }, 'common');
       }
+      this.applyBossAvatarToPlayer(p1, this.bossAvatarId);
       p1.hp = p1.stats.getStat('maxHp');
       this.players = [p1];
       this.applyBaseMusicForMode();
@@ -1118,8 +1156,8 @@ export class StickFighterEngine {
       this.applyBaseMusicForMode();
       this.stage = buildPvpStage(options.pvpThemeIndex);
       const spawns = this.getPvpSpawns(playerCount);
-      this.players = spawns.map((sp, idx) =>
-        this.createPlayer(
+      this.players = spawns.map((sp, idx) => {
+        const pl = this.createPlayer(
           (idx + 1) as PlayerSlot,
           colors[idx] ?? 'cyan',
           sp.x,
@@ -1127,16 +1165,18 @@ export class StickFighterEngine {
           inputs[idx] ?? 'keyboard_p1',
           melees[idx] ?? 'sword',
           rangeds[idx] ?? 'dual_handguns',
-        ),
-      );
+        );
+        if (idx === 0) this.applyBossAvatarToPlayer(pl, this.bossAvatarId);
+        return pl;
+      });
       this.drawStaticArena();
       this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.34, 'ROUND 1 · FIGHT', this.stage.palette.accent, 38);
     } else if (options.mode === 'survival' || options.mode === 'coop_survival') {
       this.applyBaseMusicForMode();
       this.stage = buildSurvivalStage();
       const spawns = this.getSurvivalSpawns(playerCount);
-      this.players = spawns.map((sp, idx) =>
-        this.createPlayer(
+      this.players = spawns.map((sp, idx) => {
+        const pl = this.createPlayer(
           (idx + 1) as PlayerSlot,
           colors[idx] ?? 'cyan',
           sp.x,
@@ -1144,8 +1184,10 @@ export class StickFighterEngine {
           inputs[idx] ?? 'keyboard_p1',
           melees[idx] ?? 'sword',
           rangeds[idx] ?? 'dual_handguns',
-        ),
-      );
+        );
+        if (idx === 0) this.applyBossAvatarToPlayer(pl, this.bossAvatarId);
+        return pl;
+      });
       this.drawStaticArena();
       this.setupSurvivalWave(1);
     } else {
@@ -1153,8 +1195,8 @@ export class StickFighterEngine {
       this.applyBaseMusicForMode();
       this.stage = buildStoryStage(1);
       const spawns = this.getStorySpawns(playerCount);
-      this.players = spawns.map((sp, idx) =>
-        this.createPlayer(
+      this.players = spawns.map((sp, idx) => {
+        const pl = this.createPlayer(
           (idx + 1) as PlayerSlot,
           colors[idx] ?? 'cyan',
           sp.x,
@@ -1162,8 +1204,10 @@ export class StickFighterEngine {
           inputs[idx] ?? 'keyboard_p1',
           melees[idx] ?? 'sword',
           rangeds[idx] ?? 'dual_handguns',
-        ),
-      );
+        );
+        if (idx === 0) this.applyBossAvatarToPlayer(pl, this.bossAvatarId);
+        return pl;
+      });
       this.drawStaticArena();
       this.setupStoryStage(1);
     }
@@ -2434,6 +2478,90 @@ export class StickFighterEngine {
     }
   }
 
+  private shuffleList<T>(items: readonly T[]): T[] {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  private drawNextCreatorBoss(): BossProfileDef {
+    if (this.creatorBossDeck.length === 0) {
+      this.creatorBossDeck = this.shuffleList(CREATOR_BOSSES);
+      if (
+        this.creatorBossDeck.length > 1 &&
+        this.lastSpawnedCreatorBossId &&
+        this.creatorBossDeck[this.creatorBossDeck.length - 1]?.id === this.lastSpawnedCreatorBossId
+      ) {
+        const first = this.creatorBossDeck[0];
+        this.creatorBossDeck[0] = this.creatorBossDeck[this.creatorBossDeck.length - 1];
+        this.creatorBossDeck[this.creatorBossDeck.length - 1] = first;
+      }
+    }
+    const picked = this.creatorBossDeck.pop() ?? CREATOR_BOSSES[0];
+    this.lastSpawnedCreatorBossId = picked.id;
+    this.bossCounter += 1;
+    return picked;
+  }
+
+  private drawNextSouthParkBoss(): SouthParkCharacterSpec {
+    if (this.southParkBossDeck.length === 0) {
+      this.southParkBossDeck = this.shuffleList(SOUTH_PARK_BOSSES);
+      if (
+        this.southParkBossDeck.length > 1 &&
+        this.lastSpawnedSouthParkBossId &&
+        this.southParkBossDeck[this.southParkBossDeck.length - 1]?.id === this.lastSpawnedSouthParkBossId
+      ) {
+        const first = this.southParkBossDeck[0];
+        this.southParkBossDeck[0] = this.southParkBossDeck[this.southParkBossDeck.length - 1];
+        this.southParkBossDeck[this.southParkBossDeck.length - 1] = first;
+      }
+    }
+    const picked = this.southParkBossDeck.pop() ?? SOUTH_PARK_BOSSES[0];
+    this.lastSpawnedSouthParkBossId = picked.id;
+    this.bossCounter += 1;
+    return picked;
+  }
+
+  private drawNextSouthParkMiniBoss(): SouthParkCharacterSpec {
+    if (this.southParkMiniBossDeck.length === 0) {
+      this.southParkMiniBossDeck = this.shuffleList(SOUTH_PARK_CELEBRITY_MINI_BOSSES);
+    }
+    return this.southParkMiniBossDeck.pop() ?? SOUTH_PARK_CELEBRITY_MINI_BOSSES[0];
+  }
+
+  private applyBossAvatarToPlayer(p: PlayerEntity, bossId: string | null | undefined): void {
+    if (!bossId) {
+      p.bossAvatarId = null;
+      p.bossAvatarName = undefined;
+      p.bossAvatarAccentHex = undefined;
+      p.bossAvatarProfile = undefined;
+      return;
+    }
+    const entry = getBossCatalogEntry(bossId);
+    if (!entry) {
+      p.bossAvatarId = null;
+      p.bossAvatarName = undefined;
+      p.bossAvatarAccentHex = undefined;
+      p.bossAvatarProfile = undefined;
+      return;
+    }
+    p.bossAvatarId = entry.id;
+    p.bossAvatarName = entry.name;
+    p.bossAvatarAccentHex = entry.accentHex;
+    if (entry.southParkSpec) {
+      p.southParkSpec = entry.southParkSpec;
+      p.bossAvatarProfile = undefined;
+    } else if (entry.creatorProfile) {
+      p.southParkSpec = undefined;
+      p.bossAvatarProfile = entry.creatorProfile;
+    }
+  }
+
   private spawnEnemy(archetype: EnemyArchetype): void {
     const coopScale = 1 + Math.max(0, this.players.length - 1) * 0.24;
     const curse = this.getTeamCurse();
@@ -2475,12 +2603,14 @@ export class StickFighterEngine {
     let bossProfile: BossProfileDef | undefined;
     let southParkSpec: SouthParkCharacterSpec | undefined;
     let spSpawnQuote: string | undefined;
+    let catalogBossId: string | undefined;
 
     if (this.mode === 'south_park') {
       if (archetype === 'boss') {
-        const spBoss = pickSouthParkBoss(this.bossCounter++);
+        const spBoss = this.drawNextSouthParkBoss();
         southParkSpec = spBoss;
         spSpawnQuote = spBoss.quote;
+        catalogBossId = spBoss.id;
         const bossScale = Math.max(1.3, spBoss.heightMult);
         const bossAccentHex = '#' + spBoss.accentColor.toString(16).padStart(6, '0');
         bossProfile = {
@@ -2506,7 +2636,7 @@ export class StickFighterEngine {
         glowColor = spBoss.accentColor;
         name = spBoss.name;
       } else if (archetype === 'dread_knight') {
-        const spMini = pickSouthParkCelebrityMiniBoss(this.southParkMiniBossCounter++);
+        const spMini = this.drawNextSouthParkMiniBoss();
         southParkSpec = spMini;
         spSpawnQuote = spMini.quote;
         const miniScale = Math.max(1.22, spMini.heightMult);
@@ -2587,14 +2717,44 @@ export class StickFighterEngine {
       if (this.mode === 'dark_souls') {
         const dsKey: 10 | 20 | 30 = this.waveNumber >= 30 ? 30 : this.waveNumber >= 20 ? 20 : 10;
         bossProfile = DARK_SOULS_BOSSES[dsKey];
+        catalogBossId = bossProfile.id;
         const baseBossHp = dsKey === 30 ? 1150 : dsKey === 20 ? 740 : 480;
         const baseBossDmg = dsKey === 30 ? 48 : dsKey === 20 ? 38 : 31;
         maxHp = Math.round(baseBossHp * diffCfg.enemyHpMult * threat.hpMult);
         damage = Math.round(baseBossDmg * diffCfg.enemyDmgMult * threat.dmgMult);
         speed = dsKey === 30 ? 220 : 195;
         poise = 3;
+      } else if (
+        (this.mode === 'survival' || this.mode === 'coop_survival') &&
+        Math.random() < 0.38
+      ) {
+        const spBoss = this.drawNextSouthParkBoss();
+        southParkSpec = spBoss;
+        spSpawnQuote = spBoss.quote;
+        catalogBossId = spBoss.id;
+        const bossScale = Math.max(1.28, spBoss.heightMult);
+        const bossAccentHex = '#' + spBoss.accentColor.toString(16).padStart(6, '0');
+        bossProfile = {
+          id: 'south_park_boss',
+          name: spBoss.name,
+          title: spBoss.seasonTag,
+          platformTag: 'South Park Crossover',
+          accentHex: bossAccentHex,
+          primaryColor: spBoss.coatColor,
+          glowColor: spBoss.accentColor,
+          scale: bossScale,
+          accessory: 'cash_crown',
+          specialStyle: 'goober_bombs',
+          spawnQuote: spBoss.quote,
+          specialCallout: spBoss.taunt,
+        };
+        maxHp = Math.round(415 * scaleFactor);
+        damage = Math.round(25 * dmgScale);
+        speed = 205 * speedCurse;
+        poise = 2;
       } else {
-        bossProfile = pickCreatorBoss(this.bossCounter++);
+        bossProfile = this.drawNextCreatorBoss();
+        catalogBossId = bossProfile.id;
         maxHp = Math.round(385 * scaleFactor);
         damage = Math.round(24 * dmgScale);
         speed = 225 * speedCurse;
@@ -2615,6 +2775,7 @@ export class StickFighterEngine {
       id: this.nextEntityId++,
       archetype,
       name,
+      catalogBossId,
       bossProfile,
       southParkSpec,
       spawnShieldTimer: spawnShieldDuration,
@@ -4852,9 +5013,21 @@ export class StickFighterEngine {
       this.slowMoTimer = 0.48;
       this.addCameraShake(impulseVx > 0 ? 12 : -12, 8);
       if (e.archetype === 'boss') {
+        const catalogId = e.catalogBossId ?? e.bossProfile?.id ?? '';
+        const { state: nextComp, newlyUnlocked } = recordBossDefeat(catalogId, this.mode);
+        this.unlockedBossCount = getUnlockedBossCount(nextComp);
         if (this.bossMusicOverrideActive) {
           this.bossMusicOverrideActive = false;
           this.applyBaseMusicForMode();
+        }
+        if (newlyUnlocked) {
+          this.spawnFloatingText(
+            ARENA_WIDTH * 0.5,
+            ARENA_HEIGHT * 0.24,
+            `BOSS AVATAR UNLOCKED: ${e.name.toUpperCase()}`,
+            0xfacc15,
+            26,
+          );
         }
         if (isSouls) {
           this.audio.playStageClear();
@@ -4872,11 +5045,11 @@ export class StickFighterEngine {
           }
           this.emitRewardEvent(
             'boss',
-            'BOSS ANNIHILATED!',
+            newlyUnlocked ? 'BOSS AVATAR UNLOCKED!' : 'BOSS ANNIHILATED!',
             `${e.name.toUpperCase()} DEFEATED`,
             2000,
             ['7', '⚔', '7'],
-            'JACKPOT BOON UNLOCKED',
+            newlyUnlocked ? 'EQUIP IN PLAYER SELECT · BOSS AVATAR' : 'JACKPOT BOON UNLOCKED',
             '#f43f5e',
             true,
           );
@@ -6774,12 +6947,23 @@ export class StickFighterEngine {
         this.transformCutsceneTimer > 0 && this.transformFocusPlayer?.id === p.id;
       const effectiveAction: FighterAction = isTransformSpotlight ? 'powerup' : p.action;
       const progress = p.actionDuration > 0 ? Math.min(1, p.actionTimer / p.actionDuration) : 0;
+      const avatarScale = p.bossAvatarProfile
+        ? Math.min(1.22, Math.max(1.06, p.bossAvatarProfile.scale * 0.8))
+        : p.southParkSpec && p.bossAvatarId
+          ? Math.min(1.0, 1.12 / Math.max(1, p.southParkSpec.heightMult || 1))
+          : 1;
       const playerApp: StickAppearance = {
-        primaryColor: p.colorOption.primaryHex,
-        glowColor: p.parryFlashTimer > 0 ? 0xfbbf24 : p.colorOption.neonHex,
+        primaryColor: p.bossAvatarProfile ? p.bossAvatarProfile.primaryColor : p.colorOption.primaryHex,
+        glowColor:
+          p.parryFlashTimer > 0
+            ? 0xfbbf24
+            : p.bossAvatarProfile
+              ? p.bossAvatarProfile.glowColor
+              : p.colorOption.neonHex,
         lineWidth: 3.4,
-        scale: 1,
+        scale: avatarScale,
         archetype: 'player',
+        bossAccessory: p.bossAvatarProfile?.accessory,
         meleeWeapon: p.meleeWeapon,
         rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
         southParkMelee: p.southParkSpec ? p.southParkMelee : undefined,
@@ -7053,8 +7237,8 @@ export class StickFighterEngine {
         return {
           slot: p.slot,
           inputSource: p.inputSource,
-          colorHex: spBoy ? spBoy.accentHex : p.colorOption.hex,
-          colorName: spBoy ? spBoy.name : p.colorOption.name,
+          colorHex: p.bossAvatarAccentHex ?? (spBoy ? spBoy.accentHex : p.colorOption.hex),
+          colorName: p.bossAvatarName ?? (spBoy ? spBoy.name : p.colorOption.name),
           meleeWeapon: p.meleeWeapon,
           rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
           hp: Math.ceil(p.hp),
@@ -7085,6 +7269,8 @@ export class StickFighterEngine {
           southParkBoy: this.mode === 'south_park' ? this.southParkBoy : undefined,
           southParkMelee: this.mode === 'south_park' ? p.southParkMelee : undefined,
           southParkRanged: this.mode === 'south_park' ? p.southParkRanged : undefined,
+          bossAvatarName: p.bossAvatarName,
+          bossAvatarAccentHex: p.bossAvatarAccentHex,
         };
       }),
       combo: this.combo,
@@ -7122,6 +7308,7 @@ export class StickFighterEngine {
       xpToNext: this.xpToNext,
       level: this.level,
       draftPrompt: this.draftQueue[0] ?? null,
+      unlockedBossCount: this.unlockedBossCount,
     });
   }
 

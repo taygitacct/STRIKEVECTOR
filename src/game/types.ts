@@ -219,6 +219,8 @@ export interface PlayerHudInfo {
   southParkBoy?: SouthParkBoyId;
   southParkMelee?: SouthParkMeleeId;
   southParkRanged?: SouthParkRangedId;
+  bossAvatarName?: string;
+  bossAvatarAccentHex?: string;
 }
 
 export interface DraftPromptState {
@@ -236,6 +238,7 @@ export interface RunOptions {
   southParkBoy?: SouthParkBoyId;
   southParkMelee?: SouthParkMeleeId;
   southParkRanged?: SouthParkRangedId;
+  bossAvatarId?: string | null;
   musicPreference?: MusicPreference;
   playerCount?: PlayerSlot;
   p1Color: FighterColorId;
@@ -279,6 +282,7 @@ export interface HudSnapshot {
   level: number;
   draftPrompt: DraftPromptState | null;
   draftWaitingSlot?: PlayerSlot | null;
+  unlockedBossCount?: number;
 }
 
 export interface PvpStanding {

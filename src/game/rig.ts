@@ -1024,7 +1024,9 @@ export function updateRigAndDraw(
       g.moveTo(fh.x, fh.y).lineTo(tipX, tipY);
       g.stroke({ width: 4.5 * s, color: 0x94a3b8, alpha: 0.96, cap: 'round' });
     }
-  } else if (appearance.archetype === 'boss') {
+  }
+
+  if (appearance.archetype === 'boss' || appearance.bossAccessory) {
     const acc = appearance.bossAccessory;
     // Flowing boss cape (black-outlined)
     g.moveTo(rig.scarfNodes[0].x, rig.scarfNodes[0].y + 8 * s);
@@ -1071,9 +1073,11 @@ export function updateRigAndDraw(
         head.x + 1 * s, head.y - 18 * s,
         head.x + 6 * s, head.y - 10 * s,
       ]).fill({ color: 0xfacc15 });
-      const fh = frontArm.end;
-      g.moveTo(fh.x, fh.y).lineTo(fh.x + facing * 44 * s, fh.y - 24 * s);
-      g.stroke({ width: 5.5 * s, color: 0xe2e8f0, alpha: 0.95, cap: 'round' });
+      if (appearance.archetype !== 'player') {
+        const fh = frontArm.end;
+        g.moveTo(fh.x, fh.y).lineTo(fh.x + facing * 44 * s, fh.y - 24 * s);
+        g.stroke({ width: 5.5 * s, color: 0xe2e8f0, alpha: 0.95, cap: 'round' });
+      }
     } else if (acc === 'fedora_chain') {
       // Lord Kebun: Fedora brim + gold chain
       g.moveTo(head.x - 12 * s, head.y - 7 * s).lineTo(head.x + 12 * s, head.y - 7 * s);
@@ -1110,13 +1114,15 @@ export function updateRigAndDraw(
           ]).fill({ color: 0x7f1d1d, alpha: 0.9 });
         }
       }
-      const fh = frontArm.end;
-      const fe = frontArm.mid;
-      const ba = Math.atan2(fh.y - fe.y, fh.x - fe.x) - facing * 0.2;
-      g.moveTo(fh.x, fh.y).lineTo(fh.x + Math.cos(ba) * 46 * s, fh.y + Math.sin(ba) * 46 * s);
-      g.stroke({ width: 5.8 * s, color: 0xfef2f2, alpha: 0.96, cap: 'round' });
-      glowG.moveTo(fh.x, fh.y).lineTo(fh.x + Math.cos(ba) * 46 * s, fh.y + Math.sin(ba) * 46 * s);
-      glowG.stroke({ width: 10 * s, color: appearance.glowColor, alpha: 0.65 * glowIntensity, cap: 'round' });
+      if (appearance.archetype !== 'player') {
+        const fh = frontArm.end;
+        const fe = frontArm.mid;
+        const ba = Math.atan2(fh.y - fe.y, fh.x - fe.x) - facing * 0.2;
+        g.moveTo(fh.x, fh.y).lineTo(fh.x + Math.cos(ba) * 46 * s, fh.y + Math.sin(ba) * 46 * s);
+        g.stroke({ width: 5.8 * s, color: 0xfef2f2, alpha: 0.96, cap: 'round' });
+        glowG.moveTo(fh.x, fh.y).lineTo(fh.x + Math.cos(ba) * 46 * s, fh.y + Math.sin(ba) * 46 * s);
+        glowG.stroke({ width: 10 * s, color: appearance.glowColor, alpha: 0.65 * glowIntensity, cap: 'round' });
+      }
     } else {
       // Default crown horns for creator bosses (CaseOh, IShowSpark, Mr. Checkbook, X-Elixir, Moist-Blade)
       g.moveTo(head.x - 5 * s, head.y - 6 * s);
