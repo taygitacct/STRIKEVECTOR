@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  Calendar,
   Check,
   Copy,
   EyeOff,
@@ -8,6 +9,7 @@ import {
   Gamepad2,
   Globe,
   LogIn,
+  Music,
   Palette,
   Pause,
   Play,
@@ -23,6 +25,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
+import { DailyChallengesModal } from './components/DailyChallengesModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
@@ -49,6 +52,12 @@ import {
   saveMenuTheme,
   type MenuThemeConfig,
 } from './game/menuTheme';
+import {
+  getUnclaimedDailyRewardCount,
+  loadDailyChallengesState,
+  type DailyChallengesState,
+} from './game/dailyChallenges';
+import { SOUTH_PARK_BOYS } from './game/southPark';
 import { STAGE_THEMES } from './game/stages';
 import { RARITY_COLORS } from './game/stats';
 import {
@@ -66,10 +75,14 @@ import {
   setDarkSoulsControlsPreference,
   setDifficultyPreference,
   setFighterColorsPreference,
+  setMusicPreference,
   setMutedPreference,
   setPlayerInputsPreference,
   setPlayerWeaponsPreference,
   setReducedFlashingPreference,
+  setSouthParkAutoLoadoutPreference,
+  setSouthParkBoyPreference,
+  setSouthParkWeaponsPreference,
   updateLocalRunSyncState,
 } from './game/storage';
 import type {
@@ -79,17 +92,26 @@ import type {
   HudSnapshot,
   LocalRecords,
   LocalRunEntry,
+  MusicPreference,
   PlayerHudInfo,
   PlayerSlot,
   RunSummary,
+  SouthParkBoyId,
 } from './game/types';
 import {
+  SOUTH_PARK_BOY_SIGNATURE_LOADOUTS,
+  SOUTH_PARK_MELEE_WEAPONS,
+  SOUTH_PARK_RANGED_WEAPONS,
   getMeleeWeaponDef,
   getRangedWeaponDef,
+  getSouthParkMeleeDef,
+  getSouthParkRangedDef,
   MELEE_WEAPONS,
   RANGED_WEAPONS,
   type MeleeWeaponId,
   type RangedWeaponId,
+  type SouthParkMeleeId,
+  type SouthParkRangedId,
 } from './game/weapons';
 import {
   fetchProfile,
@@ -107,6 +129,8 @@ import {
   type OnlineRoomPublicState,
   type PublicRoomSummary,
 } from './shared/multiplayer-types';
+
+const IS_STATIC_ITCH = import.meta.env.VITE_ITCH_STATIC === 'true';
 
 function formatTime(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60);
@@ -140,6 +164,7 @@ type MenuTab =
   | 'story'
   | 'roguelike'
   | 'dark_souls'
+  | 'south_park'
   | 'coop'
   | 'pvp'
   | 'online'
@@ -253,7 +278,10 @@ function PlayerVitalCard({
         >
           <span>P{player.slot}</span>
           <span className="text-slate-300 font-medium truncate">
-            · {player.nickname || inputTag || player.colorName}
+            ·{' '}
+            {player.southParkBoy
+              ? SOUTH_PARK_BOYS[player.southParkBoy].name
+              : player.nickname || inputTag || player.colorName}
           </span>
         </span>
         {player.pvpEliminated ? (
@@ -328,13 +356,15 @@ function PlayerVitalCard({
         <>
           <div className="flex items-baseline justify-between mt-2.5 mb-1">
             <span className={`${compact ? 'text-xs' : 'text-sm'} text-slate-300 font-medium`}>
-              Vector Surge
+              {player.southParkBoy ? 'City Surge' : 'Vector Surge'}
             </span>
             <span
               className={`font-mono-num ${compact ? 'text-xs' : 'text-sm'} font-bold`}
               style={{ color: surgeReady ? player.colorHex : '#94a3b8' }}
             >
-              {surgeReady ? `READY [${surgeKey}]` : `${player.energy}%`}
+              {surgeReady
+                ? `${player.southParkBoy ? 'ORDER READY' : 'READY'} [${surgeKey}]`
+                : `${player.energy}%`}
             </span>
           </div>
           <div
@@ -385,13 +415,23 @@ function PlayerVitalCard({
             </>
           )}
           <span className={`w-full mt-1 ${compact ? 'text-[11px]' : 'text-xs'} text-sky-300/95 font-sans font-medium truncate`}>
-            {getMeleeWeaponDef(player.meleeWeapon).shortLabel} ·{' '}
-            {isDarkSouls || !player.rangedWeapon
-              ? 'Ranged Locked'
-              : getRangedWeaponDef(player.rangedWeapon).shortLabel}
-            {(player.transformTier ?? 0) > 1 && player.transformName
-              ? ` · ${player.transformName}`
-              : ''}
+            {player.southParkBoy ? (
+              <>
+                {SOUTH_PARK_BOYS[player.southParkBoy].shortName} ·{' '}
+                {getSouthParkMeleeDef(player.southParkMelee ?? 'sp_sword_truths').shortLabel} ·{' '}
+                {getSouthParkRangedDef(player.southParkRanged ?? 'sp_boomstick').shortLabel}
+              </>
+            ) : (
+              <>
+                {getMeleeWeaponDef(player.meleeWeapon).shortLabel} ·{' '}
+                {isDarkSouls || !player.rangedWeapon
+                  ? 'Ranged Locked'
+                  : getRangedWeaponDef(player.rangedWeapon).shortLabel}
+                {(player.transformTier ?? 0) > 1 && player.transformName
+                  ? ` · ${player.transformName}`
+                  : ''}
+              </>
+            )}
           </span>
           {player.lastPickupLabel && (
             <span className="w-full mt-0.5 text-xs md:text-sm text-amber-300 font-semibold truncate">
@@ -661,6 +701,25 @@ export default function App() {
   const [darkSoulsControls, setDarkSoulsControls] = useState<DarkSoulsControlsConfig>(
     () => loadRecords().darkSoulsControls,
   );
+  const [southParkBoy, setSouthParkBoy] = useState<SouthParkBoyId>(
+    () => loadRecords().southParkBoy,
+  );
+  const [southParkMelee, setSouthParkMelee] = useState<SouthParkMeleeId>(
+    () => loadRecords().southParkMelee,
+  );
+  const [southParkRanged, setSouthParkRanged] = useState<SouthParkRangedId>(
+    () => loadRecords().southParkRanged,
+  );
+  const [southParkAutoLoadout, setSouthParkAutoLoadout] = useState<boolean>(
+    () => loadRecords().southParkAutoLoadout,
+  );
+  const [musicPreference, setMusicPreferenceState] = useState<MusicPreference>(
+    () => loadRecords().musicPreference,
+  );
+  const [dailyModalOpen, setDailyModalOpen] = useState(false);
+  const [dailyState, setDailyState] = useState<DailyChallengesState>(
+    () => loadDailyChallengesState(),
+  );
   const [displayScore, setDisplayScore] = useState(0);
   const [scoreFlash, setScoreFlash] = useState(false);
 
@@ -726,6 +785,10 @@ export default function App() {
 
   // Check backend database availability once on startup
   useEffect(() => {
+    if (IS_STATIC_ITCH) {
+      setDbAvailable(false);
+      return;
+    }
     fetchServerHealth().then((health) => {
       if (health) {
         setDbAvailable(health.databaseConfigured);
@@ -784,11 +847,13 @@ export default function App() {
     engineRef.current?.setOnlineInputSource(p1Input === 'keyboard_p1' ? 'auto' : p1Input);
   }, [playerInputs]);
 
-  // Sync MMTM visual state & overlay opacity into Pixi middle layer (disabled when Reduced Flashing is active)
+  // Sync MMTM visual state & overlay opacity into Pixi middle layer (disabled when Reduced Flashing or South Park is active)
   useEffect(() => {
+    const southParkActive =
+      gameState === 'TITLE_MENU' ? menuTab === 'south_park' : hud.mode === 'south_park';
     const activeMode = mmtmSettings.dynamicMode ? effectiveMmtmMode : mmtmSettings.mode;
     engineRef.current?.setMmtmVisualState(
-      mmtmSettings.enabled && !records.reducedFlashing,
+      mmtmSettings.enabled && !records.reducedFlashing && !southParkActive,
       activeMode,
       mmtmSettings.overlayOpacity,
     );
@@ -799,6 +864,9 @@ export default function App() {
     effectiveMmtmMode,
     mmtmSettings.overlayOpacity,
     records.reducedFlashing,
+    gameState,
+    menuTab,
+    hud.mode,
   ]);
 
   // Animated rolling arcade score counter
@@ -835,7 +903,13 @@ export default function App() {
   }, []);
 
   const handleSubmitRun = async (runSummary: RunSummary, localRunId?: string | null) => {
-    if (runSummary.mode === 'pvp' || runSummary.mode === 'dark_souls' || !auth.currentUser) return;
+    if (
+      runSummary.mode === 'pvp' ||
+      runSummary.mode === 'dark_souls' ||
+      runSummary.mode === 'south_park' ||
+      !auth.currentUser
+    )
+      return;
     setSubmissionState('submitting');
     setSubmissionMessage(null);
     try {
@@ -882,7 +956,9 @@ export default function App() {
 
   const handleSubmitAllPending = async () => {
     if (!auth.currentUser) return;
-    const pending = loadLocalRuns().filter((r) => !r.synced && r.mode !== 'dark_souls');
+    const pending = loadLocalRuns().filter(
+      (r) => !r.synced && r.mode !== 'dark_souls' && r.mode !== 'south_park',
+    );
     if (pending.length === 0) return;
 
     setSubmittingAll(true);
@@ -925,6 +1001,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (IS_STATIC_ITCH) {
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (user) => {
       setAuthUser(user);
       if (user) {
@@ -966,6 +1045,7 @@ export default function App() {
         onGameOver: (runSummary) => {
           setSummary(runSummary);
           setRecords(loadRecords());
+          setDailyState(loadDailyChallengesState());
           setSubmissionState('idle');
           setSubmissionMessage(null);
           setLastLocalRunId(null);
@@ -979,6 +1059,12 @@ export default function App() {
               setSubmissionMessage(
                 'Dark Souls Gauntlet tracked locally on this device.',
               );
+            } else if (runSummary.mode === 'south_park') {
+              setSubmissionMessage(
+                'South Park Mode tracked locally on this device.',
+              );
+            } else if (IS_STATIC_ITCH) {
+              setSubmissionMessage('Score saved locally on this device.');
             } else if (auth.currentUser && dbAvailableRef.current) {
               void handleSubmitRun(runSummary, saved?.id ?? null);
             } else if (!dbAvailableRef.current) {
@@ -1002,6 +1088,7 @@ export default function App() {
     const initMmtm = loadMmtmSettings();
     engine.setDifficulty(initialRecords.difficulty);
     engine.setDarkSoulsControls(initialRecords.darkSoulsControls);
+    engine.setMusicPreference(initialRecords.musicPreference);
     engine.setReducedFlashing(initialRecords.reducedFlashing);
     engine.setMmtmVisualState(
       initMmtm.enabled && !initialRecords.reducedFlashing,
@@ -1015,27 +1102,30 @@ export default function App() {
       console.error('Failed to initialize graphics renderer:', err);
     });
 
-    const onlineClient = new OnlineClient({
-      onStatusChange: (status) => setOnlineStatus(status),
-      onWelcome: (id) => setOnlineClientId(id),
-      onRoomChange: (room) => {
-        setOnlineRoom(room);
-        setOnlineError(null);
-      },
-      onLatency: (ms) => setOnlineLatencyMs(ms),
-      onError: (msg) => setOnlineError(msg),
-      onMatchSnapshot: (snap) => {
-        engineRef.current?.applyOnlineSnapshot(snap);
-      },
-      onMatchEvents: (events) => {
-        engineRef.current?.applyOnlineEvents(events);
-      },
-    });
-    onlineClientRef.current = onlineClient;
-    onlineClient.connect();
+    let onlineClient: OnlineClient | null = null;
+    if (!IS_STATIC_ITCH) {
+      onlineClient = new OnlineClient({
+        onStatusChange: (status) => setOnlineStatus(status),
+        onWelcome: (id) => setOnlineClientId(id),
+        onRoomChange: (room) => {
+          setOnlineRoom(room);
+          setOnlineError(null);
+        },
+        onLatency: (ms) => setOnlineLatencyMs(ms),
+        onError: (msg) => setOnlineError(msg),
+        onMatchSnapshot: (snap) => {
+          engineRef.current?.applyOnlineSnapshot(snap);
+        },
+        onMatchEvents: (events) => {
+          engineRef.current?.applyOnlineEvents(events);
+        },
+      });
+      onlineClientRef.current = onlineClient;
+      onlineClient.connect();
+    }
 
     return () => {
-      onlineClient.destroy();
+      onlineClient?.destroy();
       onlineClientRef.current = null;
       engine.destroy();
       engineRef.current = null;
@@ -1104,6 +1194,9 @@ export default function App() {
       previewCount,
       playerMeleeWeapons,
       playerRangedWeapons,
+      menuTab === 'south_park' ? southParkBoy : undefined,
+      menuTab === 'south_park' ? southParkMelee : undefined,
+      menuTab === 'south_park' ? southParkRanged : undefined,
     );
   }, [
     gameState,
@@ -1113,6 +1206,9 @@ export default function App() {
     playerMeleeWeapons,
     playerRangedWeapons,
     pvpThemeIndex,
+    southParkBoy,
+    southParkMelee,
+    southParkRanged,
     onlineMode,
     onlineRoom,
   ]);
@@ -1260,11 +1356,55 @@ export default function App() {
     });
   };
 
+  const handleSelectSouthParkBoy = (boyId: SouthParkBoyId) => {
+    setSouthParkBoy(boyId);
+    let nextRecords = setSouthParkBoyPreference(boyId);
+    if (southParkAutoLoadout) {
+      const sig = SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[boyId];
+      setSouthParkMelee(sig.melee);
+      setSouthParkRanged(sig.ranged);
+      nextRecords = setSouthParkWeaponsPreference(sig.melee, sig.ranged);
+    }
+    setRecords(nextRecords);
+  };
+
+  const handleSelectSouthParkMelee = (weaponId: SouthParkMeleeId) => {
+    setSouthParkMelee(weaponId);
+    setRecords(setSouthParkWeaponsPreference(weaponId, southParkRanged));
+  };
+
+  const handleSelectSouthParkRanged = (weaponId: SouthParkRangedId) => {
+    setSouthParkRanged(weaponId);
+    setRecords(setSouthParkWeaponsPreference(southParkMelee, weaponId));
+  };
+
+  const handleToggleSouthParkAutoLoadout = () => {
+    const next = !southParkAutoLoadout;
+    setSouthParkAutoLoadout(next);
+    let nextRecords = setSouthParkAutoLoadoutPreference(next);
+    if (next) {
+      const sig = SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[southParkBoy];
+      setSouthParkMelee(sig.melee);
+      setSouthParkRanged(sig.ranged);
+      nextRecords = setSouthParkWeaponsPreference(sig.melee, sig.ranged);
+    }
+    setRecords(nextRecords);
+  };
+
+  const handleToggleMusicPreference = () => {
+    const next: MusicPreference = musicPreference === 'arcade' ? 'ironmouse' : 'arcade';
+    setMusicPreferenceState(next);
+    setRecords(setMusicPreference(next));
+    engineRef.current?.setMusicPreference(next);
+    engineRef.current?.audio.unlock();
+  };
+
   const handleStartSelectedMode = () => {
     let mode: GameMode = 'survival';
     if (menuTab === 'story') mode = 'story';
     else if (menuTab === 'roguelike') mode = 'roguelike';
     else if (menuTab === 'dark_souls') mode = 'dark_souls';
+    else if (menuTab === 'south_park') mode = 'south_park';
     else if (menuTab === 'coop') mode = coopSubMode;
     else if (menuTab === 'pvp') mode = 'pvp';
 
@@ -1286,6 +1426,10 @@ export default function App() {
       pvpThemeIndex,
       difficulty,
       darkSoulsControls,
+      southParkBoy,
+      southParkMelee,
+      southParkRanged,
+      musicPreference,
     });
   };
 
@@ -1371,6 +1515,7 @@ export default function App() {
     setSubmissionMessage(null);
     setLastLocalRunId(null);
     setRecords(loadRecords());
+    setDailyState(loadDailyChallengesState());
     engineRef.current?.returnToTitle();
   };
 
@@ -1405,7 +1550,12 @@ export default function App() {
       await signInWithGoogle();
       const synced = await fetchProfile();
       setProfile(synced);
-      if (submitAfterSummary && submitAfterSummary.mode !== 'pvp' && submitAfterSummary.mode !== 'dark_souls') {
+      if (
+        submitAfterSummary &&
+        submitAfterSummary.mode !== 'pvp' &&
+        submitAfterSummary.mode !== 'dark_souls' &&
+        submitAfterSummary.mode !== 'south_park'
+      ) {
         await handleSubmitRun(submitAfterSummary, localId);
       }
     } catch {
@@ -1470,13 +1620,20 @@ export default function App() {
   const isCompactHud = hud.players.length >= 3;
   const isPvpHud = hud.mode === 'pvp';
   const isDarkSoulsHud = hud.mode === 'dark_souls';
+  const isSouthParkHud = hud.mode === 'south_park';
   const isRoguelikeHud = hud.mode === 'roguelike' || hud.mode === 'coop_roguelike';
   const isReducedFlashing = records.reducedFlashing;
+  const suppressMmtmForSouthPark =
+    gameState === 'TITLE_MENU' ? menuTab === 'south_park' : isSouthParkHud;
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
-  const pendingCount = localRuns.filter((r) => !r.synced && r.mode !== 'dark_souls').length;
-  const effectiveMmtmSettings = isReducedFlashing
-    ? { ...mmtmSettings, enabled: false }
-    : mmtmSettings;
+  const pendingCount = localRuns.filter(
+    (r) => !r.synced && r.mode !== 'dark_souls' && r.mode !== 'south_park',
+  ).length;
+  const unclaimedDailyCount = getUnclaimedDailyRewardCount(dailyState);
+  const effectiveMmtmSettings =
+    isReducedFlashing || suppressMmtmForSouthPark
+      ? { ...mmtmSettings, enabled: false }
+      : mmtmSettings;
   const difficultyLabel = getDifficultyConfig(hud.difficulty ?? difficulty).label;
   const flaskKeyShort =
     darkSoulsControls.flaskKey === 'KeyQ'
@@ -1562,11 +1719,13 @@ export default function App() {
                       ? `${isOnlineSession ? 'Online' : hud.players.length > 2 ? `${hud.players.length}P ` : 'Local'} PvP · Round ${hud.pvpRound} (First to ${hud.pvpRoundsToWin})`
                       : isDarkSoulsHud
                         ? `Dark Souls · Floor ${hud.waveOrStage}/${hud.darkSoulsMaxFloors ?? 30}`
-                        : isRoguelikeHud
-                          ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Roguelike · Stage ${hud.waveOrStage}`
-                          : hud.mode === 'survival' || hud.mode === 'coop_survival'
-                            ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Survival · Wave ${hud.waveOrStage}`
-                            : `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Story · Stage ${hud.waveOrStage}`}
+                        : isSouthParkHud
+                          ? `South Park · Episode ${hud.waveOrStage}`
+                          : isRoguelikeHud
+                            ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Roguelike · Stage ${hud.waveOrStage}`
+                            : hud.mode === 'survival' || hud.mode === 'coop_survival'
+                              ? `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Survival · Wave ${hud.waveOrStage}`
+                              : `${isOnlineSession ? 'Online Co-Op ' : isMultiPlayerHud ? `${hud.players.length}P Co-Op ` : ''}Story · Stage ${hud.waveOrStage}`}
                     {!isPvpHud && (
                       <span className="ml-2 text-xs font-sans font-semibold text-amber-300">
                         · {difficultyLabel}
@@ -1713,18 +1872,28 @@ export default function App() {
                 <div
                   className="w-80 md:w-[460px] bg-[#0e1118]/92 backdrop-blur-sm border-2 rounded-lg px-4 py-2 shadow-2xl"
                   style={{
-                    borderColor: hud.boss.accentHex ?? '#f43f5e',
-                    boxShadow: `0 0 24px ${(hud.boss.accentHex ?? '#f43f5e')}40`,
+                    borderColor: hud.boss.isShielded ? '#38bdf8' : (hud.boss.accentHex ?? '#f43f5e'),
+                    boxShadow: hud.boss.isShielded
+                      ? '0 0 28px rgba(56, 189, 248, 0.45)'
+                      : `0 0 24px ${(hud.boss.accentHex ?? '#f43f5e')}40`,
                   }}
                 >
                   <div className="flex items-baseline justify-between gap-2 mb-1">
                     <div className="min-w-0">
-                      <span
-                        className="font-display text-base font-bold tracking-wide uppercase block truncate"
-                        style={{ color: hud.boss.accentHex ?? '#fda4af' }}
-                      >
-                        {hud.boss.name}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="font-display text-base font-bold tracking-wide uppercase block truncate"
+                          style={{ color: hud.boss.accentHex ?? '#fda4af' }}
+                        >
+                          {hud.boss.name}
+                        </span>
+                        {hud.boss.isShielded && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/70 text-[10px] font-bold uppercase tracking-wider text-sky-200 shrink-0">
+                            <Shield className="w-3 h-3" />
+                            <span>Shielded</span>
+                          </span>
+                        )}
+                      </div>
                       {hud.boss.subtitle && (
                         <span className="text-[11px] text-slate-300 block truncate">
                           {hud.boss.subtitle}
@@ -1744,6 +1913,16 @@ export default function App() {
                       }}
                     />
                   </div>
+                  {hud.boss.isShielded && (hud.boss.shieldRatio ?? 0) > 0 && (
+                    <div className="mt-1 h-1.5 w-full bg-slate-950 rounded-sm overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 transition-[width] duration-75"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (hud.boss.shieldRatio ?? 0) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1804,10 +1983,20 @@ export default function App() {
                   </div>
                   {hud.players[0] && (
                     <div className="mt-2 text-xs text-sky-300/95 font-medium truncate">
-                      {getMeleeWeaponDef(hud.players[0].meleeWeapon).shortLabel} ·{' '}
-                      {isDarkSoulsHud || !hud.players[0].rangedWeapon
-                        ? 'Ranged Locked'
-                        : getRangedWeaponDef(hud.players[0].rangedWeapon).shortLabel}
+                      {hud.players[0].southParkBoy ? (
+                        <>
+                          {SOUTH_PARK_BOYS[hud.players[0].southParkBoy].shortName} ·{' '}
+                          {getSouthParkMeleeDef(hud.players[0].southParkMelee ?? 'sp_sword_truths').shortLabel} ·{' '}
+                          {getSouthParkRangedDef(hud.players[0].southParkRanged ?? 'sp_boomstick').shortLabel}
+                        </>
+                      ) : (
+                        <>
+                          {getMeleeWeaponDef(hud.players[0].meleeWeapon).shortLabel} ·{' '}
+                          {isDarkSoulsHud || !hud.players[0].rangedWeapon
+                            ? 'Ranged Locked'
+                            : getRangedWeaponDef(hud.players[0].rangedWeapon).shortLabel}
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1830,50 +2019,54 @@ export default function App() {
                 >
                   {records.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 </button>
-                <button
-                  type="button"
-                  disabled={isReducedFlashing}
-                  onClick={handleToggleMmtm}
-                  title={
-                    isReducedFlashing
-                      ? 'Disabled while Reduced Flashing is active'
-                      : mmtmSettings.enabled
-                        ? 'Disable MMTM Background'
-                        : 'Enable MMTM Background'
-                  }
-                  aria-label={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
-                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
-                    isReducedFlashing
-                      ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
-                      : mmtmSettings.enabled
-                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30 cursor-pointer'
-                        : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  disabled={isReducedFlashing}
-                  onClick={handleToggleMmtmDynamic}
-                  title={
-                    isReducedFlashing
-                      ? 'Disabled while Reduced Flashing is active'
-                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
-                        ? 'Dynamic MMTM Cycle Active (2.5m) — Click to disable'
-                        : 'Enable Dynamic MMTM Cycle (rotates effects every 2.5m)'
-                  }
-                  aria-label="Toggle Dynamic MMTM Mode"
-                  className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
-                    isReducedFlashing
-                      ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
-                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
-                        ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
-                        : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
-                  }`}
-                >
-                  <Shuffle className="w-4 h-4" />
-                </button>
+                {!isSouthParkHud && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isReducedFlashing}
+                      onClick={handleToggleMmtm}
+                      title={
+                        isReducedFlashing
+                          ? 'Disabled while Reduced Flashing is active'
+                          : mmtmSettings.enabled
+                            ? 'Disable MMTM Background'
+                            : 'Enable MMTM Background'
+                      }
+                      aria-label={mmtmSettings.enabled ? 'Disable MMTM Background' : 'Enable MMTM Background'}
+                      className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
+                        isReducedFlashing
+                          ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                          : mmtmSettings.enabled
+                            ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-300 hover:bg-emerald-500/30 cursor-pointer'
+                            : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
+                      }`}
+                    >
+                      <Sparkles className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isReducedFlashing}
+                      onClick={handleToggleMmtmDynamic}
+                      title={
+                        isReducedFlashing
+                          ? 'Disabled while Reduced Flashing is active'
+                          : mmtmSettings.enabled && mmtmSettings.dynamicMode
+                            ? 'Dynamic MMTM Cycle Active (2.5m) — Click to disable'
+                            : 'Enable Dynamic MMTM Cycle (rotates effects every 2.5m)'
+                      }
+                      aria-label="Toggle Dynamic MMTM Mode"
+                      className={`h-11 w-11 flex items-center justify-center rounded-xl border transition-colors ${
+                        isReducedFlashing
+                          ? 'bg-[#0e1118]/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                          : mmtmSettings.enabled && mmtmSettings.dynamicMode
+                            ? 'bg-sky-500/20 border-sky-400/70 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
+                            : 'bg-[#0e1118]/86 border-slate-800 text-slate-400 hover:text-white hover:border-slate-600 cursor-pointer'
+                      }`}
+                    >
+                      <Shuffle className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -1889,7 +2082,8 @@ export default function App() {
                 ))}
                 <span className="text-slate-700" aria-hidden="true">|</span>
                 <span>
-                  XInput: L-Stick Move · A Jump · X Light · Y Heavy · RB Shoot · B Dash · LB/LT Block · RT Surge
+                  XInput: L-Stick Move · A Jump · X Light · Y Heavy · RB Shoot · B Dash · LB/LT Block ·{' '}
+                  {hud.mode === 'south_park' ? 'RT City Surge' : 'RT Surge'}
                 </span>
               </div>
             ) : isDarkSoulsHud ? (
@@ -1942,7 +2136,7 @@ export default function App() {
                 <span className="text-slate-700" aria-hidden="true">·</span>
                 <span>Shoot: F/U/KP4/RB</span>
                 <span className="text-slate-700" aria-hidden="true">·</span>
-                <span>Surge: L/RT</span>
+                <span>{hud.mode === 'south_park' ? 'City Surge: L/RT' : 'Surge: L/RT'}</span>
               </div>
             )}
           </div>
@@ -2005,18 +2199,20 @@ export default function App() {
                     STRIKEVECTOR
                   </h1>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShutdownConfirmOpen(true)}
-                  aria-label="Exit and Shut Down"
-                  title="Save preferences, stop renderer & audio, and shut down cleanly"
-                  className="w-14 h-14 flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-900 border border-slate-700 hover:!border-rose-400/80 hover:!text-rose-300 text-slate-200 transition-colors shrink-0 cursor-pointer"
-                >
-                  <Power className="w-5 h-5" />
-                  <span className="text-[10px] font-semibold tracking-wider uppercase leading-none">
-                    Exit
-                  </span>
-                </button>
+                {!IS_STATIC_ITCH && (
+                  <button
+                    type="button"
+                    onClick={() => setShutdownConfirmOpen(true)}
+                    aria-label="Exit and Shut Down"
+                    title="Save preferences, stop renderer & audio, and shut down cleanly"
+                    className="w-14 h-14 flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-900 border border-slate-700 hover:!border-rose-400/80 hover:!text-rose-300 text-slate-200 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <Power className="w-5 h-5" />
+                    <span className="text-[10px] font-semibold tracking-wider uppercase leading-none">
+                      Exit
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -2081,28 +2277,67 @@ export default function App() {
                 >
                   <Trophy className="w-4 h-4" />
                   <span>
-                    Leaderboards{pendingCount > 0 ? ` · ${pendingCount} Pending` : ''}
+                    {IS_STATIC_ITCH
+                      ? 'Records'
+                      : `Leaderboards${pendingCount > 0 ? ` · ${pendingCount} Pending` : ''}`}
                   </span>
                 </button>
-                {authUser && profile ? (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenLeaderboards()}
-                    className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-sky-300 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
-                  >
-                    <span>{profile.nickname}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={authBusy}
-                    onClick={() => void handleSignIn()}
-                    className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
-                  </button>
+                {!IS_STATIC_ITCH && (
+                  authUser && profile ? (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenLeaderboards()}
+                      className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-sky-300 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{profile.nickname}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void handleSignIn()}
+                      className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
+                    </button>
+                  )
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDailyState(loadDailyChallengesState());
+                    setDailyModalOpen(true);
+                  }}
+                  title="Track daily challenges, claim Casino/Gacha Daily Points, and view past days"
+                  className="h-10 px-3.5 flex items-center gap-2 rounded-lg bg-slate-900 border border-amber-500/50 hover:border-amber-400 text-xs font-semibold text-amber-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4 text-amber-300" />
+                  <span>Daily ·</span>
+                  <span className="font-mono-num text-amber-300 font-bold">
+                    {dailyState.dailyPoints.toLocaleString()} PTS
+                  </span>
+                  {unclaimedDailyCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/70 text-[10px] font-mono-num text-emerald-200">
+                      {unclaimedDailyCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMusicPreference}
+                  title="Switch soundtrack between Synthwave Arcade and Gothic Opera (Ironmouse-inspired)"
+                  className={`h-10 px-3.5 flex items-center gap-2 rounded-lg border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    musicPreference === 'ironmouse'
+                      ? 'bg-fuchsia-500/20 border-fuchsia-400/70 text-fuchsia-200 hover:bg-fuchsia-500/30'
+                      : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-200'
+                  }`}
+                >
+                  <Music className="w-4 h-4" />
+                  <span>
+                    Music: {musicPreference === 'ironmouse' ? 'Gothic Opera' : 'Arcade'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleToggleMute}
@@ -2129,16 +2364,21 @@ export default function App() {
             </div>
 
             {/* Mode & Visuals Segmented Tabs */}
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg">
+            <div
+              className={`mt-4 grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-lg ${
+                IS_STATIC_ITCH ? 'lg:grid-cols-8' : 'lg:grid-cols-9'
+              }`}
+            >
               {(
                 [
                   { id: 'survival', label: 'Survival (1P)' },
                   { id: 'story', label: 'Story (1P)' },
                   { id: 'roguelike', label: 'Roguelike (1P)' },
                   { id: 'dark_souls', label: 'Dark Souls (1P)' },
+                  { id: 'south_park', label: 'South Park (1P)' },
                   { id: 'coop', label: 'Local Co-Op (2-4P)' },
                   { id: 'pvp', label: 'Local PvP (2-4P)' },
-                  { id: 'online', label: 'Online (2P)' },
+                  ...(!IS_STATIC_ITCH ? [{ id: 'online' as MenuTab, label: 'Online (2P)' }] : []),
                   { id: 'mmtm', label: 'MMTM Visuals' },
                 ] as { id: MenuTab; label: string }[]
               ).map((tab) => {
@@ -2154,7 +2394,9 @@ export default function App() {
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/60'
                           : tab.id === 'dark_souls'
                             ? 'bg-rose-500/20 text-rose-200 border border-rose-500/60'
-                            : 'sv-tab-active border'
+                            : tab.id === 'south_park'
+                              ? 'bg-amber-500/20 text-amber-200 border border-amber-500/60'
+                              : 'sv-tab-active border'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
@@ -2691,6 +2933,7 @@ export default function App() {
                         {menuTab === 'story' && 'Story Endless Stages'}
                         {menuTab === 'roguelike' && 'Roguelike Ascent'}
                         {menuTab === 'dark_souls' && 'Dark Souls Gauntlet (30 Floors)'}
+                        {menuTab === 'south_park' && 'South Park Mode'}
                         {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
                         {menuTab === 'pvp' &&
                           (localPlayerCount === 2
@@ -2707,6 +2950,8 @@ export default function App() {
                         'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Unlock 10 glowing Vector Transformations as your power surges.'}
                       {menuTab === 'dark_souls' &&
                         'A brutal stick-fighter Souls gauntlet across 30 procedural Diablo-style gothic floors. Duel 1–2 lethal foes per floor with stamina management, Estus Flasks, Shield Parries, Jump-Back evades, and an escalating Symphonic OST leading to Lord Malakor.'}
+                      {menuTab === 'south_park' &&
+                        'Play as Stan, Kyle, Cartman, or Kenny in construction-paper style across 10 Colorado, Purgatory Plane & 200-Compound stages. Battle 58 named townsfolk & students, 24 Celebrity Mini-Bosses every stage, plus 42 Bosses (Townsfolk, Faculty, Monsters & Celebrities) every 2 stages!'}
                       {menuTab === 'coop' &&
                         'Fight side-by-side locally using keyboard splits and XInput controllers with shared zoom, individual drafts, and ally revives.'}
                       {menuTab === 'pvp' &&
@@ -2877,7 +3122,7 @@ export default function App() {
                       </div>
                     )}
 
-                    {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'dark_souls') && (
+                    {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'dark_souls' || menuTab === 'south_park') && (
                       <div className="mt-4 text-xs text-slate-400 font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-1">
                         {menuTab === 'survival' && (
                           <>
@@ -2913,6 +3158,15 @@ export default function App() {
                             <span>Clears: {records.darkSoulsClears}</span>
                             <span aria-hidden="true">·</span>
                             <span>Best Score: {records.darkSoulsBestScore.toLocaleString()}</span>
+                          </>
+                        )}
+                        {menuTab === 'south_park' && (
+                          <>
+                            <span>Best Episode: {records.southParkBestStage}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Best Kills: {records.southParkBestKills}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Best Score: {records.southParkBestScore.toLocaleString()}</span>
                           </>
                         )}
                       </div>
@@ -3006,241 +3260,422 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      <ColorSwatchPicker
-                        label="Fighter Neon Color"
-                        selected={p1Color}
-                        onSelect={(id) => handleSelectPlayerColor(0, id)}
-                      />
-
-                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-xs font-semibold text-slate-200">
-                            Melee Weapon (3-Attack Combos)
-                          </span>
-                          <span className="text-[11px] text-sky-300">
-                            {getMeleeWeaponDef(playerMeleeWeapons[0]).name}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                          {MELEE_WEAPONS.map((w) => {
-                            const selected = playerMeleeWeapons[0] === w.id;
-                            return (
-                              <button
-                                key={w.id}
-                                type="button"
-                                title={w.tagline}
-                                onClick={() => handleSelectPlayerMelee(0, w.id)}
-                                className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                  selected
-                                    ? 'bg-slate-800 border-sky-400 text-white'
-                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                {w.shortLabel}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
-                          {getMeleeWeaponDef(playerMeleeWeapons[0]).comboSummary.map((line) => (
-                            <div key={line} className="truncate">
-                              {line}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {menuTab === 'dark_souls' ? (
-                        <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
-                          <div className="rounded-md bg-rose-950/35 border border-rose-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-rose-200 flex items-center gap-1.5">
-                              <Shield className="w-3.5 h-3.5 text-rose-400" />
-                              <span>Ranged Firearms Disabled in Dark Souls Mode</span>
-                            </span>
-                            <span className="text-[11px] text-rose-300/90">
-                              Melee · Parry · Riposte
-                            </span>
-                          </div>
-
-                          <div className="rounded-md bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-slate-200">
-                                Dark Souls Custom Controls
-                              </span>
-                              <span className="text-[11px] text-amber-300">
-                                Dash = Jump Back
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                              <div>
-                                <span className="text-[11px] text-slate-400 block mb-1">
-                                  Gamepad / Attack Scheme
-                                </span>
-                                <div className="grid grid-cols-2 gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        scheme: 'souls_shoulder',
-                                      })
-                                    }
-                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                      darkSoulsControls.scheme === 'souls_shoulder'
-                                        ? 'bg-slate-800 border-rose-400/70 text-white'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    Souls RB/RT
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        scheme: 'classic_backstep',
-                                      })
-                                    }
-                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                      darkSoulsControls.scheme === 'classic_backstep'
-                                        ? 'bg-slate-800 border-rose-400/70 text-white'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    Classic X/Y
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div>
-                                <span className="text-[11px] text-slate-400 block mb-1">
-                                  Evade Input (Shift / B)
-                                </span>
-                                <div className="grid grid-cols-2 gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        dodgeStyle: 'jump_back_only',
-                                      })
-                                    }
-                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                      darkSoulsControls.dodgeStyle === 'jump_back_only'
-                                        ? 'bg-slate-800 border-rose-400/70 text-white'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    Jump Back Only
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        dodgeStyle: 'backstep_and_roll',
-                                      })
-                                    }
-                                    className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                      darkSoulsControls.dodgeStyle === 'backstep_and_roll'
-                                        ? 'bg-slate-800 border-rose-400/70 text-white'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    Backstep + Roll
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-slate-400">Estus Key:</span>
-                                {(
-                                  [
-                                    { id: 'KeyQ', label: 'Q' },
-                                    { id: 'KeyR', label: 'R' },
-                                    { id: 'KeyU', label: 'U' },
-                                  ] as const
-                                ).map((k) => (
-                                  <button
-                                    key={k.id}
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        flaskKey: k.id,
-                                      })
-                                    }
-                                    className={`px-2 py-1 rounded border font-mono-num font-bold cursor-pointer ${
-                                      darkSoulsControls.flaskKey === k.id
-                                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    {k.label}
-                                  </button>
-                                ))}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateDarkSoulsControls({
-                                    ...darkSoulsControls,
-                                    autoFaceEnemy: !darkSoulsControls.autoFaceEnemy,
-                                  })
-                                }
-                                className={`px-2.5 py-1 rounded border font-semibold cursor-pointer ${
-                                  darkSoulsControls.autoFaceEnemy
-                                    ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                Auto-Face Lock: {darkSoulsControls.autoFaceEnemy ? 'ON' : 'OFF'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                      {menuTab === 'south_park' ? (
+                        <div className="space-y-2">
                           <div className="flex items-baseline justify-between">
                             <span className="text-xs font-semibold text-slate-200">
-                              Ranged Firearm (F / KP4 / RB)
+                              Choose Your Kid (Construction-Paper Fighter)
                             </span>
-                            <span className="text-[11px] text-amber-300">
-                              {getRangedWeaponDef(playerRangedWeapons[0]).name}
+                            <span className="text-[11px] text-amber-300 font-medium">
+                              {SOUTH_PARK_BOYS[southParkBoy].tagline}
                             </span>
                           </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {RANGED_WEAPONS.map((w) => {
-                              const selected = playerRangedWeapons[0] === w.id;
+                          <div className="grid grid-cols-2 gap-2">
+                            {(['stan', 'kyle', 'cartman', 'kenny'] as SouthParkBoyId[]).map((boyId) => {
+                              const boy = SOUTH_PARK_BOYS[boyId];
+                              const selected = southParkBoy === boyId;
                               return (
                                 <button
-                                  key={w.id}
+                                  key={boyId}
                                   type="button"
-                                  title={w.tagline}
-                                  onClick={() => handleSelectPlayerRanged(0, w.id)}
-                                  className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  onClick={() => handleSelectSouthParkBoy(boyId)}
+                                  className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
                                     selected
-                                      ? 'bg-slate-800 border-amber-400 text-white'
-                                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                      ? 'bg-slate-800/95 text-white shadow-lg'
+                                      : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
                                   }`}
+                                  style={{
+                                    borderColor: selected ? boy.accentHex : undefined,
+                                  }}
                                 >
-                                  {w.shortLabel}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className="w-3.5 h-3.5 rounded-xs border border-black/60 shrink-0"
+                                        style={{
+                                          background: `linear-gradient(135deg, ${boy.hatHex} 0%, ${boy.coatHex} 100%)`,
+                                        }}
+                                      />
+                                      <span className="font-display text-sm font-bold truncate">
+                                        {boy.shortName}
+                                      </span>
+                                    </div>
+                                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                                      {boyId === 'cartman'
+                                        ? '+35 HP · +14% DMG'
+                                        : boyId === 'kenny'
+                                          ? '+18% SPD · +18% CRIT'
+                                          : boyId === 'kyle'
+                                            ? '+10% DMG · Balanced'
+                                            : '+5% Balanced'}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1 text-[11px] text-slate-400 truncate">
+                                    &ldquo;{boy.quote}&rdquo;
+                                  </p>
                                 </button>
                               );
                             })}
                           </div>
                         </div>
+                      ) : (
+                        <ColorSwatchPicker
+                          label="Fighter Neon Color"
+                          selected={p1Color}
+                          onSelect={(id) => handleSelectPlayerColor(0, id)}
+                        />
+                      )}
+
+                      {menuTab === 'south_park' ? (
+                        <>
+                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-amber-200">
+                                South Park Episode Melee
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={handleToggleSouthParkAutoLoadout}
+                                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
+                                    southParkAutoLoadout
+                                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                                      : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
+                                  }`}
+                                >
+                                  {southParkAutoLoadout ? 'Signature per Boy: ON' : 'Mix & Match: ON'}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex items-baseline justify-between">
+                              <span className="text-[11px] font-medium text-sky-300">
+                                {getSouthParkMeleeDef(southParkMelee).name}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {getSouthParkMeleeDef(southParkMelee).episodeRef}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {SOUTH_PARK_MELEE_WEAPONS.map((w) => {
+                                const selected = southParkMelee === w.id;
+                                const isBoysSignature =
+                                  SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[southParkBoy].melee === w.id;
+                                return (
+                                  <button
+                                    key={w.id}
+                                    type="button"
+                                    title={`${w.name} (${w.episodeRef}) — ${w.tagline}`}
+                                    onClick={() => handleSelectSouthParkMelee(w.id)}
+                                    className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                                      selected
+                                        ? 'bg-slate-800 border-amber-400 text-white'
+                                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    <span className="truncate">{w.shortLabel}</span>
+                                    {isBoysSignature && (
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                                        title={`${SOUTH_PARK_BOYS[southParkBoy].shortName}'s Signature`}
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                              {getSouthParkMeleeDef(southParkMelee).comboSummary.map((line) => (
+                                <div key={line} className="truncate">
+                                  {line}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-xs font-semibold text-amber-200">
+                                South Park Ranged (F / KP4 / RB)
+                              </span>
+                              <span className="text-[11px] text-amber-300 truncate">
+                                {getSouthParkRangedDef(southParkRanged).name}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {SOUTH_PARK_RANGED_WEAPONS.map((w) => {
+                                const selected = southParkRanged === w.id;
+                                const isBoysSignature =
+                                  SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[southParkBoy].ranged === w.id;
+                                return (
+                                  <button
+                                    key={w.id}
+                                    type="button"
+                                    title={`${w.name} (${w.episodeRef}) — ${w.tagline}`}
+                                    onClick={() => handleSelectSouthParkRanged(w.id)}
+                                    className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1 ${
+                                      selected
+                                        ? 'bg-slate-800 border-sky-400 text-white'
+                                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    <span className="truncate">{w.shortLabel}</span>
+                                    {isBoysSignature && (
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"
+                                        title={`${SOUTH_PARK_BOYS[southParkBoy].shortName}'s Signature`}
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="text-[11px] text-slate-400 truncate">
+                              {getSouthParkRangedDef(southParkRanged).episodeRef} ·{' '}
+                              {getSouthParkRangedDef(southParkRanged).tagline}
+                            </p>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                            <div className="flex items-baseline justify-between">
+                              <span className="text-xs font-semibold text-slate-200">
+                                Melee Weapon (3-Attack Combos)
+                              </span>
+                              <span className="text-[11px] text-sky-300">
+                                {getMeleeWeaponDef(playerMeleeWeapons[0]).name}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                              {MELEE_WEAPONS.map((w) => {
+                                const selected = playerMeleeWeapons[0] === w.id;
+                                return (
+                                  <button
+                                    key={w.id}
+                                    type="button"
+                                    title={w.tagline}
+                                    onClick={() => handleSelectPlayerMelee(0, w.id)}
+                                    className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                      selected
+                                        ? 'bg-slate-800 border-sky-400 text-white'
+                                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {w.shortLabel}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                              {getMeleeWeaponDef(playerMeleeWeapons[0]).comboSummary.map((line) => (
+                                <div key={line} className="truncate">
+                                  {line}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {menuTab === 'dark_souls' ? (
+                            <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+                              <div className="rounded-md bg-rose-950/35 border border-rose-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-rose-200 flex items-center gap-1.5">
+                                  <Shield className="w-3.5 h-3.5 text-rose-400" />
+                                  <span>Ranged Firearms Disabled in Dark Souls Mode</span>
+                                </span>
+                                <span className="text-[11px] text-rose-300/90">
+                                  Melee · Parry · Riposte
+                                </span>
+                              </div>
+
+                              <div className="rounded-md bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-semibold text-slate-200">
+                                    Dark Souls Custom Controls
+                                  </span>
+                                  <span className="text-[11px] text-amber-300">
+                                    Dash = Jump Back
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                  <div>
+                                    <span className="text-[11px] text-slate-400 block mb-1">
+                                      Gamepad / Attack Scheme
+                                    </span>
+                                    <div className="grid grid-cols-2 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDarkSoulsControls({
+                                            ...darkSoulsControls,
+                                            scheme: 'souls_shoulder',
+                                          })
+                                        }
+                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                          darkSoulsControls.scheme === 'souls_shoulder'
+                                            ? 'bg-slate-800 border-rose-400/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Souls RB/RT
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDarkSoulsControls({
+                                            ...darkSoulsControls,
+                                            scheme: 'classic_backstep',
+                                          })
+                                        }
+                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                          darkSoulsControls.scheme === 'classic_backstep'
+                                            ? 'bg-slate-800 border-rose-400/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Classic X/Y
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <span className="text-[11px] text-slate-400 block mb-1">
+                                      Evade Input (Shift / B)
+                                    </span>
+                                    <div className="grid grid-cols-2 gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDarkSoulsControls({
+                                            ...darkSoulsControls,
+                                            dodgeStyle: 'jump_back_only',
+                                          })
+                                        }
+                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                          darkSoulsControls.dodgeStyle === 'jump_back_only'
+                                            ? 'bg-slate-800 border-rose-400/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Jump Back Only
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDarkSoulsControls({
+                                            ...darkSoulsControls,
+                                            dodgeStyle: 'backstep_and_roll',
+                                          })
+                                        }
+                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
+                                          darkSoulsControls.dodgeStyle === 'backstep_and_roll'
+                                            ? 'bg-slate-800 border-rose-400/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Backstep + Roll
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-slate-400">Estus Key:</span>
+                                    {(
+                                      [
+                                        { id: 'KeyQ', label: 'Q' },
+                                        { id: 'KeyR', label: 'R' },
+                                        { id: 'KeyU', label: 'U' },
+                                      ] as const
+                                    ).map((k) => (
+                                      <button
+                                        key={k.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateDarkSoulsControls({
+                                            ...darkSoulsControls,
+                                            flaskKey: k.id,
+                                          })
+                                        }
+                                        className={`px-2 py-1 rounded border font-mono-num font-bold cursor-pointer ${
+                                          darkSoulsControls.flaskKey === k.id
+                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        {k.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDarkSoulsControls({
+                                        ...darkSoulsControls,
+                                        autoFaceEnemy: !darkSoulsControls.autoFaceEnemy,
+                                      })
+                                    }
+                                    className={`px-2.5 py-1 rounded border font-semibold cursor-pointer ${
+                                      darkSoulsControls.autoFaceEnemy
+                                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Auto-Face Lock: {darkSoulsControls.autoFaceEnemy ? 'ON' : 'OFF'}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-xs font-semibold text-slate-200">
+                                  Ranged Firearm (F / KP4 / RB)
+                                </span>
+                                <span className="text-[11px] text-amber-300">
+                                  {getRangedWeaponDef(playerRangedWeapons[0]).name}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {RANGED_WEAPONS.map((w) => {
+                                  const selected = playerRangedWeapons[0] === w.id;
+                                  return (
+                                    <button
+                                      key={w.id}
+                                      type="button"
+                                      title={w.tagline}
+                                      onClick={() => handleSelectPlayerRanged(0, w.id)}
+                                      className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                        selected
+                                          ? 'bg-slate-800 border-amber-400 text-white'
+                                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                      }`}
+                                    >
+                                      {w.shortLabel}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </>
                       )}
 
                       <div className="pt-2 border-t border-slate-800/80">
                         <ControllerSlotSelector
                           slotIndex={0}
                           value={playerInputs[0]}
-                          colorHex={FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8'}
-                          colorName={FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue'}
+                          colorHex={
+                            menuTab === 'south_park'
+                              ? SOUTH_PARK_BOYS[southParkBoy].accentHex
+                              : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8')
+                          }
+                          colorName={
+                            menuTab === 'south_park'
+                              ? SOUTH_PARK_BOYS[southParkBoy].name
+                              : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue')
+                          }
                           connectedPads={connectedPads}
                           detectingSlot={detectingSlot}
                           onStartDetect={setDetectingSlot}
@@ -3264,6 +3699,7 @@ export default function App() {
                     {menuTab === 'story' && 'Start Story Stages'}
                     {menuTab === 'roguelike' && 'Start Roguelike Run'}
                     {menuTab === 'dark_souls' && 'Enter the Abyss (30 Floors)'}
+                    {menuTab === 'south_park' && `Enter South Park (${SOUTH_PARK_BOYS[southParkBoy].shortName})`}
                     {menuTab === 'coop' &&
                       (coopSubMode === 'coop_roguelike'
                         ? `Start ${localPlayerCount}P Co-Op Roguelike`
@@ -3312,7 +3748,7 @@ export default function App() {
                   <span>J/X Light</span>
                   <span>K/Y Heavy</span>
                   <span>F/KP4/RB Shoot</span>
-                  <span>L/RT Surge</span>
+                  <span>{menuTab === 'south_park' ? 'L/RT City Surge' : 'L/RT Surge'}</span>
                 </div>
               )}
               <div className="font-mono-num text-slate-300 shrink-0">
@@ -3408,7 +3844,9 @@ export default function App() {
             <p className="text-xs font-semibold tracking-wider text-emerald-400">
               {isDarkSoulsHud
                 ? `Abyss Floor ${hud.waveOrStage} / ${hud.darkSoulsMaxFloors ?? 30} Complete`
-                : `Stage ${hud.waveOrStage} Complete`}
+                : isSouthParkHud
+                  ? `Episode ${hud.waveOrStage} Complete`
+                  : `Stage ${hud.waveOrStage} Complete`}
             </p>
             <h2 className="font-display text-4xl font-extrabold text-white mt-0.5">
               {hud.stageTitle} Cleared
@@ -3416,7 +3854,9 @@ export default function App() {
             <p className="text-xs text-slate-300 mt-1">
               {isDarkSoulsHud
                 ? `Descending to Floor ${hud.waveOrStage + 1} · Stamina & Vitality Steadied`
-                : `Advancing to Stage ${hud.waveOrStage + 1} · +20% Vitality Restored`}
+                : isSouthParkHud
+                  ? `Next Up: Episode ${hud.waveOrStage + 1} · +20% Vitality Restored`
+                  : `Advancing to Stage ${hud.waveOrStage + 1} · +20% Vitality Restored`}
             </p>
           </div>
         </div>
@@ -3454,11 +3894,13 @@ export default function App() {
                 ? `${isOnlineSession ? 'Online' : 'Local'} PvP · Round ${hud.pvpRound}`
                 : isDarkSoulsHud
                   ? `Dark Souls · Floor ${hud.waveOrStage}/${hud.darkSoulsMaxFloors ?? 30} (${difficultyLabel})`
-                  : isRoguelikeHud
-                    ? `Roguelike · Stage ${hud.waveOrStage} (Lv.${hud.level})`
-                    : hud.mode === 'survival' || hud.mode === 'coop_survival'
-                      ? `Survival · Wave ${hud.waveOrStage}`
-                      : `Story · Stage ${hud.waveOrStage}`}
+                  : isSouthParkHud
+                    ? `South Park · Episode ${hud.waveOrStage} (${difficultyLabel})`
+                    : isRoguelikeHud
+                      ? `Roguelike · Stage ${hud.waveOrStage} (Lv.${hud.level})`
+                      : hud.mode === 'survival' || hud.mode === 'coop_survival'
+                        ? `Survival · Wave ${hud.waveOrStage}`
+                        : `Story · Stage ${hud.waveOrStage}`}
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -3468,16 +3910,18 @@ export default function App() {
               >
                 {isOnlineSession ? 'Resume View' : 'Resume Fight'}
               </button>
-              <button
-                type="button"
-                disabled={isReducedFlashing}
-                onClick={handleToggleMmtm}
-                className="w-full py-2 px-4 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-medium text-xs transition-colors cursor-pointer"
-              >
-                {isReducedFlashing
-                  ? 'MMTM Background: Disabled (Reduced Flashing)'
-                  : `MMTM Background: ${mmtmSettings.enabled ? 'ON' : 'OFF'}`}
-              </button>
+              {!isSouthParkHud && (
+                <button
+                  type="button"
+                  disabled={isReducedFlashing}
+                  onClick={handleToggleMmtm}
+                  className="w-full py-2 px-4 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-medium text-xs transition-colors cursor-pointer"
+                >
+                  {isReducedFlashing
+                    ? 'MMTM Background: Disabled (Reduced Flashing)'
+                    : `MMTM Background: ${mmtmSettings.enabled ? 'ON' : 'OFF'}`}
+                </button>
+              )}
               {isOnlineSession ? (
                 <>
                   {isOnlineHost && (
@@ -3661,15 +4105,25 @@ export default function App() {
               <>
                 <div className="border-b border-slate-800 pb-4">
                   <p className="text-xs font-medium text-rose-400">
-                    {summary.mode === 'roguelike' || summary.mode === 'coop_roguelike'
-                      ? `${summary.mode === 'coop_roguelike' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Roguelike · Stage ${summary.waveOrStage} (Lv.${summary.finalLevel ?? 1})`
-                      : summary.mode === 'survival' || summary.mode === 'coop_survival'
-                        ? `${summary.mode === 'coop_survival' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Survival · Wave ${summary.waveOrStage}`
-                        : `${summary.mode === 'coop_story' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Story · Stage ${summary.waveOrStage} (${summary.stageTitle})`}
+                    {summary.mode === 'south_park'
+                      ? `South Park · Episode ${summary.waveOrStage} (${summary.stageTitle})${
+                          summary.southParkBoy
+                            ? ` · ${SOUTH_PARK_BOYS[summary.southParkBoy].shortName}`
+                            : ''
+                        }`
+                      : summary.mode === 'roguelike' || summary.mode === 'coop_roguelike'
+                        ? `${summary.mode === 'coop_roguelike' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Roguelike · Stage ${summary.waveOrStage} (Lv.${summary.finalLevel ?? 1})`
+                        : summary.mode === 'survival' || summary.mode === 'coop_survival'
+                          ? `${summary.mode === 'coop_survival' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Survival · Wave ${summary.waveOrStage}`
+                          : `${summary.mode === 'coop_story' ? `${summary.playerCount ?? 2}P Co-Op ` : ''}Story · Stage ${summary.waveOrStage} (${summary.stageTitle})`}
                     {summary.difficulty ? ` · ${getDifficultyConfig(summary.difficulty).label}` : ''}
                   </p>
                   <h2 className="font-display text-4xl font-extrabold text-white mt-0.5">
-                    Fighter Down
+                    {summary.mode === 'south_park' && summary.southParkBoy === 'kenny'
+                      ? 'OMG! They Killed Kenny!'
+                      : summary.mode === 'south_park'
+                        ? 'Respect My Authoritah!'
+                        : 'Fighter Down'}
                   </h2>
                   {(summary.isNewBestScore || summary.isNewBestProgress) && (
                     <p className="mt-1.5 text-xs font-semibold text-amber-400">
@@ -3708,7 +4162,7 @@ export default function App() {
                   <span className="text-slate-200">{summary.finalDamage} DMG</span>
                   <span aria-hidden="true">·</span>
                   <span className="text-slate-200">{summary.finalArmorPct}% Armor</span>
-                  {(summary.transformTier ?? 0) > 1 && (
+                  {summary.mode !== 'south_park' && (summary.transformTier ?? 0) > 1 && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-amber-300">Mode {summary.transformTier}</span>
@@ -3718,7 +4172,7 @@ export default function App() {
               </>
             )}
 
-            {summary.mode === 'dark_souls' ? (
+            {summary.mode === 'dark_souls' || summary.mode === 'south_park' ? (
               <div className="mt-2 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-slate-400">
                   Tracked locally on this device.
@@ -3871,6 +4325,17 @@ export default function App() {
         theme={menuTheme}
         onChange={handleUpdateMenuTheme}
         onClose={() => setThemeModalOpen(false)}
+      />
+
+      <DailyChallengesModal
+        open={!shutdownComplete && dailyModalOpen && gameState === 'TITLE_MENU'}
+        audio={engineRef.current?.audio ?? null}
+        reducedFlashing={isReducedFlashing}
+        onClose={() => {
+          setDailyModalOpen(false);
+          setDailyState(loadDailyChallengesState());
+        }}
+        onStateUpdated={setDailyState}
       />
 
       {!shutdownComplete && shutdownConfirmOpen && gameState === 'TITLE_MENU' && (

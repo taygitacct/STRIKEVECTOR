@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import express, { type Request } from 'express';
 import path from 'node:path';
@@ -132,6 +133,15 @@ async function startServer() {
 
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: getPublicRooms() });
+  });
+
+  app.get('/api/export/itch', (_req, res) => {
+    const zipPath = path.resolve(process.cwd(), 'release', 'strikevector-itch-html5.zip');
+    if (!fs.existsSync(zipPath)) {
+      res.status(404).json({ error: 'itch.io package has not been built yet. Run npm run package:itch.' });
+      return;
+    }
+    res.download(zipPath, 'strikevector-itch-html5.zip');
   });
 
   app.post('/api/shutdown', (req, res) => {

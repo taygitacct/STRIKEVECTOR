@@ -1,17 +1,26 @@
 import type { DarkSoulsControlsConfig, DifficultyId } from './difficulty';
 import type { InputSourceId } from './gamepad';
 import type { DraftOption } from './perks';
-import type { MeleeWeaponId, RangedWeaponId } from './weapons';
+import type {
+  MeleeWeaponId,
+  RangedWeaponId,
+  SouthParkMeleeId,
+  SouthParkRangedId,
+} from './weapons';
 
 export type GameMode =
   | 'survival'
   | 'story'
   | 'roguelike'
   | 'dark_souls'
+  | 'south_park'
   | 'coop_survival'
   | 'coop_story'
   | 'coop_roguelike'
   | 'pvp';
+
+export type SouthParkBoyId = 'stan' | 'kyle' | 'cartman' | 'kenny';
+export type MusicPreference = 'arcade' | 'ironmouse';
 
 export type FighterColorId = 'cyan' | 'red' | 'green' | 'yellow' | 'violet' | 'orange';
 
@@ -54,6 +63,7 @@ export type FighterAction =
   | 'roll'
   | 'flask'
   | 'block'
+  | 'powerup'
   | 'light1'
   | 'light2'
   | 'light3'
@@ -140,6 +150,9 @@ export interface StageConfig {
   hasBoss: boolean;
   isDarkSouls?: boolean;
   isBonfireFloor?: boolean;
+  isSouthPark?: boolean;
+  hasSnow?: boolean;
+  southParkThemeId?: string;
   diabloSeed?: number;
 }
 
@@ -151,6 +164,8 @@ export interface BossHudInfo {
   hp: number;
   maxHp: number;
   accentHex?: string;
+  isShielded?: boolean;
+  shieldRatio?: number;
 }
 
 export type RewardEventKind = 'wave' | 'stage' | 'level' | 'boss' | 'jackpot' | 'streak' | 'milestone';
@@ -201,6 +216,9 @@ export interface PlayerHudInfo {
   transformTier?: number;
   transformName?: string;
   souls?: number;
+  southParkBoy?: SouthParkBoyId;
+  southParkMelee?: SouthParkMeleeId;
+  southParkRanged?: SouthParkRangedId;
 }
 
 export interface DraftPromptState {
@@ -215,6 +233,10 @@ export interface RunOptions {
   mode: GameMode;
   difficulty?: DifficultyId;
   darkSoulsControls?: DarkSoulsControlsConfig;
+  southParkBoy?: SouthParkBoyId;
+  southParkMelee?: SouthParkMeleeId;
+  southParkRanged?: SouthParkRangedId;
+  musicPreference?: MusicPreference;
   playerCount?: PlayerSlot;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
@@ -270,6 +292,7 @@ export interface RunSummary {
   mode: GameMode;
   difficulty?: DifficultyId;
   victory?: boolean;
+  southParkBoy?: SouthParkBoyId;
   playerCount?: number;
   kills: number;
   score: number;
@@ -326,12 +349,20 @@ export interface LocalRecords {
   darkSoulsBestFloor: number;
   darkSoulsBestScore: number;
   darkSoulsClears: number;
+  southParkBestStage: number;
+  southParkBestKills: number;
+  southParkBestScore: number;
   bestCombo: number;
   lifetimeKills: number;
   muted: boolean;
   reducedFlashing: boolean;
   difficulty: DifficultyId;
   darkSoulsControls: DarkSoulsControlsConfig;
+  southParkBoy: SouthParkBoyId;
+  southParkMelee: SouthParkMeleeId;
+  southParkRanged: SouthParkRangedId;
+  southParkAutoLoadout: boolean;
+  musicPreference: MusicPreference;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
   playerColors?: FighterColorId[];

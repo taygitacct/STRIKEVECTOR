@@ -1,110 +1,117 @@
-# STRIKEVECTOR
+# STRIKEVECTOR — GPU Stick Fighter
 
-**Author:** Gemini
-
-High-FPS WebGL2 procedural vector stick-figure fighting game built with React 19, PixiJS 8, and TypeScript. Features inverse-kinematics stick rigs, hitstop combat juice, 8 game modes, 4 difficulty tiers, 10 transformation forms, creator & Dark Souls boss encounters, live MMTM reactive visuals, and full main-menu UI color theming.
+A high-FPS WebGL2 procedural vector stick-fighter built with React, TypeScript, PixiJS v8, and Web Audio synthesis. Features procedural inverse-kinematics (IK) combat, hitstop & camera shake juice, weapon arsenals, 10-tier DBZ-style player transformations, creator boss cinematics, a Daily Challenges Gacha vault, an Ironmouse-inspired gothic opera soundtrack mode, and a complete **South Park Mode**.
 
 ---
 
-## Game Modes
+## Key Features
 
-- **Story** — Endless stage progression across themed arenas with escalating wave density, stage-changing procedural graffiti backdrops, and creator boss encounters.
-- **Survival** — Continuous multi-wave arena endurance with progressive enemy scaling and jackpot drops.
-- **Roguelike** — Draftable perks, stat upgrades, and weapon/trigger synergies between escalating combat stages.
-- **Dark Souls Mode** — 30-floor Diablo-style darker procedural dungeon gauntlet facing 1–2 high-threat Abyssal foes per floor (Hollows, Dread Knights, Gargoyles) and major bosses on Floors 10, 20, and 30. Ranged weapons are disabled; features stamina management, Estus Flasks, Parries, Ripostes, Jump Back / Backstep-or-Roll dodges, and a dynamically escalating Symphonic OST.
-- **Local Co-op (Story / Survival / Roguelike)** — Two-player shared-screen co-op with revive mechanics and controller/keyboard split bindings.
-- **Versus (PvP)** — Local or online head-to-head stick-fighter rounds.
-- **Online Multiplayer** — Room creation, public lobby browser, WebSocket match sync, and Firebase-backed profiles/leaderboards.
-
----
-
-## Difficulty & Scaling
-
-- **4 Difficulty Tiers**:
-  - **Easy** — Original baseline HP and damage (`1.0x` HP / `1.0x` DMG)
-  - **Medium** — `+35%` enemy HP, `+25%` damage, brisker windups
-  - **Hard** — `+85%` enemy HP, `+60%` damage, aggressive elites
-  - **Impossible** — `+165%` enemy HP, `+115%` damage, relentless AI
-- **Alternating 5/8 Threat Scaling (All Modes)** — Every alternating 5 and 8 levels/stages (`5, 13, 18, 26, 31, 39...`), enemies gain **`+5%` HP** and **`+7%` Damage** with **no speed bump**, announced by a `THREAT TIER UP` callout.
-- **Longer Story & Roguelike Waves** — Enemy counts scale upward per level for denser, longer combat encounters.
+### Game Modes
+- **Survival & Co-Op Survival**: Endless escalating waves with stage transitions, stat pickups, jackpot slots, and creator boss showdowns.
+- **Story & Co-Op Story**: Multi-stage progression through themed arenas culminating in boss encounters.
+- **Roguelike & Co-Op Roguelike**: Draftable perks and cursed/legendary build modifiers between stages.
+- **Dark Souls Gauntlet**: 30-floor Abyss climb featuring stamina-governed combat, Estus Flask charges, shield blocking, dodge rolls/backsteps, parry ripostes, and three Abyssal Lords (*Vaelor, Ashen Warden*; *Obsidian Executioner*; *Malakor, Abyssal Sovereign*), backed by an escalating symphonic soundtrack.
+- **South Park Mode**: Complete standalone construction-paper mode with no MMTM, DBZ, Souls, or Roguelike overlays—just pure Season 1–current South Park combat, snowstorms, banjo grooves, and **City Surge**.
+- **Local PvP**: Multi-slot keyboard + Xbox/PlayStation/XInput controller fighting with round-based scoring.
 
 ---
 
-## Combat, Weapons & Transformations
-
-- **Melee Weapons**: `Katana Blade`, `Kinetic Bo Staff`, `Storm Parasol`, `Twin Vector Daggers`, `Vector Fists`.
-- **Ranged Weapons** *(disabled in Dark Souls Mode)*: `Dual Vector Pistols`, `Pulse Submachine Gun`, `Scatter Vector Shotgun`.
-- **10 DBZ-Style Transformation Modes** — As your fighter grows in level, stage, kills, perks, and stats, a dramatic transformation sequence pauses action as you ascend from **I: Base Vector** through **II: Latent Spark**, **III: Kaioken Surge**, **IV–VI: Super Vector I–III**, **VII: Vector Mystic**, **VIII: Prism God**, **IX: Ultra Instinct**, and **X: Omni Ascendant** with growing glowing hair, color-matched or prism-shifting ki auras, bio-electric lightning arcs, orbiting orbs, and halo wings.
-- **Anime Stick Fighter Outlines** — Medium black ink borders applied across all player rigs, limbs, heads, and enemy silhouettes.
-- **Floating Damage Indicators** — Plain numbers for standard hits, `!` for critical hits, `!!` for overcrits, and `>>` for piercing attacks/projectiles.
-- **Milestone Jackpot Color Explosions** — Hitting random kill, HP, armor, and combo milestones triggers an expanded slot-machine jackpot celebration with a multi-color burst and foreground color rain.
-
----
-
-## Boss Roster
-
-- **12 Creator Stage Bosses** (each with custom headgear/gear silhouettes, color palettes, spawn quotes, and signature specials):
-  - **Ironmouse** (Twitch) · **Zentreya** (Twitch) · **Shylily** (Twitch) · **Asmongold** (Twitch/Kick) · **Lord Kebun** (Kick/Twitch) · **Buddha** (Kick/Twitch) · **BurntPeanut** (Twitch/YouTube) · **Mr. Checkbook** (YouTube) · **X-Elixir** (Kick/Twitch) · **Queso-Load** (Twitch/YouTube) · **iShowSpark** (YouTube) · **Moist-Blade** (YouTube/Twitch)
-- **3 Dark Souls Abyss Bosses**:
-  - **Floor 10**: *Vaelor, Ashen Warden*
-  - **Floor 20**: *Obsidian Executioner*
-  - **Floor 30**: *Malakor, Abyssal Sovereign* (leads into the Dark Souls Mode victory & "More Bosses Coming Soon" epilogue screen)
-
----
-
-## Visuals, Audio & Customization
-
-### Main Menu Color Theme Customizer
-- Accessible via the **Theme** button (`Palette` icon) in the top-right header of the Main Menu.
-- **7 Built-in Presets**: `Midnight Vector`, `Obsidian Crimson`, `Cyber Violet`, `Emerald Synth`, `Amber Terminal`, `Glacier Slate`, and `Parchment Daylight`.
-- **14 Live Color Controls + Opacity Slider**:
-  - *Surfaces & Borders*: Menu Shell, Section Cards, Inputs & Boxes, Borders & Lines + Menu Shell Opacity (`55%–98%`)
-  - *Typography*: Headings, Body Labels, Muted Hints
-  - *Accents & Actions*: Primary Accent, Primary CTA Text, Secondary Accent
-  - *Tabs & Controls*: Active Tab Fill, Active Tab Text, Control Fill, Control Text
-- **Randomize** (harmonized procedural palette generator) & **Reset**, persisted automatically in `localStorage` (`strikevector_menu_theme_v1`).
-
-### MMTM Reactive Theater Visuals
-- Rendered as a full-screen diffused overlay positioned strictly between the stage backdrop/graffiti and the foreground floor cutoff.
-- **Modes**: `Theater` (Ambient Edge Wash, Soft Radial Glow, Solid Diffused), `Music` (20 audio-reactive patterns & spirals), and `VU Meter` (10 styles including LED bars, ribbons, circular meters, and spiral meters).
-- **Dynamic Mode Toggle** — Automatically cycles across curated MMTM effects every **2.5 minutes** (`150s`).
-- **Continuous Floating Particles** — Color-shifting upward ambient particles rising from the bottom edge of the browser window across menus and arenas.
-
-### Accessibility & Audio
-- **Reduced Flashing Toggle** — Strips upward floating particles, disables MMTM overlays, softens bright flashes, and lowers overall arena color intensity/brightness.
-- **8-Bit Arcade Playlist (8 Tracks)** — Shuffled playback combining the original tracks plus 6 custom arcade-style MP3 tracks (`arcade-01` through `arcade-06`).
-- **Procedural Symphonic OST (Dark Souls Mode)** — Real-time Web Audio orchestral synthesis (strings, brass, timpani, choir swells) that escalates in tempo and intensity from Floor 1 to Floor 30.
+### South Park Mode
+- **4 Playable Boys** (each with unique stats, quotes, ko-lines, and custom construction-paper rigs):
+  - **Stan Marsh**: Balanced 4th Grader — *Sword of a Thousand Truths* & *Jimbo’s "Coming Right For Us!" Boomstick*
+  - **Kyle Broflovski**: Quick & fiery striker — *High Jew Elf King’s Staff* & *"Kick the Baby!" Ike Cannon*
+  - **Eric Cartman**: Big-boned tank — *Authoritah! Police Nightstick* & *Cheesy Poofs Mega-Blaster*
+  - **Kenny McCormick**: Orange-parka daredevil — *Mysterion’s Nocturnal Sai* & *Anime Ninja Shuriken Barrage*
+- **Dedicated South Park Weapon Loadout Menu**: Replaces the standard melee/ranged selector with episode-inspired melee and ranged weapons (mix-and-match or auto-equip signature sets).
+- **142+ Character Roster Across Seasons 1–Current** (`71` regular enemies, `25` Celebrity Mini-Bosses, `42` Townsfolk/Monster/Celebrity Bosses, plus the `4` boys):
+  - **Students & Kids**: Butters, Wendy, Bebe, Craig, Tweek, Clyde, Tolkien, Jimmy (crutches), Timmy (wheelchair), Ike, Scott Malkinson, Pip, Damien, Nathan & Mimsy, Goth Kids, 6th Graders, Mysterion, The Coon, Mintberry Crunch, AWESOM-O 4000, Cred Hypebeast.
+  - **Faculty, Parents & Townsfolk**: Mr. Garrison & Mr. Hat, Mr. Mackey, Principal Victoria, Ms. Choksondik, Strong Woman, Ms. Crabtree, Randy (Tegridy Farms), Sharon, Shelly, Gerald (Skankhunt42), Liane Cartman, Stephen Stotch, Stuart & Carol McCormick, Chef, Jimbo & Ned, Skeeter, Tuong Lu Kim (City Wok), Father Maxi, Big Gay Al, Mr. Slave, Towelie, Terrance & Phillip, Ugly Bob, Mr. Hankey, Underpants Gnome, Grey Visitor, Scuzzlebutt, Starvin’ Marvin, Crab People, Woodland Critters, Jenkins the Griefer, Member Berries.
+  - **Townsfolk, Supernatural & Kaiju Bosses**: PC Principal, Bat Dad, President Garrison, Sheila Broflovski, Mayor McDaniels, Officer Barbrady, Sgt. Harrison Yates, Dr. Mephesto, Professor Chaos, Darth Chef, Santa Claus, Jesus Christ, Mecha-Streisand, ManBearPig, Cthulhu, Satan, Crab Emperor.
+  - **Celebrity Cameos, Mini-Bosses & Bosses**: Tom Cruise, Kanye West (Gay Fish), Mickey Mouse (CEO), Mel Gibson, Jeff Bezos, Russell Crowe, Rob Reiner, Caitlyn Jenner, David Blaine, Snooki, Mark Zuckerberg, Jennifer Lopez (Mitch Conner), Paris Hilton, Bono, Saddam Hussein, Michael Jackson (Dead Celebrities Plane Captain), Barack Obama, Bill Clinton, Slash (Vunter Slaush), Honey Boo Boo & Mama June, George Clooney, Michael Buffer, Prince Harry & Meghan, Cesar Millan, Ozzy Osbourne, Farrah Fawcett, Billy Mays, Patrick Swayze, David Carradine, Walter Cronkite & Ed McMahon, John Travolta, R. Kelly, Tiger Woods, Charlie Sheen, Martha Stewart, Jared Fogle, Sally Struthers, George Lucas, Steven Spielberg, Oprah Winfrey, Phil Collins, Robert Smith, Elton John, Ben Affleck, Alec Baldwin, PewDiePie, Lorde (Randy), and Korn.
+- **10 Themed Stages (with Snow & Blizzard Effects)**: *South Park Bus Stop (Snow)*, *South Park Elementary*, *Stark’s Pond (Blizzard)*, *Dead Celebrities Purgatory Plane*, *City Wok & City Wall*, *200 Celebrity Lawsuit Compound*, *Tegridy Farms (Winter)*, *Imaginationland Gate (Snow)*, *Casa Bonita Cliff*, and *Hall of Super Best Friends*.
+- **Clean Construction-Paper Visuals & City Surge**:
+  - White snowflake particles and matte construction-paper weapon/projectile colors (no neon glow lines or laser sights).
+  - Top-left HUD displays the active boy's full name (*Stan Marsh*, *Kyle Broflovski*, *Eric Cartman*, *Kenny McCormick*) and theme color.
+  - **City Surge** replaces *Vector Surge* with **ORDER READY** indicators, **City Wok Jackpot** / **City Surge Fever** banners, and randomized Tuong Lu Kim / City Wok callouts on activation.
+- **Original South Park-Style Audio**: Bouncy `130 BPM` Colorado banjo & slap-bass loop with custom slapstick hit sound effects.
 
 ---
 
-## Controls
+### Transformations & Creator Boss Cinematics
+- **10-Tier Super Saiyan Player Transformations**: Ascending forms from *Base Vector (I)* through *Super Vector I–III*, *Vector Mystic*, *Prism God*, *Ultra Instinct*, and *Omni Ascendant (X)* with escalating spiked hair, bio-electric lightning, orbiting orbs, and spectral halo wings.
+- **Transformation Power-Up Sequence**: `2.1s` dramatic freeze-frame pause (`0.65s` with Reduced Flashing), wide-stance flexed-arms power-up pose, descending sky beam of light, camera zoom/focus, invulnerability window, and `+45` energy surge.
+- **12 YouTube / Kick / Twitch Creator Bosses**: *Ironmouse*, *Zentreya*, *Shylily*, *Asmongold*, *Lord Kebun*, *Buddha*, *BurntPeanut*, *Mr. Checkbook*, *X-Elixir*, *Queso-Load*, *iShowSpark*, and *Moist-Blade*.
+- **Boss Entrance & Spawn Shield**: `2.05s` sky-beam entrance cinematic (`0.65s` with Reduced Flashing) plus a temporary protective barrier (`4.0s` for major bosses, `1.6s` for South Park Celebrity Mini-Bosses) with deflection sparks and a live shield meter on the boss bar so players can see the boss's design before bursting them down.
 
-### Standard Modes
-- **Move**: `A` / `D` or `←` / `→`
-- **Jump**: `W` / `↑` / `Space`
-- **Light Attack**: `J`
-- **Heavy / Air Slam**: `K`
-- **Dash / Dodge**: `L` / `Shift`
-- **Block / Parry**: `S` / `↓`
-- **Shoot / Ranged**: `I` / `U`
-- **Special**: `O`
-- *(Full Xbox / PlayStation / Generic Gamepad support included)*
+---
 
-### Dark Souls Mode (Customizable in Main Menu)
-- **Schemes**: `Souls Shoulder` or `Classic Backstep`
-- **Dodge Style**: `Jump Back Only` or `Backstep + Dodge Roll`
-- **Auto-Face Nearest Enemy**: Toggleable
-- **Estus Flask Key**: Configurable (`Q`, `R`, or `U`)
+### Daily Challenges & Gacha Point Bank
+- **Daily Challenges Modal (`DailyChallengesModal`)**: 4 seeded daily missions across kills, boss takedowns, max combos, high scores, Survival waves, Story/Roguelike stages, Dark Souls floors, and South Park stages.
+- **60-Day History Archive**: Previous days automatically roll into a persistent History tab so any completed but unclaimed challenges can still be collected later.
+- **3-Reel Casino/Gacha Multiplier & Point Bank**: Claiming any completed challenge spins a 3-reel slot machine (`1x` payout, `1.5x` Double Pair, `2x` Mega Match, `3x` Triple `777` Jackpot). Completing all 4 daily challenges unlocks a **Full-House Daily Jackpot Spin** (`350` base pts × up to `3x`). Points accumulate in an animated **Daily Point Bank** saved in `localStorage` for the upcoming Unlock Shop.
+
+---
+
+### Soundtrack & Visual Customization
+- **Music Style Toggle**: Switch between the **Arcade** soundtrack and an **Ironmouse-Inspired** `136 BPM` D harmonic minor Gothic Opera / Idol-Synth Pop track (baroque harpsichord arpeggios, driving synth bass, coloratura soprano vocal synth with vibrato, and idol-rock drums).
+- **Standard Arsenal**: 5 Melee styles (*Katana Blade*, *Kinetic Bo Staff*, *Storm Parasol*, *Twin Vector Daggers*, *Vector Fists*) & 3 Ranged firearms (*Dual Vector Pistols*, *Pulse Submachine Gun*, *Scatter Vector Shotgun*).
+- **MMTM Engine & Menu Themes**: Theater wash, music-reactive spirals, VU meters, and customizable UI themes (automatically paused in South Park Mode to preserve the pure paper-cut aesthetic).
+
+---
+
+## Tech Stack & Project Structure
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, PixiJS v8 (WebGL2/WebGPU), Lucide Icons, Motion
+- **Audio**: Procedural Web Audio API synthesizer (`src/game/audio.ts`) + HTML5 BGM track queue
+- **Backend / Sync**: Express (`server.ts`), Drizzle ORM + PostgreSQL (`src/db/`), WebSocket multiplayer/relay support, Firebase config (`firebase-applet-config.json`)
+- **Core Game Modules (`src/game/`)**:
+  - `engine.ts` — Main game loop, physics, combat hitboxes, particles, cinematics, AI, and HUD snapshots
+  - `rig.ts` — Procedural vector stick-fighter & South Park construction-paper character renderer
+  - `southPark.ts` — Complete South Park character specs, celebrity cameos, bosses, mini-bosses, and 10 stage themes
+  - `dailyChallenges.ts` — Seeded daily mission generator, 60-day rollover history, and gacha slot payout logic
+  - `transformations.ts` — 10-tier DBZ-inspired transformation progression
+  - `bosses.ts` — Creator Bosses & Dark Souls Abyssal Lords
+  - `weapons.ts` — Standard and South Park melee/ranged weapon definitions
+  - `audio.ts` — Sound effects, Dark Souls symphonic engine, Ironmouse gothic-pop beat, and South Park banjo loop
 
 ---
 
 ## Development & Packaging
 
+### Prerequisites
+- Node.js 20+ and npm (or Bun)
+
+### Commands
 ```bash
+# Install dependencies
 npm install
-npm run dev          # Starts Vite + Express dev server on port 3000
-npm run lint         # TypeScript check (tsc --noEmit)
-npm run build        # Production frontend bundle
-npm run build:server # Production Express/WebSocket server bundle
-npm run package:win  # Builds portable Windows x64 package in release/
+
+# Run full-stack development server (port 3000)
+npm run dev
+
+# Type-check with TypeScript
+npm run lint
+
+# Build production client bundle
+npm run build
+
+# Build production server bundle
+npm run build:server
+
+# Package standalone static HTML5 build for itch.io
+npm run package:itch
+
+# Package Windows desktop release
+npm run package:win
 ```
+
+---
+
+## Controls (Default Keyboard / Gamepad)
+- **Move**: `A` / `D` or `Left Stick`
+- **Jump**: `W` / `Space` or `A` / `Cross`
+- **Light Melee Combo**: `J` or `X` / `Square`
+- **Heavy Strike / Air Slam**: `K` or `Y` / `Triangle`
+- **Ranged Fire**: `L` / `F` or `B` / `Circle`
+- **Dash / Dodge**: `Shift` / `Left Bumper`
+- **Vector Surge / City Surge**: `U` / `R` or `Right Trigger`
+- **Dark Souls Mode**: Supports shoulder-button Souls controls (`RB`/`RT`/`LB`/`LT`), Estus Flask healing, parry/riposte, and backstep/roll options.

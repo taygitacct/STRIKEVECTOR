@@ -1,3 +1,4 @@
+import { SOUTH_PARK_STAGE_THEMES } from './southPark';
 import type { HazardDef, PlatformDef, StageConfig, StagePalette } from './types';
 
 export const STAGE_THEMES: StagePalette[] = [
@@ -319,4 +320,55 @@ export function buildPvpStage(themeIndex: number): StageConfig {
     hasBoss: false,
   };
 }
+
+export function buildSouthParkStage(stageNumber: number): StageConfig {
+  const safeStage = Math.max(1, stageNumber);
+  const themeIdx = (safeStage - 1) % SOUTH_PARK_STAGE_THEMES.length;
+  const theme = SOUTH_PARK_STAGE_THEMES[themeIdx];
+  const variant = (safeStage - 1) % 3;
+
+  let platforms: PlatformDef[];
+  if (variant === 0) {
+    platforms = [
+      { x: 185, y: 502, w: 250, h: 16, oneWay: true },
+      { x: 925, y: 502, w: 250, h: 16, oneWay: true },
+      { x: 540, y: 392, w: 280, h: 16, oneWay: true },
+    ];
+  } else if (variant === 1) {
+    platforms = [
+      { x: 130, y: 515, w: 230, h: 16, oneWay: true },
+      { x: 545, y: 445, w: 270, h: 16, oneWay: true },
+      { x: 1000, y: 515, w: 230, h: 16, oneWay: true },
+    ];
+  } else {
+    platforms = [
+      { x: 460, y: 512, w: 440, h: 16, oneWay: true },
+      { x: 150, y: 405, w: 230, h: 16, oneWay: true },
+      { x: 980, y: 405, w: 230, h: 16, oneWay: true },
+    ];
+  }
+
+  const hasBoss = safeStage % 2 === 0;
+  const enemyCount = hasBoss
+    ? 6 + Math.min(8, Math.floor(safeStage * 0.9))
+    : 9 + Math.min(16, Math.round(safeStage * 1.9));
+
+  return {
+    stageNumber: safeStage,
+    themeIndex: themeIdx,
+    title: theme.title,
+    palette: theme.palette,
+    arenaWidth: ARENA_WIDTH,
+    arenaHeight: ARENA_HEIGHT,
+    floorY: FLOOR_Y,
+    platforms,
+    hazards: [],
+    enemyCount,
+    hasBoss,
+    isSouthPark: true,
+    hasSnow: theme.hasSnow,
+    southParkThemeId: theme.id,
+  };
+}
+
 

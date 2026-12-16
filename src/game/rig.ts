@@ -1,8 +1,9 @@
 import { Graphics } from 'pixi.js';
 import type { BossAccessoryKind } from './bosses';
+import type { SouthParkCharacterSpec } from './southPark';
 import { getTransformSpecByTier } from './transformations';
 import type { EnemyArchetype, FighterAction } from './types';
-import type { MeleeWeaponId, RangedWeaponId } from './weapons';
+import type { MeleeWeaponId, RangedWeaponId, SouthParkMeleeId } from './weapons';
 
 export interface Vec2 {
   x: number;
@@ -27,9 +28,11 @@ export interface StickAppearance {
   archetype?: EnemyArchetype | 'player';
   meleeWeapon?: MeleeWeaponId;
   rangedWeapon?: RangedWeaponId;
+  southParkMelee?: SouthParkMeleeId;
   gunFlashTimer?: number;
   transformTier?: number;
   bossAccessory?: BossAccessoryKind;
+  southParkSpec?: SouthParkCharacterSpec;
   isDarkSouls?: boolean;
   reducedFlashing?: boolean;
 }
@@ -480,6 +483,24 @@ export function computeTargetPose(
         },
       };
     }
+
+    case 'powerup': {
+      // Iconic Super Saiyan wide-stance roar: legs planted apart, knees bent, chest arched, arms flexed up
+      const shakeX = Math.sin(time * 54) * 2.4;
+      const shakeY = Math.cos(time * 47) * 2.2;
+      return {
+        activeLimb: null,
+        target: {
+          pelvisOffsetY: -27 + Math.sin(time * 28) * 1.4,
+          torsoLean: -0.22,
+          headTilt: -0.32,
+          frontHand: { x: 25 + shakeX, y: -38 + shakeY },
+          backHand: { x: -24 - shakeX, y: -38 - shakeY },
+          frontFoot: { x: 24, y: 27 },
+          backFoot: { x: -24, y: 27 },
+        },
+      };
+    }
   }
 }
 
@@ -571,6 +592,27 @@ export function updateRigAndDraw(
     backFoot: backLeg.end,
   };
 
+  // Dedicated South Park construction-paper character renderer
+  if (appearance.southParkSpec) {
+    drawSouthParkCharacter(
+      g,
+      rig,
+      x,
+      y,
+      facing,
+      action,
+      actionProgress,
+      runPhase,
+      time,
+      appearance,
+      appearance.southParkSpec,
+      flashWhite,
+      isBlocking,
+      isWindup,
+    );
+    return;
+  }
+
   // Update trailing headband / scarf Verlet ribbon
   if (appearance.archetype === 'player' || appearance.archetype === 'boss') {
     const anchorX = head.x - facing * 5 * s;
@@ -653,6 +695,26 @@ export function updateRigAndDraw(
       : appearance.glowColor;
   const auraCoreColor =
     transformSpec && transformSpec.whiteTipHighlight ? 0xf8fafc : activeAuraColor;
+
+  if (action === 'powerup' && !reducedFlash) {
+    const surgePulse = 1 + Math.sin(time * 22) * 0.16;
+    const surgeCol = appearance.glowColor;
+    glowG.ellipse(x, y - 2 * s, 40 * s * surgePulse, 10 * s).stroke({
+      width: 3.4 * s,
+      color: surgeCol,
+      alpha: 0.9,
+    });
+    glowG.ellipse(x, y - 2 * s, 26 * s * surgePulse, 6 * s).fill({
+      color: 0xffffff,
+      alpha: 0.48,
+    });
+    for (let si = 0; si < 5; si++) {
+      const sx = x + Math.sin(time * 18 + si * 1.4) * 28 * s;
+      const syBottom = y - 8 * s - ((time * 140 + si * 32) % (86 * s));
+      glowG.moveTo(sx, syBottom).lineTo(sx, syBottom - 18 * s);
+      glowG.stroke({ width: 2.4 * s, color: si % 2 === 0 ? 0xffffff : surgeCol, alpha: 0.8, cap: 'round' });
+    }
+  }
 
   if (transformSpec && transformSpec.tier >= 2) {
     const auraAlpha = transformSpec.auraIntensity * 0.46 * glowIntensity;
@@ -1001,7 +1063,7 @@ export function updateRigAndDraw(
       g.poly([head.x + 7 * s, head.y - 6 * s, head.x + 13 * s, head.y - 20 * s, head.x + 1 * s, head.y - 9 * s]).fill({ color: 0x38bdf8 });
     } else if (acc === 'bald_crown_greatsword') {
       // Asmongold: Shiny bald head glint + crooked gold crown + giant greatsword
-      g.arc(head.x - 2 * s, head.y - 3 * s, 4 * s, -2.5, -0.7).stroke({ width: 2 * s, color: 0xffffff, alpha: 0.95 });
+      g.beginPath().arc(head.x - 2 * s, head.y - 3 * s, 4 * s, -2.5, -0.7).stroke({ width: 2 * s, color: 0xffffff, alpha: 0.95 });
       g.poly([
         head.x - 6 * s, head.y - 8 * s,
         head.x - 7 * s, head.y - 16 * s,
@@ -1245,9 +1307,9 @@ export function updateRigAndDraw(
         shieldX - facing * 4 * s, shieldY + 6 * s,
       ]).stroke({ width: 2.6 * s, color: 0x94a3b8, alpha: 0.95 });
     } else {
-      glowG.arc(shieldX, shieldY, 24 * s, facing > 0 ? -1.1 : Math.PI - 1.1, facing > 0 ? 1.1 : Math.PI + 1.1);
+      glowG.beginPath().arc(shieldX, shieldY, 24 * s, facing > 0 ? -1.1 : Math.PI - 1.1, facing > 0 ? 1.1 : Math.PI + 1.1);
       glowG.stroke({ width: 4 * s, color: activeAuraColor, alpha: 0.85 * glowIntensity, cap: 'round' });
-      g.arc(shieldX, shieldY, 24 * s, facing > 0 ? -1.1 : Math.PI - 1.1, facing > 0 ? 1.1 : Math.PI + 1.1);
+      g.beginPath().arc(shieldX, shieldY, 24 * s, facing > 0 ? -1.1 : Math.PI - 1.1, facing > 0 ? 1.1 : Math.PI + 1.1);
       g.stroke({ width: 2.2 * s, color: 0xe0f2fe, alpha: 0.95, cap: 'round' });
     }
   }
@@ -1402,3 +1464,689 @@ export class VerletRagdoll {
     g.circle(n[0].x, n[0].y, 8 * this.scale).fill({ color: this.color, alpha });
   }
 }
+
+function drawSouthParkCharacter(
+  g: Graphics,
+  rig: RigState,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  action: FighterAction,
+  actionProgress: number,
+  runPhase: number,
+  time: number,
+  appearance: StickAppearance,
+  sp: SouthParkCharacterSpec,
+  flashWhite: boolean,
+  isBlocking: boolean,
+  isWindup: boolean,
+): void {
+  const s = appearance.scale * (sp.heightMult || 1);
+  const wMul = sp.widthMult || 1;
+  const ink = 0x0a0a0d;
+  const lineW = 2.2 * s;
+  const waddle = action === 'run' ? Math.sin(runPhase * 2) * 3.2 * s : 0;
+  const hopY = action === 'run' ? Math.abs(Math.cos(runPhase)) * 4.5 * s : 0;
+  const bodyY = y - hopY;
+
+  const skin = flashWhite ? 0xffffff : sp.skinColor;
+  const coat = flashWhite ? 0xffffff : sp.coatColor;
+  const pants = flashWhite ? 0xffffff : sp.pantsColor;
+  const hat = flashWhite ? 0xffffff : sp.hatColor;
+  const accent = flashWhite ? 0xffffff : sp.accentColor;
+
+  // 1. Short stubby legs & rounded black boots
+  const leftFootX = x - 8 * s * wMul + (action === 'run' ? Math.sin(runPhase) * 7 * s : 0);
+  const rightFootX = x + 8 * s * wMul - (action === 'run' ? Math.sin(runPhase) * 7 * s : 0);
+  const bootY = y - 2 * s;
+
+  // Pants base
+  g.rect(x - 13 * s * wMul, bodyY - 22 * s, 26 * s * wMul, 14 * s)
+    .fill({ color: pants })
+    .stroke({ width: lineW, color: ink });
+  g.ellipse(leftFootX, bootY, 8.5 * s, 4.2 * s).fill({ color: 0x111827 }).stroke({ width: lineW * 0.85, color: ink });
+  g.ellipse(rightFootX, bootY, 8.5 * s, 4.2 * s).fill({ color: 0x111827 }).stroke({ width: lineW * 0.85, color: ink });
+
+  // 1b. Wheelchair (Timmy) behind legs & torso
+  if (sp.mobility === 'wheelchair') {
+    const wcCol = flashWhite ? 0xffffff : 0x94a3b8;
+    const tireCol = flashWhite ? 0xffffff : 0x18181b;
+    g.roundRect(x - facing * 17 * s, bodyY - 40 * s, 5 * s, 26 * s, 2 * s)
+      .fill({ color: 0x334155 })
+      .stroke({ width: 1.6 * s, color: ink });
+    g.roundRect(x - 16 * s, bodyY - 20 * s, 32 * s, 6 * s, 2 * s)
+      .fill({ color: wcCol })
+      .stroke({ width: 1.5 * s, color: ink });
+    // Main spoke wheel
+    g.circle(x - facing * 8 * s, bodyY - 12 * s, 12 * s)
+      .stroke({ width: 3.4 * s, color: tireCol });
+    g.circle(x - facing * 8 * s, bodyY - 12 * s, 9.5 * s)
+      .stroke({ width: 1.5 * s, color: wcCol });
+    // Front caster wheel
+    g.circle(x + facing * 13 * s, bodyY - 4 * s, 4 * s)
+      .fill({ color: wcCol })
+      .stroke({ width: 1.5 * s, color: tireCol });
+  }
+
+  // Cape behind torso if superhero/boss
+  if (
+    sp.prop === 'chaos_tinfoil' ||
+    sp.prop === 'mysterion_cape' ||
+    sp.prop === 'mintberry_helm' ||
+    sp.prop === 'cthulhu' ||
+    sp.prop === 'darth_chef'
+  ) {
+    const capeCol =
+      sp.prop === 'chaos_tinfoil'
+        ? 0x16a34a
+        : sp.prop === 'mysterion_cape'
+          ? 0x4c1d95
+          : sp.prop === 'mintberry_helm'
+            ? 0x6d28d9
+            : sp.prop === 'cthulhu'
+              ? 0x064e3b
+              : 0x0f172a;
+    g.poly([
+      x - facing * 8 * s,
+      bodyY - 48 * s,
+      x - facing * (28 + Math.sin(time * 9) * 4) * s,
+      bodyY - 12 * s,
+      x + facing * 8 * s,
+      bodyY - 14 * s,
+    ])
+      .fill({ color: flashWhite ? 0xffffff : capeCol })
+      .stroke({ width: lineW, color: ink, join: 'round' });
+  }
+
+  // 2. Construction-paper trapezoid torso/coat
+  const torsoTopW = 14 * s * wMul;
+  const torsoBotW = 19 * s * wMul;
+  const torsoTopY = bodyY - 46 * s;
+  const torsoBotY = bodyY - 16 * s;
+
+  if (sp.prop === 'towelie_body') {
+    // Tall rectangular blue bath towel body
+    g.roundRect(x - 16 * s, bodyY - 72 * s, 32 * s, 58 * s, 4 * s)
+      .fill({ color: coat })
+      .stroke({ width: lineW, color: ink });
+    g.rect(x - 15 * s, bodyY - 24 * s, 30 * s, 4 * s).fill({ color: 0xf8fafc });
+    g.rect(x - 15 * s, bodyY - 64 * s, 30 * s, 4 * s).fill({ color: 0xf8fafc });
+  } else if (sp.prop === 'awesomo_box') {
+    // Painted cardboard robot box torso
+    g.rect(x - 21 * s, bodyY - 52 * s, 42 * s, 38 * s)
+      .fill({ color: coat })
+      .stroke({ width: lineW, color: ink });
+    g.rect(x - 10 * s, bodyY - 44 * s, 20 * s, 14 * s)
+      .fill({ color: 0xe2e8f0 })
+      .stroke({ width: 1.5 * s, color: ink });
+    g.circle(x - 4 * s, bodyY - 37 * s, 2.5 * s).fill({ color: 0xef4444 });
+    g.circle(x + 4 * s, bodyY - 37 * s, 2.5 * s).fill({ color: 0x22c55e });
+  } else if (sp.prop === 'member_berries') {
+    // Cluster of floating purple berries!
+    const clusterOffsets = [
+      { dx: -11, dy: -46 },
+      { dx: 11, dy: -46 },
+      { dx: 0, dy: -56 },
+      { dx: -8, dy: -32 },
+      { dx: 8, dy: -32 },
+    ];
+    for (const c of clusterOffsets) {
+      g.circle(x + c.dx * s, bodyY + c.dy * s, 10 * s)
+        .fill({ color: skin })
+        .stroke({ width: lineW * 0.85, color: ink });
+    }
+  } else {
+    g.poly([
+      x - torsoTopW + waddle * 0.2,
+      torsoTopY,
+      x + torsoTopW + waddle * 0.2,
+      torsoTopY,
+      x + torsoBotW,
+      torsoBotY,
+      x - torsoBotW,
+      torsoBotY,
+    ])
+      .fill({ color: coat })
+      .stroke({ width: lineW, color: ink, join: 'round' });
+
+    // Coat zipper & collar line
+    g.moveTo(x + waddle * 0.15, torsoTopY + 2 * s).lineTo(x, torsoBotY);
+    g.stroke({ width: 1.5 * s, color: ink, alpha: 0.75 });
+
+    // Priest collar (Father Maxi)
+    if (sp.hatStyle === 'priest_collar') {
+      g.rect(x - 4.5 * s, torsoTopY + 1 * s, 9 * s, 6 * s)
+        .fill({ color: 0xf8fafc })
+        .stroke({ width: 1.2 * s, color: ink });
+    }
+
+    // Coat buttons/tie/logo details
+    if (sp.id === 'terrance' || sp.id === 'phillip') {
+      g.circle(x, torsoTopY + 14 * s, 5.5 * s).fill({ color: 0xf8fafc, alpha: 0.92 });
+    } else if (sp.prop === 'pc_shades') {
+      g.poly([x - 4 * s, torsoTopY + 2 * s, x + 4 * s, torsoTopY + 2 * s, x, torsoTopY + 12 * s]).fill({
+        color: 0xf8fafc,
+      });
+    } else if (sp.prop === 'tegridy_hat') {
+      // Green Tegridy leaf emblem on chest
+      g.circle(x + facing * 3 * s, torsoTopY + 13 * s, 4.5 * s).fill({ color: 0x22c55e });
+    } else if (sp.prop === 'cred_bottle') {
+      // Matte teal CRED bottle sash
+      g.rect(x - 6 * s, torsoTopY + 7 * s, 12 * s, 16 * s)
+        .fill({ color: 0x0d9488 })
+        .stroke({ width: 1.5 * s, color: ink });
+    } else if (sp.prop === 'city_wok_apron') {
+      g.rect(x - 10 * s, torsoTopY + 8 * s, 20 * s, 20 * s)
+        .fill({ color: 0xf8fafc })
+        .stroke({ width: 1.4 * s, color: ink });
+    } else if (sp.hatStyle === 'tall_head') {
+      // Mr. Mackey blue tie
+      g.poly([x - 2.5 * s, torsoTopY + 2 * s, x + 2.5 * s, torsoTopY + 2 * s, x, torsoTopY + 15 * s])
+        .fill({ color: 0x1d4ed8 });
+    }
+  }
+
+  // 3. Arms + Mitten Hands + South Park Weapons / Props
+  const swing =
+    action === 'light1' || action === 'light2' || action === 'light3' || action === 'heavy'
+      ? Math.sin(Math.min(1, actionProgress * 1.4) * Math.PI)
+      : 0;
+  const frontArmX = x + facing * (17 * wMul + swing * 22) * s;
+  const frontArmY = bodyY - (34 + swing * 8) * s;
+  const backArmX = x - facing * (16 * wMul - swing * 4) * s;
+  const backArmY = bodyY - 31 * s;
+
+  // Back arm + mitten
+  g.moveTo(x - facing * 12 * s * wMul, torsoTopY + 6 * s).lineTo(backArmX, backArmY);
+  g.stroke({ width: 8 * s, color: coat, cap: 'round' });
+  const backMittenCol = sp.id === 'stan' || sp.id === 'kyle' || sp.id === 'cartman' || sp.id === 'kenny' ? accent : skin;
+  g.circle(backArmX, backArmY, 5.8 * s).fill({ color: backMittenCol }).stroke({ width: lineW * 0.8, color: ink });
+
+  // Jimmy's crutches
+  if (sp.mobility === 'crutches') {
+    for (const cx of [backArmX, frontArmX]) {
+      g.moveTo(cx, bodyY - 36 * s).lineTo(cx, y - 1 * s);
+      g.stroke({ width: 3 * s, color: 0xcbd5e1, cap: 'round' });
+      g.roundRect(cx - 4 * s, bodyY - 38 * s, 8 * s, 4 * s, 1.5 * s)
+        .fill({ color: 0x475569 })
+        .stroke({ width: 1 * s, color: ink });
+    }
+  }
+
+  // Scuzzlebutt celery arm or Garrison Mr. Hat puppet on back hand!
+  if (sp.prop === 'scuzzle_celery') {
+    g.rect(backArmX - 4 * s, backArmY - 14 * s, 8 * s, 16 * s).fill({ color: 0x4ade80 }).stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.prop === 'garrison_mrhat') {
+    g.circle(backArmX, backArmY - 6 * s, 6.5 * s).fill({ color: 0xfad3b4 }).stroke({ width: 1.5 * s, color: ink });
+    g.rect(backArmX - 5 * s, backArmY - 15 * s, 10 * s, 6 * s).fill({ color: 0x16a34a });
+  }
+
+  // 4. Oversized Round South Park Head
+  const headR = (sp.isBoss ? 22 : 18.5) * s;
+  const headX = x + waddle * 0.25;
+  const headY = sp.prop === 'towelie_body' ? bodyY - 56 * s : bodyY - (sp.isBoss ? 68 : 61) * s;
+  const hairCol = flashWhite ? 0xffffff : (sp.hairColor ?? 0x451a03);
+  const mouthOpen =
+    action === 'light1' || action === 'light2' || action === 'light3' || action === 'heavy' || action === 'special' || action === 'hitstun' || isWindup
+      ? 0.65 + Math.abs(Math.sin(time * 24)) * 0.35
+      : 0;
+  const canadianFlap = sp.isCanadian ? mouthOpen * 9 * s : 0;
+
+  // Back hair layers (long, pigtails, afro, bob) before head ellipse
+  if (sp.hairStyle === 'afro') {
+    g.circle(headX, headY - 4 * s, headR * 1.38)
+      .fill({ color: hairCol })
+      .stroke({ width: lineW, color: ink });
+  } else if (sp.hairStyle === 'long') {
+    g.roundRect(headX - headR * 1.15, headY - headR * 0.65, headR * 2.3, headR * 2.1, 6 * s)
+      .fill({ color: hairCol })
+      .stroke({ width: lineW, color: ink });
+  } else if (sp.hairStyle === 'bob') {
+    g.ellipse(headX, headY + 2 * s, headR * 1.24, headR * 1.08)
+      .fill({ color: hairCol })
+      .stroke({ width: lineW, color: ink });
+  } else if (sp.hairStyle === 'pigtails') {
+    g.ellipse(headX - headR * 1.12, headY + 4 * s, 6.5 * s, 12 * s)
+      .fill({ color: hairCol })
+      .stroke({ width: 1.5 * s, color: ink });
+    g.ellipse(headX + headR * 1.12, headY + 4 * s, 6.5 * s, 12 * s)
+      .fill({ color: hairCol })
+      .stroke({ width: 1.5 * s, color: ink });
+  }
+
+  if (sp.prop !== 'towelie_body' && sp.prop !== 'member_berries') {
+    if (sp.prop === 'awesomo_box') {
+      // Square cardboard head box
+      g.rect(headX - headR * 1.05, headY - headR * 0.95, headR * 2.1, headR * 1.9)
+        .fill({ color: skin })
+        .stroke({ width: lineW, color: ink });
+      // Silver duct-tape antenna
+      g.moveTo(headX, headY - headR).lineTo(headX, headY - headR - 11 * s);
+      g.stroke({ width: 2.5 * s, color: 0x94a3b8 });
+      g.circle(headX, headY - headR - 12 * s, 3.2 * s).fill({ color: 0xef4444 });
+    } else if (sp.isCanadian) {
+      // Iconic Canadian hinged split head! Bottom jaw + bouncing upper cranium
+      g.beginPath().arc(headX, headY + 2 * s, headR * 0.95, 0, Math.PI)
+        .fill({ color: skin })
+        .stroke({ width: lineW, color: ink });
+      if (canadianFlap > 1) {
+        g.rect(headX - headR * 0.85, headY - canadianFlap, headR * 1.7, canadianFlap + 3 * s).fill({ color: 0x050507 });
+      }
+      g.beginPath().arc(headX, headY - canadianFlap, headR * 0.95, Math.PI, Math.PI * 2)
+        .fill({ color: skin })
+        .stroke({ width: lineW, color: ink });
+      // Canadian hair tuft
+      g.poly([
+        headX - 8 * s, headY - canadianFlap - headR * 0.85,
+        headX, headY - canadianFlap - headR * 1.15,
+        headX + 8 * s, headY - canadianFlap - headR * 0.85,
+      ]).fill({ color: hat });
+    } else if (sp.prop === 'hankey_santa') {
+      // Tapered brown Mr. Hankey log head
+      g.ellipse(headX, headY + 6 * s, headR * 0.72, headR * 1.1)
+        .fill({ color: skin })
+        .stroke({ width: lineW, color: ink });
+    } else {
+      const hRx =
+        sp.id === 'cartman' || sp.id === 'the_coon' || sp.id === 'warcraft_griefer'
+          ? headR * 1.18
+          : sp.hatStyle === 'tall_head'
+            ? headR * 1.12
+            : headR;
+      const hRy = sp.hatStyle === 'tall_head' ? headR * 1.16 : headR * 0.96;
+      g.ellipse(headX, headY - (sp.hatStyle === 'tall_head' ? 3 * s : 0), hRx, hRy)
+        .fill({ color: skin })
+        .stroke({ width: lineW, color: ink });
+      if (sp.id === 'cartman') {
+        // Cartman's signature double-chin curve
+        g.beginPath().arc(headX, headY + headR * 0.48, hRx * 0.56, 0.25, Math.PI - 0.25).stroke({
+          width: 1.6 * s,
+          color: ink,
+        });
+      }
+    }
+  }
+
+  // Ugly Bob paper bag over head (before eyes/bag cutouts)
+  if (sp.hatStyle === 'paper_bag') {
+    g.rect(headX - headR * 1.02, headY - headR * 1.1, headR * 2.04, headR * 2.15)
+      .fill({ color: 0xd97706 })
+      .stroke({ width: lineW, color: ink });
+  }
+
+  // 5. Iconic South Park Touching Oval Eyes + Pupils
+  const eyeY = sp.isCanadian ? headY - canadianFlap - 4 * s : headY - 2 * s;
+  const eyeShiftX = facing * 3.5 * s;
+  const eyeW = sp.prop === 'visitor_antenna' ? 6.5 * s : 4.9 * s;
+  const eyeH = sp.prop === 'visitor_antenna' ? 9.5 * s : 6.4 * s;
+  const eyeColor = sp.prop === 'visitor_antenna' ? 0x050507 : 0xffffff;
+
+  g.ellipse(headX + eyeShiftX - eyeW * 0.88, eyeY, eyeW, eyeH)
+    .fill({ color: eyeColor })
+    .stroke({ width: 1.3 * s, color: ink });
+  g.ellipse(headX + eyeShiftX + eyeW * 0.88, eyeY, eyeW, eyeH)
+    .fill({ color: eyeColor })
+    .stroke({ width: 1.3 * s, color: ink });
+
+  if (sp.prop !== 'visitor_antenna') {
+    const pupilCol =
+      sp.prop === 'towelie_body' || sp.prop === 'critter_ears' || sp.prop === 'mecha_streisand'
+        ? 0xef4444
+        : 0x050507;
+    g.circle(headX + eyeShiftX - eyeW * 0.55 + facing * 1.1 * s, eyeY, 1.7 * s).fill({ color: pupilCol });
+    g.circle(headX + eyeShiftX + eyeW * 0.55 + facing * 1.1 * s, eyeY, 1.7 * s).fill({ color: pupilCol });
+  }
+
+  // Glasses (round, shades, square)
+  if (sp.glasses === 'round') {
+    g.circle(headX + eyeShiftX - eyeW * 0.88, eyeY, eyeW * 1.15).stroke({ width: 1.5 * s, color: ink });
+    g.circle(headX + eyeShiftX + eyeW * 0.88, eyeY, eyeW * 1.15).stroke({ width: 1.5 * s, color: ink });
+    g.moveTo(headX + eyeShiftX - 1.5 * s, eyeY).lineTo(headX + eyeShiftX + 1.5 * s, eyeY).stroke({ width: 1.4 * s, color: ink });
+  } else if (sp.glasses === 'square') {
+    g.rect(headX + eyeShiftX - eyeW * 2.1, eyeY - eyeH * 0.9, eyeW * 1.9, eyeH * 1.7).stroke({ width: 1.8 * s, color: ink });
+    g.rect(headX + eyeShiftX + eyeW * 0.2, eyeY - eyeH * 0.9, eyeW * 1.9, eyeH * 1.7).stroke({ width: 1.8 * s, color: ink });
+  } else if (sp.glasses === 'shades' && sp.prop !== 'pc_shades') {
+    g.roundRect(headX + eyeShiftX - 11 * s, eyeY - 4 * s, 22 * s, 6.5 * s, 2 * s)
+      .fill({ color: 0x09090b })
+      .stroke({ width: 1.2 * s, color: 0x64748b });
+  }
+
+  // Angry/battle eyebrows when attacking or windup
+  if (action !== 'idle' && sp.prop !== 'kenny_parka') {
+    g.moveTo(headX + eyeShiftX - 8 * s, eyeY - 7 * s).lineTo(headX + eyeShiftX - 1 * s, eyeY - 5 * s);
+    g.moveTo(headX + eyeShiftX + 8 * s, eyeY - 7 * s).lineTo(headX + eyeShiftX + 1 * s, eyeY - 5 * s);
+    g.stroke({ width: 1.8 * s, color: ink, cap: 'round' });
+  }
+
+  // Facial hair (mustache, beard, goatee, santa_beard, stubble)
+  if (sp.facialHair === 'santa_beard') {
+    g.beginPath().arc(headX + eyeShiftX * 0.4, headY + 4 * s, headR * 0.86, 0, Math.PI)
+      .fill({ color: 0xffffff })
+      .stroke({ width: 1.4 * s, color: ink });
+    g.ellipse(headX + eyeShiftX, headY + 5 * s, 8 * s, 3 * s).fill({ color: 0xffffff });
+  } else if (sp.facialHair === 'beard') {
+    g.beginPath().arc(headX + eyeShiftX * 0.4, headY + 5 * s, headR * 0.78, 0.1, Math.PI - 0.1)
+      .fill({ color: hairCol })
+      .stroke({ width: 1.3 * s, color: ink });
+  } else if (sp.facialHair === 'goatee') {
+    g.poly([
+      headX + eyeShiftX - 5 * s, headY + 6 * s,
+      headX + eyeShiftX + 5 * s, headY + 6 * s,
+      headX + eyeShiftX, headY + 18 * s,
+    ]).fill({ color: hairCol }).stroke({ width: 1.2 * s, color: ink });
+  } else if (sp.facialHair === 'mustache') {
+    g.roundRect(headX + eyeShiftX - 6.5 * s, headY + 3.5 * s, 13 * s, 3.2 * s, 1.5 * s)
+      .fill({ color: hairCol });
+  } else if (sp.facialHair === 'stubble') {
+    g.beginPath().arc(headX + eyeShiftX * 0.5, headY + 5 * s, headR * 0.7, 0.25, Math.PI - 0.25)
+      .stroke({ width: 2.5 * s, color: 0x3f3f46, alpha: 0.55 });
+  }
+
+  // Flapping cutout mouth (skip Kenny since his hood covers mouth!)
+  if (!sp.isCanadian && sp.prop !== 'kenny_parka' && sp.hatStyle !== 'paper_bag') {
+    const mouthY = headY + 8.5 * s;
+    if (mouthOpen > 0.05) {
+      g.ellipse(headX + eyeShiftX, mouthY, 4.6 * s, (3.2 + mouthOpen * 3.8) * s).fill({ color: 0x09090b });
+    } else {
+      g.moveTo(headX + eyeShiftX - 3.5 * s, mouthY).lineTo(headX + eyeShiftX + 3.5 * s, mouthY);
+      g.stroke({ width: 1.6 * s, color: ink, cap: 'round' });
+    }
+    if (sp.braces) {
+      g.roundRect(headX + eyeShiftX - 5.5 * s, mouthY - 2 * s, 11 * s, 4 * s, 1 * s)
+        .fill({ color: 0xe2e8f0 })
+        .stroke({ width: 1.2 * s, color: 0x334155 });
+    }
+  }
+
+  // Top / Front Hair Styles
+  const hTop = headY - headR * 0.92;
+  if (sp.hairStyle === 'short' || sp.hairStyle === 'parted') {
+    g.beginPath().arc(headX, headY - 3 * s, headR * 0.98, Math.PI + 0.15, Math.PI * 2 - 0.15)
+      .fill({ color: hairCol })
+      .stroke({ width: 1.4 * s, color: ink });
+    if (sp.hairStyle === 'parted') {
+      g.poly([headX - 3 * s, hTop - 1 * s, headX + 3 * s, hTop - 7 * s, headX + 7 * s, hTop + 1 * s])
+        .fill({ color: hairCol });
+    }
+  } else if (sp.hairStyle === 'curly') {
+    for (let ci = -2; ci <= 2; ci++) {
+      g.circle(headX + ci * 6.5 * s, hTop + 3 * s + Math.abs(ci) * 1.8 * s, 6.2 * s)
+        .fill({ color: hairCol })
+        .stroke({ width: 1.3 * s, color: ink });
+    }
+  } else if (sp.hairStyle === 'bald_sides') {
+    g.ellipse(headX - headR * 0.9, headY - 4 * s, 4.2 * s, 7 * s).fill({ color: hairCol }).stroke({ width: 1.2 * s, color: ink });
+    g.ellipse(headX + headR * 0.9, headY - 4 * s, 4.2 * s, 7 * s).fill({ color: hairCol }).stroke({ width: 1.2 * s, color: ink });
+  } else if (sp.hairStyle === 'pompadour') {
+    g.ellipse(headX + facing * 3 * s, hTop - 3 * s, 13 * s, 7.5 * s)
+      .fill({ color: hairCol })
+      .stroke({ width: 1.6 * s, color: ink });
+  } else if (sp.hairStyle === 'spiky') {
+    g.poly([
+      headX - 15 * s, hTop + 6 * s,
+      headX - 11 * s, hTop - 9 * s,
+      headX - 4 * s, hTop - 1 * s,
+      headX + 2 * s, hTop - 11 * s,
+      headX + 8 * s, hTop - 2 * s,
+      headX + 14 * s, hTop - 7 * s,
+      headX + 15 * s, hTop + 6 * s,
+    ]).fill({ color: hairCol }).stroke({ width: 1.5 * s, color: ink, join: 'round' });
+  } else if (sp.hairStyle === 'goth_bangs') {
+    g.poly([
+      headX - headR * 0.95, headY - 2 * s,
+      headX - headR * 0.4, hTop - 3 * s,
+      headX + headR * 0.95, headY - 4 * s,
+      headX + 2 * s, eyeY + 2 * s,
+    ]).fill({ color: hairCol }).stroke({ width: 1.4 * s, color: ink });
+  }
+
+  // 6. Signature Hats, Parkas, Shades & Boss Features
+  if (sp.prop === 'stan_beanie' || sp.prop === 'cartman_beanie') {
+    const brimCol = sp.prop === 'stan_beanie' ? 0xef4444 : 0xfacc15;
+    const hatR = sp.prop === 'cartman_beanie' ? headR * 1.18 : headR * 1.02;
+    g.beginPath().arc(headX, headY - 2 * s, hatR, Math.PI, Math.PI * 2)
+      .fill({ color: hat })
+      .stroke({ width: lineW, color: ink });
+    g.roundRect(headX - hatR, headY - 7 * s, hatR * 2, 6.5 * s, 3 * s)
+      .fill({ color: brimCol })
+      .stroke({ width: 1.6 * s, color: ink });
+    g.circle(headX, headY - hatR - 3 * s, 5.2 * s)
+      .fill({ color: brimCol })
+      .stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.prop === 'kyle_ushanka') {
+    g.roundRect(headX - headR * 1.05, headY - headR * 1.06, headR * 2.1, 13 * s, 4 * s)
+      .fill({ color: hat })
+      .stroke({ width: lineW, color: ink });
+    g.roundRect(headX - headR * 0.72, headY - headR * 0.92, headR * 1.44, 7 * s, 2 * s)
+      .fill({ color: 0x4ade80 })
+      .stroke({ width: 1.4 * s, color: ink });
+    // Ear flaps
+    g.roundRect(headX - headR * 1.14, headY - 7 * s, 6 * s, 14 * s, 3 * s)
+      .fill({ color: hat })
+      .stroke({ width: 1.5 * s, color: ink });
+    g.roundRect(headX + headR * 1.14 - 6 * s, headY - 7 * s, 6 * s, 14 * s, 3 * s)
+      .fill({ color: hat })
+      .stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.prop === 'kenny_parka') {
+    // Tight orange hood border around eyes + brown fur trim
+    g.circle(headX, headY, headR * 1.04).stroke({ width: 6.5 * s, color: coat });
+    g.circle(headX, headY, headR * 1.09).stroke({ width: lineW, color: ink });
+    g.ellipse(headX + eyeShiftX, headY, 10.5 * s, 7.5 * s).stroke({ width: 3.5 * s, color: 0x78350f });
+  } else if (sp.prop === 'gnome_hat' || sp.prop === 'hankey_santa') {
+    g.poly([headX - 13 * s, hTop + 5 * s, headX, hTop - 19 * s, headX + 13 * s, hTop + 5 * s])
+      .fill({ color: hat })
+      .stroke({ width: lineW * 0.9, color: ink, join: 'round' });
+    if (sp.prop === 'hankey_santa') {
+      g.circle(headX, hTop - 19 * s, 3.8 * s).fill({ color: 0xffffff });
+      g.roundRect(headX - 13 * s, hTop + 2 * s, 26 * s, 5 * s, 2 * s).fill({ color: 0xffffff });
+    }
+  } else if (sp.prop === 'chaos_tinfoil') {
+    g.poly([headX - 15 * s, hTop + 8 * s, headX - 9 * s, hTop - 8 * s, headX + 9 * s, hTop - 8 * s, headX + 15 * s, hTop + 8 * s])
+      .fill({ color: 0xcbd5e1 })
+      .stroke({ width: lineW * 0.9, color: ink });
+    g.rect(headX - 3 * s, hTop - 16 * s, 6 * s, 10 * s).fill({ color: 0x94a3b8 });
+  } else if (sp.prop === 'pc_shades' || sp.prop === 'cred_bottle') {
+    // Oakley shades
+    g.roundRect(headX + eyeShiftX - 11 * s, eyeY - 4 * s, 22 * s, 6.5 * s, 2 * s)
+      .fill({ color: 0x09090b })
+      .stroke({ width: 1.2 * s, color: 0x64748b });
+  } else if (sp.prop === 'tegridy_hat') {
+    g.ellipse(headX, hTop + 4 * s, headR * 1.45, 4.5 * s).fill({ color: hat }).stroke({ width: 1.5 * s, color: ink });
+    g.rect(headX - 10 * s, hTop - 9 * s, 20 * s, 12 * s).fill({ color: hat }).stroke({ width: 1.5 * s, color: ink });
+    // Randy mustache
+    g.rect(headX + eyeShiftX - 6 * s, headY + 4 * s, 12 * s, 3 * s).fill({ color: 0x27272a });
+  } else if (sp.prop === 'mysterion_cape') {
+    g.beginPath().arc(headX, headY - 2 * s, headR * 1.03, Math.PI, Math.PI * 2).fill({ color: 0x4c1d95 }).stroke({ width: lineW, color: ink });
+    g.circle(headX, headY - 12 * s, 2.5 * s).fill({ color: 0xf8fafc });
+  } else if (sp.prop === 'coon_mask') {
+    g.roundRect(headX + eyeShiftX - 12 * s, eyeY - 5 * s, 24 * s, 10 * s, 4 * s).fill({ color: 0x1e293b });
+    g.poly([headX - 12 * s, hTop + 4 * s, headX - 8 * s, hTop - 9 * s, headX - 2 * s, hTop + 2 * s]).fill({ color: 0x64748b });
+    g.poly([headX + 12 * s, hTop + 4 * s, headX + 8 * s, hTop - 9 * s, headX + 2 * s, hTop + 2 * s]).fill({ color: 0x64748b });
+  } else if (sp.prop === 'crab_claws' || sp.prop === 'crab_king') {
+    g.circle(frontArmX + facing * 4 * s, frontArmY, 8 * s).fill({ color: 0xef4444 }).stroke({ width: 1.8 * s, color: ink });
+    if (sp.prop === 'crab_king') {
+      g.poly([headX - 9 * s, hTop + 2 * s, headX - 5 * s, hTop - 10 * s, headX, hTop - 2 * s, headX + 5 * s, hTop - 10 * s, headX + 9 * s, hTop + 2 * s])
+        .fill({ color: 0xfacc15 }).stroke({ width: 1.5 * s, color: ink });
+    }
+  } else if (sp.prop === 'manbearpig') {
+    // Bear ears + pig snout
+    g.circle(headX - 15 * s, hTop + 4 * s, 6 * s).fill({ color: coat }).stroke({ width: 1.5 * s, color: ink });
+    g.circle(headX + 15 * s, hTop + 4 * s, 6 * s).fill({ color: coat }).stroke({ width: 1.5 * s, color: ink });
+    g.ellipse(headX + eyeShiftX, headY + 4 * s, 7 * s, 4.5 * s).fill({ color: 0xf472b6 }).stroke({ width: 1.4 * s, color: ink });
+  } else if (sp.prop === 'mecha_streisand') {
+    // Silver triangle crest & nose diamond
+    g.poly([headX - 14 * s, hTop + 2 * s, headX, hTop - 18 * s, headX + 14 * s, hTop + 2 * s])
+      .fill({ color: 0x64748b }).stroke({ width: 1.8 * s, color: ink });
+    g.poly([headX + eyeShiftX, eyeY + 1 * s, headX + eyeShiftX + facing * 12 * s, eyeY + 5 * s, headX + eyeShiftX, eyeY + 8 * s])
+      .fill({ color: 0x94a3b8 }).stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.prop === 'cthulhu' || sp.prop === 'satan_horns') {
+    g.moveTo(headX - 8 * s, hTop + 4 * s).lineTo(headX - 18 * s, hTop - 14 * s);
+    g.moveTo(headX + 8 * s, hTop + 4 * s).lineTo(headX + 18 * s, hTop - 14 * s);
+    g.stroke({ width: 4 * s, color: sp.prop === 'satan_horns' ? 0xeab308 : 0x16a34a, cap: 'round' });
+    if (sp.prop === 'cthulhu') {
+      // Face tentacles
+      for (let ti = -1; ti <= 1; ti++) {
+        g.moveTo(headX + ti * 5 * s, headY + 7 * s).lineTo(headX + ti * 7 * s, headY + 21 * s);
+        g.stroke({ width: 3.2 * s, color: 0x166534, cap: 'round' });
+      }
+    }
+  } else if (sp.prop === 'visitor_antenna') {
+    g.moveTo(headX, hTop + 2 * s).lineTo(headX, hTop - 11 * s);
+    g.stroke({ width: 2.2 * s, color: ink });
+    g.circle(headX, hTop - 12 * s, 3 * s).fill({ color: 0x94a3b8 }).stroke({ width: 1.2 * s, color: ink });
+  } else if (sp.prop === 'critter_ears') {
+    g.ellipse(headX - 9 * s, hTop - 5 * s, 4 * s, 10 * s).fill({ color: hat }).stroke({ width: 1.5 * s, color: ink });
+    g.ellipse(headX + 9 * s, hTop - 5 * s, 4 * s, 10 * s).fill({ color: hat }).stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.prop === 'darth_chef') {
+    g.beginPath().arc(headX, headY - 2 * s, headR * 1.12, Math.PI, Math.PI * 2).fill({ color: 0x0f172a }).stroke({ width: lineW, color: ink });
+  }
+
+  // Secondary Wiki Hat Styles (`hatStyle`)
+  if (sp.hatStyle === 'cop_cap') {
+    g.beginPath().arc(headX, headY - 4 * s, headR * 1.04, Math.PI, Math.PI * 2).fill({ color: hat }).stroke({ width: lineW, color: ink });
+    g.roundRect(headX - headR * 1.05, headY - 8 * s, headR * 2.1, 4.5 * s, 2 * s).fill({ color: 0x0f172a }).stroke({ width: 1.3 * s, color: ink });
+    g.circle(headX, headY - headR * 0.72, 3.2 * s).fill({ color: 0xfacc15 });
+  } else if (sp.hatStyle === 'trucker_cap') {
+    g.beginPath().arc(headX, headY - 4 * s, headR * 1.02, Math.PI, Math.PI * 2).fill({ color: hat }).stroke({ width: lineW, color: ink });
+    g.roundRect(headX, headY - 7 * s, facing * headR * 1.25, 4 * s, 2 * s).fill({ color: hat }).stroke({ width: 1.4 * s, color: ink });
+  } else if (sp.hatStyle === 'beret') {
+    g.ellipse(headX - facing * 2 * s, hTop - 1 * s, headR * 1.05, 6.5 * s).fill({ color: hat }).stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.hatStyle === 'chef_toque') {
+    g.roundRect(headX - 11 * s, hTop - 10 * s, 22 * s, 14 * s, 3 * s).fill({ color: 0xffffff }).stroke({ width: 1.5 * s, color: ink });
+    g.circle(headX - 6 * s, hTop - 13 * s, 7.5 * s).fill({ color: 0xffffff }).stroke({ width: 1.4 * s, color: ink });
+    g.circle(headX + 6 * s, hTop - 13 * s, 7.5 * s).fill({ color: 0xffffff }).stroke({ width: 1.4 * s, color: ink });
+    g.circle(headX, hTop - 15 * s, 8 * s).fill({ color: 0xffffff }).stroke({ width: 1.4 * s, color: ink });
+  } else if (sp.hatStyle === 'mouse_ears') {
+    g.circle(headX - 15 * s, hTop - 4 * s, 9.5 * s).fill({ color: 0x09090b }).stroke({ width: 1.6 * s, color: ink });
+    g.circle(headX + 15 * s, hTop - 4 * s, 9.5 * s).fill({ color: 0x09090b }).stroke({ width: 1.6 * s, color: ink });
+  } else if (sp.hatStyle === 'halo') {
+    g.ellipse(headX, hTop - 11 * s, 13 * s, 3.8 * s).stroke({ width: 2.6 * s, color: 0xfacc15 });
+  } else if (sp.hatStyle === 'bow') {
+    g.poly([headX - 7 * s, hTop - 4 * s, headX, hTop, headX - 7 * s, hTop + 4 * s]).fill({ color: accent }).stroke({ width: 1.2 * s, color: ink });
+    g.poly([headX + 7 * s, hTop - 4 * s, headX, hTop, headX + 7 * s, hTop + 4 * s]).fill({ color: accent }).stroke({ width: 1.2 * s, color: ink });
+  } else if (sp.hatStyle === 'crown' || sp.hatStyle === 'tiara') {
+    g.poly([
+      headX - 10 * s, hTop + 3 * s,
+      headX - 7 * s, hTop - 9 * s,
+      headX - 2 * s, hTop - 2 * s,
+      headX, hTop - 11 * s,
+      headX + 2 * s, hTop - 2 * s,
+      headX + 7 * s, hTop - 9 * s,
+      headX + 10 * s, hTop + 3 * s,
+    ]).fill({ color: sp.hatStyle === 'tiara' ? 0xe2e8f0 : 0xfacc15 }).stroke({ width: 1.4 * s, color: ink });
+  } else if (sp.hatStyle === 'chullo') {
+    g.beginPath().arc(headX, headY - 2 * s, headR * 1.03, Math.PI, Math.PI * 2).fill({ color: hat }).stroke({ width: lineW, color: ink });
+    g.circle(headX, headY - headR - 3 * s, 4.8 * s).fill({ color: accent }).stroke({ width: 1.3 * s, color: ink });
+  } else if (sp.hatStyle === 'bat_cowl') {
+    g.beginPath().arc(headX, headY - 1 * s, headR * 1.06, Math.PI, Math.PI * 2).fill({ color: 0x0f172a }).stroke({ width: lineW, color: ink });
+    g.poly([headX - 12 * s, hTop + 4 * s, headX - 10 * s, hTop - 12 * s, headX - 4 * s, hTop + 2 * s]).fill({ color: 0x0f172a });
+    g.poly([headX + 12 * s, hTop + 4 * s, headX + 10 * s, hTop - 12 * s, headX + 4 * s, hTop + 2 * s]).fill({ color: 0x0f172a });
+  } else if (sp.hatStyle === 'santa_hat') {
+    g.poly([headX - 15 * s, hTop + 4 * s, headX - 4 * s, hTop - 18 * s, headX + 14 * s, hTop + 4 * s])
+      .fill({ color: 0xdc2626 }).stroke({ width: 1.6 * s, color: ink });
+    g.roundRect(headX - 16 * s, hTop + 1 * s, 32 * s, 6 * s, 3 * s).fill({ color: 0xffffff }).stroke({ width: 1.3 * s, color: ink });
+    g.circle(headX - 4 * s, hTop - 18 * s, 4.5 * s).fill({ color: 0xffffff }).stroke({ width: 1.2 * s, color: ink });
+  } else if (sp.hatStyle === 'fish_fin') {
+    g.poly([headX - 3 * s, hTop + 3 * s, headX - facing * 10 * s, hTop - 14 * s, headX + 6 * s, hTop + 2 * s])
+      .fill({ color: 0x0d9488 }).stroke({ width: 1.5 * s, color: ink });
+  } else if (sp.hatStyle === 'poof') {
+    g.ellipse(headX, hTop - 5 * s, 12 * s, 10 * s).fill({ color: 0x18181b }).stroke({ width: 1.6 * s, color: ink });
+  } else if (sp.hatStyle === 'kippa') {
+    g.beginPath().arc(headX, hTop + 3 * s, 9 * s, Math.PI, Math.PI * 2).fill({ color: 0x1d4ed8 }).stroke({ width: 1.3 * s, color: ink });
+  } else if (sp.hatStyle === 'top_hat') {
+    // Slash (Vunter Slaush) tall black top hat + silver band
+    g.roundRect(headX - headR * 1.15, hTop + 1 * s, headR * 2.3, 4.5 * s, 2 * s)
+      .fill({ color: 0x09090b }).stroke({ width: 1.5 * s, color: ink });
+    g.rect(headX - 11 * s, hTop - 19 * s, 22 * s, 21 * s)
+      .fill({ color: 0x09090b }).stroke({ width: 1.5 * s, color: ink });
+    g.rect(headX - 11 * s, hTop - 3 * s, 22 * s, 4 * s).fill({ color: 0xcbd5e1 });
+  } else if (sp.hatStyle === 'fedora') {
+    // Michael Jackson angled fedora
+    g.ellipse(headX + facing * 2 * s, hTop + 2 * s, headR * 1.28, 4.2 * s)
+      .fill({ color: 0x09090b }).stroke({ width: 1.4 * s, color: ink });
+    g.poly([headX - 11 * s, hTop + 1 * s, headX - 7 * s, hTop - 11 * s, headX + 7 * s, hTop - 11 * s, headX + 11 * s, hTop + 1 * s])
+      .fill({ color: 0x09090b }).stroke({ width: 1.4 * s, color: ink });
+    g.rect(headX - 9 * s, hTop - 2 * s, 18 * s, 2.5 * s).fill({ color: 0xf8fafc });
+  } else if (sp.hatStyle === 'headphones') {
+    // PewDiePie gaming headset
+    g.beginPath().arc(headX, headY - 2 * s, headR * 1.12, Math.PI, Math.PI * 2).stroke({ width: 3.4 * s, color: 0xb91c1c });
+    g.roundRect(headX - headR * 1.18, headY - 8 * s, 6.5 * s, 14 * s, 3 * s)
+      .fill({ color: 0xb91c1c }).stroke({ width: 1.4 * s, color: ink });
+    g.roundRect(headX + headR * 1.18 - 6.5 * s, headY - 8 * s, 6.5 * s, 14 * s, 3 * s)
+      .fill({ color: 0xb91c1c }).stroke({ width: 1.4 * s, color: ink });
+  }
+
+  // 7. Front arm + mitten + South Park Episode Weapons (flat construction-paper styling)
+  g.moveTo(x + facing * 12 * s * wMul, torsoTopY + 6 * s).lineTo(frontArmX, frontArmY);
+  g.stroke({ width: 8 * s, color: coat, cap: 'round' });
+  const frontMittenCol = sp.id === 'stan' || sp.id === 'kyle' || sp.id === 'cartman' || sp.id === 'kenny' ? accent : skin;
+  g.circle(frontArmX, frontArmY, 5.8 * s).fill({ color: frontMittenCol }).stroke({ width: lineW * 0.8, color: ink });
+
+  if (appearance.archetype === 'player') {
+    const spm = appearance.southParkMelee;
+    const mw = appearance.meleeWeapon ?? 'sword';
+    const swingAng = swing > 0 ? facing * (0.25 + swing * 0.9) : -facing * 0.4;
+    const tipX = frontArmX + Math.sin(swingAng) * 32 * s + facing * 14 * s;
+    const tipY = frontArmY - Math.cos(swingAng) * 26 * s;
+    if (spm === 'sp_sword_truths') {
+      // Sword of a Thousand Truths (matte steel-blue pixel blade + flat gold crossguard; no harsh neon glow)
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 6.4 * s, color: ink, cap: 'round' });
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 3.8 * s, color: flashWhite ? 0xffffff : 0x60a5fa, cap: 'round' });
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 1.5 * s, color: 0xdbeafe, cap: 'round' });
+      const guardX = frontArmX + facing * 4 * s;
+      g.moveTo(guardX - 6 * s, frontArmY + 4 * s).lineTo(guardX + 6 * s, frontArmY - 4 * s);
+      g.stroke({ width: 3.4 * s, color: 0xd97706, cap: 'round' });
+    } else if (spm === 'sp_elf_staff') {
+      // High Jew Elf King's Staff (flat wooden branch + muted emerald jewel)
+      const gripX = frontArmX - facing * 8 * s;
+      const gripY = frontArmY + 11 * s;
+      g.moveTo(gripX, gripY).lineTo(tipX, tipY);
+      g.stroke({ width: 5.8 * s, color: ink, cap: 'round' });
+      g.moveTo(gripX, gripY).lineTo(tipX, tipY);
+      g.stroke({ width: 3.6 * s, color: 0x78350f, cap: 'round' });
+      g.circle(tipX, tipY, 5.8 * s).fill({ color: 0x15803d }).stroke({ width: 1.5 * s, color: ink });
+    } else if (spm === 'sp_nightstick') {
+      // Officer Cartman's Authoritah! Nightstick (flat black baton + grey grip)
+      const endX = tipX * 0.92 + frontArmX * 0.08;
+      const endY = tipY * 0.92 + frontArmY * 0.08;
+      g.moveTo(frontArmX, frontArmY).lineTo(endX, endY);
+      g.stroke({ width: 5.6 * s, color: 0x18181b, cap: 'round' });
+      g.circle(endX, endY, 2.2 * s).fill({ color: 0x94a3b8 });
+      g.moveTo(frontArmX, frontArmY).lineTo(frontArmX - facing * 7 * s, frontArmY - 7 * s);
+      g.stroke({ width: 3.8 * s, color: 0x3f3f46, cap: 'round' });
+    } else if (spm === 'sp_ninja_sai') {
+      // Mysterion / Ninja Kenny's twin-pronged flat steel Sai
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 5.0 * s, color: ink, cap: 'round' });
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 2.8 * s, color: 0x94a3b8, cap: 'round' });
+      g.moveTo(frontArmX - 5 * s, frontArmY - 3 * s).lineTo(frontArmX + 5 * s, frontArmY + 3 * s);
+      g.stroke({ width: 2.8 * s, color: 0x581c87, cap: 'round' });
+    } else if (mw === 'staff') {
+      // Hockey stick / Broom fallback
+      g.moveTo(frontArmX - facing * 8 * s, frontArmY + 8 * s).lineTo(tipX, tipY);
+      g.stroke({ width: 4 * s, color: 0xb45309, cap: 'round' });
+      g.moveTo(tipX, tipY).lineTo(tipX + facing * 9 * s, tipY + 4 * s);
+      g.stroke({ width: 5 * s, color: 0x18181b, cap: 'round' });
+    } else if (mw === 'umbrella') {
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 3.5 * s, color: 0x64748b, cap: 'round' });
+      g.beginPath().arc(tipX, tipY, 11 * s, Math.PI, Math.PI * 2).fill({ color: accent }).stroke({ width: 1.5 * s, color: ink });
+    } else {
+      // Stick of Truth wooden sword / dagger fallback
+      g.moveTo(frontArmX, frontArmY).lineTo(tipX, tipY);
+      g.stroke({ width: 4.5 * s, color: mw === 'dual_daggers' ? 0x94a3b8 : 0x78350f, cap: 'round' });
+    }
+  }
+
+  // Block pillow/trash-can lid shield visual
+  if (isBlocking) {
+    g.roundRect(x + facing * 22 * s, bodyY - 48 * s, 7 * s, 32 * s, 3 * s)
+      .fill({ color: 0x94a3b8 })
+      .stroke({ width: 1.8 * s, color: ink });
+  }
+}
+

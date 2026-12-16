@@ -26,6 +26,7 @@ import {
   type DifficultyId,
 } from './difficulty';
 import { GamepadPoller, parseGamepadIndex, type InputSourceId } from './gamepad';
+import { recordDailyCombatStats } from './dailyChallenges';
 import { numberToHex } from './mmtm';
 import {
   PERK_DATABASE,
@@ -43,11 +44,19 @@ import {
   type StickAppearance,
 } from './rig';
 import {
+  SOUTH_PARK_BOYS,
+  pickRandomSouthParkEnemy,
+  pickSouthParkBoss,
+  pickSouthParkCelebrityMiniBoss,
+  type SouthParkCharacterSpec,
+} from './southPark';
+import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DARK_SOULS_MAX_FLOORS,
   buildDarkSoulsStage,
   buildPvpStage,
+  buildSouthParkStage,
   buildStoryStage,
   buildSurvivalStage,
 } from './stages';
@@ -59,10 +68,15 @@ import {
   resolveTransformTierFromPower,
 } from './transformations';
 import {
+  SOUTH_PARK_BOY_SIGNATURE_LOADOUTS,
   getRangedWeaponDef,
+  getSouthParkRangedDef,
   resolvePlayerMove,
+  resolveSouthParkPlayerMove,
   type MeleeWeaponId,
   type RangedWeaponId,
+  type SouthParkMeleeId,
+  type SouthParkRangedId,
 } from './weapons';
 import type {
   NetEnemySnapshot,
@@ -82,6 +96,7 @@ import type {
   GameState,
   HudSnapshot,
   MoveSpec,
+  MusicPreference,
   PickupType,
   PlayerSlot,
   PvpStanding,
@@ -89,6 +104,7 @@ import type {
   RewardEventPayload,
   RunOptions,
   RunSummary,
+  SouthParkBoyId,
   StageConfig,
 } from './types';
 
@@ -207,7 +223,16 @@ interface PlayerSlashProjectile {
   pierceAll: boolean;
   isRanged: boolean;
   knockbackX: number;
-  kind: 'slash' | 'bullet' | 'pellet' | 'kunai' | 'needle';
+  kind:
+    | 'slash'
+    | 'bullet'
+    | 'pellet'
+    | 'kunai'
+    | 'needle'
+    | 'sp_ike'
+    | 'sp_poof'
+    | 'sp_shuriken'
+    | 'sp_truth_wave';
   hitIds: Set<number>;
 }
 
@@ -239,6 +264,8 @@ interface PlayerEntity {
   colorOption: FighterColorOption;
   meleeWeapon: MeleeWeaponId;
   rangedWeapon: RangedWeaponId;
+  southParkMelee?: SouthParkMeleeId;
+  southParkRanged?: SouthParkRangedId;
   x: number;
   y: number;
   vx: number;
@@ -292,6 +319,7 @@ interface PlayerEntity {
   pvpWins: number;
   lastPickupLabel: string | null;
   lastPickupTimer: number;
+  southParkSpec?: SouthParkCharacterSpec;
   input: PlayerInputBuffer;
   rig: RigState;
 }
@@ -301,6 +329,9 @@ interface EnemyEntity {
   archetype: EnemyArchetype;
   name: string;
   bossProfile?: BossProfileDef;
+  southParkSpec?: SouthParkCharacterSpec;
+  spawnShieldTimer: number;
+  spawnShieldMax: number;
   x: number;
   y: number;
   vx: number;
@@ -388,7 +419,27 @@ export class StickFighterEngine {
   private darkSoulsControls: DarkSoulsControlsConfig = { ...DEFAULT_DARK_SOULS_CONTROLS };
   private bossCounter = 0;
   private transformCutsceneTimer = 0;
+  private transformCutsceneDuration = 2.1;
   private transformFocusPlayer: PlayerEntity | null = null;
+  private bossIntroCutsceneTimer = 0;
+  private bossIntroCutsceneDuration = 2.05;
+  private bossFocusEnemy: EnemyEntity | null = null;
+  private southParkBoy: SouthParkBoyId = 'stan';
+  private southParkMelee: SouthParkMeleeId = 'sp_sword_truths';
+  private southParkRanged: SouthParkRangedId = 'sp_boomstick';
+  private southParkMiniBossCounter = 0;
+  private musicPreference: MusicPreference = 'arcade';
+  private bossMusicOverrideActive = false;
+  private shieldDeflectSfxCooldown = 0;
+  private snowParticles: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    r: number;
+    alpha: number;
+    phase: number;
+  }[] = [];
   private darkSoulsVictory = false;
   private flasksUsed = 0;
   private soulsCollected = 0;
@@ -407,6 +458,10 @@ export class StickFighterEngine {
     playerRangedWeapons: ['dual_handguns', 'machine_gun', 'fast_shotgun', 'dual_handguns'],
     pvpRoundsToWin: 2,
     pvpThemeIndex: 0,
+    southParkBoy: 'stan',
+    southParkMelee: 'sp_sword_truths',
+    southParkRanged: 'sp_boomstick',
+    musicPreference: 'arcade',
   };
   private stage: StageConfig = buildSurvivalStage();
   private elapsedSeconds = 0;
@@ -559,6 +614,27 @@ export class StickFighterEngine {
 
   public setDarkSoulsControls(controls: DarkSoulsControlsConfig): void {
     this.darkSoulsControls = { ...controls };
+  }
+
+  public setMusicPreference(pref: MusicPreference): void {
+    this.musicPreference = pref;
+    this.lastRunOptions.musicPreference = pref;
+    if (
+      this.gameState === 'TITLE_MENU' ||
+      (this.mode !== 'dark_souls' && this.mode !== 'south_park' && !this.bossMusicOverrideActive)
+    ) {
+      this.audio.setMusicTheme(pref === 'ironmouse' ? 'ironmouse' : 'arcade', 1);
+    }
+  }
+
+  private applyBaseMusicForMode(): void {
+    if (this.mode === 'dark_souls') {
+      this.audio.setMusicTheme('symphonic', this.waveNumber);
+    } else if (this.mode === 'south_park') {
+      this.audio.setMusicTheme('south_park', this.waveNumber);
+    } else {
+      this.audio.setMusicTheme(this.musicPreference === 'ironmouse' ? 'ironmouse' : 'arcade', 1);
+    }
   }
 
   public setMmtmCanvas(canvas: HTMLCanvasElement | null): void {
@@ -794,6 +870,9 @@ export class StickFighterEngine {
     playerCount?: PlayerSlot,
     playerMeleeWeapons?: MeleeWeaponId[],
     playerRangedWeapons?: RangedWeaponId[],
+    southParkBoy?: SouthParkBoyId,
+    southParkMelee?: SouthParkMeleeId,
+    southParkRanged?: SouthParkRangedId,
   ): void {
     this.lastRunOptions.p1Color = p1Color;
     this.lastRunOptions.p2Color = p2Color;
@@ -806,11 +885,33 @@ export class StickFighterEngine {
     if (playerRangedWeapons) {
       this.lastRunOptions.playerRangedWeapons = playerRangedWeapons.slice(0, 4);
     }
+    if (southParkBoy) {
+      this.southParkBoy = southParkBoy;
+      this.lastRunOptions.southParkBoy = southParkBoy;
+    }
+    if (southParkMelee) {
+      this.southParkMelee = southParkMelee;
+      this.lastRunOptions.southParkMelee = southParkMelee;
+    }
+    if (southParkRanged) {
+      this.southParkRanged = southParkRanged;
+      this.lastRunOptions.southParkRanged = southParkRanged;
+    }
     this.lastRunOptions.pvpThemeIndex = themeIndex;
 
     if (this.gameState !== 'TITLE_MENU') return;
 
-    this.stage = buildPvpStage(themeIndex);
+    if (southParkBoy) {
+      this.stage = buildSouthParkStage(1);
+      if (this.stage.hasSnow) {
+        this.seedSnowParticles();
+      } else {
+        this.snowParticles = [];
+      }
+    } else {
+      this.stage = buildPvpStage(themeIndex);
+      this.snowParticles = [];
+    }
     this.drawStaticArena();
 
     const count: PlayerSlot = playerCount ?? (isTwoPlayer ? 2 : 1);
@@ -825,8 +926,8 @@ export class StickFighterEngine {
       'gamepad:1',
       'gamepad:2',
     ];
-    this.players = spawns.map((sp, idx) =>
-      this.createPlayer(
+    this.players = spawns.map((sp, idx) => {
+      const pl = this.createPlayer(
         (idx + 1) as PlayerSlot,
         colors[idx] ?? 'cyan',
         sp.x,
@@ -834,8 +935,14 @@ export class StickFighterEngine {
         this.lastRunOptions.playerInputs?.[idx] ?? fallbackInputs[idx] ?? 'keyboard_p1',
         this.lastRunOptions.playerMeleeWeapons?.[idx] ?? 'sword',
         this.lastRunOptions.playerRangedWeapons?.[idx] ?? 'dual_handguns',
-      ),
-    );
+      );
+      if (southParkBoy && idx === 0) {
+        pl.southParkSpec = SOUTH_PARK_BOYS[southParkBoy];
+        pl.southParkMelee = southParkMelee ?? this.southParkMelee;
+        pl.southParkRanged = southParkRanged ?? this.southParkRanged;
+      }
+      return pl;
+    });
   }
 
   public startRun(options: RunOptions): void {
@@ -844,7 +951,8 @@ export class StickFighterEngine {
       options.mode === 'survival' ||
       options.mode === 'story' ||
       options.mode === 'roguelike' ||
-      options.mode === 'dark_souls';
+      options.mode === 'dark_souls' ||
+      options.mode === 'south_park';
     const playerCount: PlayerSlot = isSoloMode
       ? 1
       : (Math.max(2, Math.min(4, options.playerCount ?? 2)) as PlayerSlot);
@@ -871,11 +979,24 @@ export class StickFighterEngine {
     if (options.darkSoulsControls) {
       this.darkSoulsControls = { ...options.darkSoulsControls };
     }
+    if (options.southParkBoy) {
+      this.southParkBoy = options.southParkBoy;
+    }
+    const defaultBoyLoadout = SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[this.southParkBoy];
+    this.southParkMelee = options.southParkMelee ?? defaultBoyLoadout.melee;
+    this.southParkRanged = options.southParkRanged ?? defaultBoyLoadout.ranged;
+    if (options.musicPreference) {
+      this.musicPreference = options.musicPreference;
+    }
 
     this.lastRunOptions = {
       ...options,
       difficulty: this.difficulty,
       darkSoulsControls: { ...this.darkSoulsControls },
+      southParkBoy: this.southParkBoy,
+      southParkMelee: this.southParkMelee,
+      southParkRanged: this.southParkRanged,
+      musicPreference: this.musicPreference,
       playerCount,
       playerColors: colors,
       playerInputs: inputs,
@@ -901,6 +1022,11 @@ export class StickFighterEngine {
     this.bossCounter = 0;
     this.transformCutsceneTimer = 0;
     this.transformFocusPlayer = null;
+    this.bossIntroCutsceneTimer = 0;
+    this.bossFocusEnemy = null;
+    this.bossMusicOverrideActive = false;
+    this.shieldDeflectSfxCooldown = 0;
+    this.snowParticles = [];
     this.darkSoulsVictory = false;
     this.flasksUsed = 0;
     this.soulsCollected = 0;
@@ -949,11 +1075,47 @@ export class StickFighterEngine {
           rangeds[0] ?? 'dual_handguns',
         ),
       ];
-      this.audio.setMusicTheme('symphonic', 1);
+      this.applyBaseMusicForMode();
       this.drawStaticArena();
       this.setupDarkSoulsFloor(1);
+    } else if (options.mode === 'south_park') {
+      this.stage = buildSouthParkStage(1);
+      const boyDef = SOUTH_PARK_BOYS[this.southParkBoy];
+      const p1 = this.createPlayer(
+        1,
+        colors[0] ?? 'cyan',
+        ARENA_WIDTH * 0.25,
+        1,
+        inputs[0] ?? 'keyboard_p1',
+        melees[0] ?? 'sword',
+        rangeds[0] ?? 'dual_handguns',
+      );
+      p1.southParkSpec = boyDef;
+      p1.southParkMelee = this.southParkMelee;
+      p1.southParkRanged = this.southParkRanged;
+      if (this.southParkBoy === 'cartman') {
+        p1.stats.addModifier({ stat: 'maxHp', op: 'flatAdd', value: 35 }, 'common');
+        p1.stats.addModifier({ stat: 'moveSpeed', op: 'percentAdd', value: -0.12 }, 'common');
+        p1.stats.addModifier({ stat: 'damage', op: 'percentAdd', value: 0.14 }, 'common');
+      } else if (this.southParkBoy === 'kenny') {
+        p1.stats.addModifier({ stat: 'maxHp', op: 'flatAdd', value: -10 }, 'common');
+        p1.stats.addModifier({ stat: 'moveSpeed', op: 'percentAdd', value: 0.18 }, 'common');
+        p1.stats.addModifier({ stat: 'critChance', op: 'flatAdd', value: 0.09 }, 'common');
+      } else if (this.southParkBoy === 'kyle') {
+        p1.stats.addModifier({ stat: 'damage', op: 'percentAdd', value: 0.08 }, 'common');
+        p1.stats.addModifier({ stat: 'critDamage', op: 'flatAdd', value: 0.2 }, 'common');
+      } else {
+        p1.stats.addModifier({ stat: 'maxHp', op: 'flatAdd', value: 12 }, 'common');
+        p1.stats.addModifier({ stat: 'attackSpeed', op: 'percentAdd', value: 0.08 }, 'common');
+        p1.stats.addModifier({ stat: 'armor', op: 'flatAdd', value: 5 }, 'common');
+      }
+      p1.hp = p1.stats.getStat('maxHp');
+      this.players = [p1];
+      this.applyBaseMusicForMode();
+      this.drawStaticArena();
+      this.setupSouthParkStage(1);
     } else if (options.mode === 'pvp') {
-      this.audio.setMusicTheme('arcade', 1);
+      this.applyBaseMusicForMode();
       this.stage = buildPvpStage(options.pvpThemeIndex);
       const spawns = this.getPvpSpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -970,7 +1132,7 @@ export class StickFighterEngine {
       this.drawStaticArena();
       this.spawnFloatingText(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.34, 'ROUND 1 · FIGHT', this.stage.palette.accent, 38);
     } else if (options.mode === 'survival' || options.mode === 'coop_survival') {
-      this.audio.setMusicTheme('arcade', 1);
+      this.applyBaseMusicForMode();
       this.stage = buildSurvivalStage();
       const spawns = this.getSurvivalSpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -988,7 +1150,7 @@ export class StickFighterEngine {
       this.setupSurvivalWave(1);
     } else {
       // Story or Roguelike (1P or Co-Op 2-4P)
-      this.audio.setMusicTheme('arcade', 1);
+      this.applyBaseMusicForMode();
       this.stage = buildStoryStage(1);
       const spawns = this.getStorySpawns(playerCount);
       this.players = spawns.map((sp, idx) =>
@@ -1386,7 +1548,12 @@ export class StickFighterEngine {
     this.onlineLastSnapshot = null;
     this.onlinePlayers.clear();
     this.onlineEnemies.clear();
-    this.audio.setMusicTheme('arcade', 1);
+    this.bossMusicOverrideActive = false;
+    this.bossIntroCutsceneTimer = 0;
+    this.bossFocusEnemy = null;
+    this.shieldDeflectSfxCooldown = 0;
+    this.snowParticles = [];
+    this.audio.setMusicTheme(this.musicPreference === 'ironmouse' ? 'ironmouse' : 'arcade', 1);
     this.gameState = 'TITLE_MENU';
     this.transformCutsceneTimer = 0;
     this.transformFocusPlayer = null;
@@ -1642,11 +1809,13 @@ export class StickFighterEngine {
       this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0xfacc15, 0x38bdf8, 0xf43f5e, 0xa855f7, 0x10b981], 1.25);
       this.emitRewardEvent(
         'jackpot',
-        '777 SUPER JACKPOT!',
-        'TRIPLE OVERDRIVE ENGAGED',
+        this.mode === 'south_park' ? '777 CITY WOK JACKPOT!' : '777 SUPER JACKPOT!',
+        this.mode === 'south_park' ? 'TRIPLE CITY OVERDRIVE ENGAGED' : 'TRIPLE OVERDRIVE ENGAGED',
         2500,
         ['7', '7', '7'],
-        '2.5x SCORE · +45% FIRE RATE · FULL SURGE',
+        this.mode === 'south_park'
+          ? '2.5x SCORE · +45% FIRE RATE · FULL CITY SURGE'
+          : '2.5x SCORE · +45% FIRE RATE · FULL SURGE',
         '#facc15',
         true,
       );
@@ -1674,8 +1843,10 @@ export class StickFighterEngine {
       this.triggerColorExplosionRain(sourcePlayer.x, sourcePlayer.y - 45, [0xa855f7, 0xf43f5e, 0x38bdf8, 0xfacc15], 1.05);
       this.emitRewardEvent(
         'jackpot',
-        'HYPER SURGE FEVER!',
-        'PERMANENT +10% FIRE RATE & FULL SURGE',
+        this.mode === 'south_park' ? 'CITY SURGE FEVER!' : 'HYPER SURGE FEVER!',
+        this.mode === 'south_park'
+          ? 'PERMANENT +10% FIRE RATE & FULL CITY SURGE'
+          : 'PERMANENT +10% FIRE RATE & FULL SURGE',
         1250,
         ['⚡', '⚡', '⚡'],
         'BARRELS OVERCLOCKED',
@@ -1716,20 +1887,22 @@ export class StickFighterEngine {
     const scale = this.worldContainer.scale.x || 1;
     const ox = this.worldContainer.x + arenaX * scale;
     const oy = this.worldContainer.y + arenaY * scale;
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
+    const activePalette = isSp ? [0xffffff, 0xf8fafc, 0xf1f5f9] : palette;
 
-    // 1) Central radial color explosion shards
+    // 1) Central radial color explosion shards (or crisp white snow flurry in South Park)
     const burstCount = Math.min(48, Math.round(32 * intensity));
     for (let i = 0; i < burstCount; i++) {
       const ang = (i / burstCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
       const spd = (240 + Math.random() * 440) * Math.sqrt(intensity);
-      const col = palette[i % palette.length];
+      const col = activePalette[i % activePalette.length];
       this.colorRainParticles.push({
         x: ox,
         y: oy,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 110,
-        w: 5 + Math.random() * 5,
-        h: 12 + Math.random() * 14,
+        w: isSp ? 4.5 + Math.random() * 3.5 : 5 + Math.random() * 5,
+        h: isSp ? 4.5 + Math.random() * 3.5 : 12 + Math.random() * 14,
         color: col,
         life: 1.5 + Math.random() * 0.85,
         maxLife: 2.35,
@@ -1740,17 +1913,17 @@ export class StickFighterEngine {
       });
     }
 
-    // 2) Wide canopy color rain falling across the foreground
+    // 2) Wide canopy color rain (or snow flurry in South Park) falling across the foreground
     const rainCount = Math.min(90, Math.round(64 * intensity));
     for (let i = 0; i < rainCount; i++) {
-      const col = palette[Math.floor(Math.random() * palette.length)];
+      const col = activePalette[Math.floor(Math.random() * activePalette.length)];
       this.colorRainParticles.push({
         x: Math.random() * vw,
         y: -25 - Math.random() * vh * 0.45,
         vx: (Math.random() - 0.5) * 75,
-        vy: 150 + Math.random() * 210,
-        w: 4 + Math.random() * 4,
-        h: 14 + Math.random() * 18,
+        vy: isSp ? 95 + Math.random() * 120 : 150 + Math.random() * 210,
+        w: isSp ? 4 + Math.random() * 3.5 : 4 + Math.random() * 4,
+        h: isSp ? 4 + Math.random() * 3.5 : 14 + Math.random() * 18,
         color: col,
         life: 3.1 + Math.random() * 1.4,
         maxLife: 4.5,
@@ -1901,7 +2074,7 @@ export class StickFighterEngine {
   }
 
   private evaluatePlayerTransformations(p: PlayerEntity): void {
-    if (this.mode === 'pvp') return;
+    if (this.mode === 'pvp' || this.mode === 'south_park') return;
     const perkCount = Object.values(p.ownedPerks).reduce((a, b) => a + b, 0);
     const power = computePlayerPowerScore({
       runLevel: this.level,
@@ -1916,18 +2089,20 @@ export class StickFighterEngine {
     if (spec.tier > p.transformTier) {
       p.transformTier = spec.tier;
       this.audio.playTransformationAwaken(spec.tier);
-      this.transformCutsceneTimer = this.reducedFlashing ? 0.35 : 0.92;
+      this.transformCutsceneDuration = this.reducedFlashing ? 0.65 : 2.1;
+      this.transformCutsceneTimer = this.transformCutsceneDuration;
       this.transformFocusPlayer = p;
-      p.invulnTimer = Math.max(p.invulnTimer, 0.95);
-      p.energy = Math.min(p.maxEnergy, p.energy + 35);
-      this.emitRing(p.x, p.y - 38, p.colorOption.neonHex, 165);
-      this.emitSparks(p.x, p.y - 38, p.colorOption.neonHex, this.reducedFlashing ? 8 : 22, 340);
+      p.invulnTimer = Math.max(p.invulnTimer, this.transformCutsceneDuration + 0.35);
+      p.energy = Math.min(p.maxEnergy, p.energy + 45);
+      this.addCameraShake(0, 12);
+      this.emitRing(p.x, p.y - 38, p.colorOption.neonHex, 195);
+      this.emitSparks(p.x, p.y - 38, p.colorOption.neonHex, this.reducedFlashing ? 10 : 28, 380);
       this.spawnFloatingText(
         p.x,
-        p.y - 96,
-        `MODE ${spec.roman}: ${spec.name.toUpperCase()}!`,
+        p.y - 106,
+        `ASCENSION MODE ${spec.roman}: ${spec.name.toUpperCase()}!`,
         p.colorOption.neonHex,
-        32,
+        34,
       );
       this.pushHudSnapshot();
     }
@@ -2182,6 +2357,69 @@ export class StickFighterEngine {
     }
   }
 
+  private setupSouthParkStage(stageNum: number): void {
+    this.waveNumber = stageNum;
+    this.stage = buildSouthParkStage(stageNum);
+    this.drawStaticArena();
+    if (this.stage.hasSnow) {
+      this.seedSnowParticles();
+    } else {
+      this.snowParticles = [];
+    }
+
+    const diffCfg = getDifficultyConfig(this.difficulty);
+    const count = Math.round((6 + stageNum * 2) * (1 + diffCfg.eliteBias * 0.25));
+    const queue: EnemyArchetype[] = [];
+    for (let i = 0; i < count; i++) {
+      const r = Math.random();
+      if (r < 0.28 + diffCfg.eliteBias * 0.35) {
+        queue.push('striker');
+      } else if (r < 0.56 + diffCfg.eliteBias * 0.5) {
+        queue.push('brute');
+      } else {
+        queue.push('rusher');
+      }
+    }
+    // Insert Celebrity Mini-Bosses (Dead Celebrities Plane, 200/201 Mob & Cameos) on every stage
+    const midIdx = Math.max(1, Math.floor(queue.length * 0.55));
+    queue.splice(midIdx, 0, 'dread_knight');
+    if (stageNum >= 3) {
+      queue.push('dread_knight');
+    }
+    if (this.stage.hasBoss) {
+      queue.push('boss');
+    }
+
+    this.waveSpawnQueue = queue;
+    this.waveSpawnTimer = 0.45;
+
+    const p1 = this.players[0];
+    if (p1) {
+      p1.x = ARENA_WIDTH * 0.25;
+      p1.y = this.stage.floorY;
+      p1.vx = 0;
+      p1.vy = 0;
+      p1.facing = 1;
+      p1.rig = createInitialRigState(p1.x, p1.y);
+      if (stageNum > 1) {
+        const healAmt = Math.round(p1.stats.getStat('maxHp') * 0.25);
+        p1.hp = Math.min(p1.stats.getStat('maxHp'), p1.hp + healAmt);
+      }
+    }
+
+    if (stageNum > 1) {
+      this.audio.playWaveTransition(this.stage.hasBoss);
+    }
+
+    this.spawnFloatingText(
+      ARENA_WIDTH * 0.5,
+      ARENA_HEIGHT * 0.32,
+      `EPISODE ${stageNum} · ${this.stage.title.toUpperCase()}`,
+      this.stage.palette.accent,
+      34,
+    );
+  }
+
   private reviveDownedAllies(hpRatio: number): void {
     for (const p of this.players) {
       if (p.downed) {
@@ -2235,8 +2473,66 @@ export class StickFighterEngine {
     let glowColor = 0xef4444;
     let name = 'Rusher';
     let bossProfile: BossProfileDef | undefined;
+    let southParkSpec: SouthParkCharacterSpec | undefined;
+    let spSpawnQuote: string | undefined;
 
-    if (archetype === 'hollow') {
+    if (this.mode === 'south_park') {
+      if (archetype === 'boss') {
+        const spBoss = pickSouthParkBoss(this.bossCounter++);
+        southParkSpec = spBoss;
+        spSpawnQuote = spBoss.quote;
+        const bossScale = Math.max(1.3, spBoss.heightMult);
+        const bossAccentHex = '#' + spBoss.accentColor.toString(16).padStart(6, '0');
+        bossProfile = {
+          id: 'south_park_boss',
+          name: spBoss.name,
+          title: spBoss.seasonTag,
+          platformTag: 'South Park',
+          accentHex: bossAccentHex,
+          primaryColor: spBoss.coatColor,
+          glowColor: spBoss.accentColor,
+          scale: bossScale,
+          accessory: 'cash_crown',
+          specialStyle: 'goober_bombs',
+          spawnQuote: spBoss.quote,
+          specialCallout: spBoss.taunt,
+        };
+        maxHp = Math.round((440 + this.waveNumber * 120) * scaleFactor * 0.78);
+        damage = Math.round((24 + this.waveNumber * 3.5) * dmgScale * 0.88);
+        speed = 185 * speedCurse;
+        poise = 2;
+        scale = bossScale;
+        color = spBoss.coatColor;
+        glowColor = spBoss.accentColor;
+        name = spBoss.name;
+      } else if (archetype === 'dread_knight') {
+        const spMini = pickSouthParkCelebrityMiniBoss(this.southParkMiniBossCounter++);
+        southParkSpec = spMini;
+        spSpawnQuote = spMini.quote;
+        const miniScale = Math.max(1.22, spMini.heightMult);
+        maxHp = Math.round((190 + this.waveNumber * 36) * scaleFactor * 0.84);
+        damage = Math.round((16 + this.waveNumber * 2.1) * dmgScale);
+        speed = 205 * speedCurse;
+        poise = 1;
+        scale = miniScale;
+        color = spMini.coatColor;
+        glowColor = spMini.accentColor;
+        name = spMini.name;
+      } else {
+        const spEnemy = pickRandomSouthParkEnemy(this.waveNumber);
+        southParkSpec = spEnemy;
+        spSpawnQuote = Math.random() < 0.42 ? spEnemy.quote : undefined;
+        const isBrute = archetype === 'brute' || spEnemy.widthMult >= 1.25;
+        maxHp = Math.round((isBrute ? 74 : 46) * spEnemy.heightMult * scaleFactor);
+        damage = Math.round((isBrute ? 14 : 10) * spEnemy.heightMult * dmgScale);
+        speed = (isBrute ? 175 : 230) * speedCurse;
+        poise = isBrute ? 1 : 0;
+        scale = Math.max(0.82, spEnemy.heightMult);
+        color = spEnemy.coatColor;
+        glowColor = spEnemy.accentColor;
+        name = spEnemy.name;
+      }
+    } else if (archetype === 'hollow') {
       maxHp = Math.round((135 + this.waveNumber * 12) * diffCfg.enemyHpMult * threat.hpMult);
       damage = Math.round((20 + this.waveNumber * 1.4) * diffCfg.enemyDmgMult * threat.dmgMult);
       speed = 205;
@@ -2310,12 +2606,19 @@ export class StickFighterEngine {
       name = bossProfile.name;
     }
 
+    const isBoss = archetype === 'boss';
+    const isSpMiniBoss = this.mode === 'south_park' && archetype === 'dread_knight';
+    const spawnShieldDuration = isBoss ? 4.0 : isSpMiniBoss ? 1.6 : 0;
+
     const target = this.getNearestActivePlayer(spawnX, spawnY) ?? this.players[0];
     const enemy: EnemyEntity = {
       id: this.nextEntityId++,
       archetype,
       name,
       bossProfile,
+      southParkSpec,
+      spawnShieldTimer: spawnShieldDuration,
+      spawnShieldMax: spawnShieldDuration,
       x: spawnX,
       y: spawnY,
       vx: 0,
@@ -2352,14 +2655,63 @@ export class StickFighterEngine {
     };
 
     this.enemies.push(enemy);
-    this.emitSparks(spawnX, spawnY - 30, glowColor, 8, 160);
-    if (bossProfile) {
+    this.emitSparks(spawnX, spawnY - 30, glowColor, 10, 180);
+
+    if (isBoss) {
+      this.bossIntroCutsceneDuration = this.reducedFlashing ? 0.65 : 2.05;
+      this.bossIntroCutsceneTimer = this.bossIntroCutsceneDuration;
+      this.bossFocusEnemy = enemy;
+      this.audio.playBossEntrance();
+      this.addCameraShake(0, 10);
+      this.emitRing(spawnX, spawnY - 38, glowColor, 175);
+
+      if (bossProfile?.id === 'ironmouse' && this.mode !== 'south_park') {
+        this.bossMusicOverrideActive = true;
+        this.audio.setMusicTheme('ironmouse', 1);
+      }
+
+      if (bossProfile) {
+        const tag = bossProfile.platformTag ? `[${bossProfile.platformTag}] ` : '';
+        this.spawnFloatingText(
+          spawnX,
+          spawnY - 115 * scale,
+          `${tag}${bossProfile.name.toUpperCase()}`,
+          bossProfile.glowColor,
+          30,
+        );
+        this.spawnFloatingText(
+          ARENA_WIDTH * 0.5,
+          ARENA_HEIGHT * 0.4,
+          `"${bossProfile.spawnQuote}"`,
+          0xfef08a,
+          26,
+        );
+      }
+    } else if (isSpMiniBoss && southParkSpec) {
+      this.emitRing(spawnX, spawnY - 38, glowColor, 130);
       this.spawnFloatingText(
-        ARENA_WIDTH * 0.5,
-        ARENA_HEIGHT * 0.42,
-        `${bossProfile.name}: "${bossProfile.spawnQuote}"`,
-        bossProfile.glowColor,
-        28,
+        spawnX,
+        spawnY - 108 * scale,
+        `★ CELEBRITY MINI-BOSS: ${southParkSpec.name.toUpperCase()}`,
+        0xfacc15,
+        22,
+      );
+      if (spSpawnQuote) {
+        this.spawnFloatingText(
+          spawnX,
+          spawnY - 76 * scale,
+          `"${spSpawnQuote}"`,
+          0xf8fafc,
+          17,
+        );
+      }
+    } else if (spSpawnQuote) {
+      this.spawnFloatingText(
+        spawnX,
+        spawnY - 82 * scale,
+        `${name}: "${spSpawnQuote}"`,
+        glowColor,
+        20,
       );
     }
   }
@@ -2703,10 +3055,19 @@ export class StickFighterEngine {
 
   private tick(rawDt: number): void {
     this.worldTime += rawDt;
+    if (this.shieldDeflectSfxCooldown > 0) {
+      this.shieldDeflectSfxCooldown = Math.max(0, this.shieldDeflectSfxCooldown - rawDt);
+    }
 
     if (this.isOnlineMode) {
       this.tickOnline(rawDt);
       return;
+    }
+
+    if (this.stage.hasSnow) {
+      this.updateSnowParticles(rawDt);
+    } else if (this.snowParticles.length > 0) {
+      this.snowParticles = [];
     }
 
     if (this.gameState === 'TITLE_MENU') {
@@ -2749,8 +3110,28 @@ export class StickFighterEngine {
 
     if (this.transformCutsceneTimer > 0) {
       this.transformCutsceneTimer -= rawDt;
+      if (this.transformFocusPlayer && !this.reducedFlashing && Math.random() < rawDt * 24) {
+        const fxP = this.transformFocusPlayer;
+        this.emitSparks(fxP.x + (Math.random() - 0.5) * 44, fxP.y - 20 - Math.random() * 80, fxP.colorOption.neonHex, 2, 180);
+      }
       if (this.transformCutsceneTimer <= 0) {
         this.transformFocusPlayer = null;
+      }
+      this.updateParticles(rawDt * 0.45);
+      this.updateFloatingLabels(rawDt * 0.6);
+      this.updateCamera(rawDt);
+      this.renderFrame(rawDt * 0.15);
+      return;
+    }
+
+    if (this.bossIntroCutsceneTimer > 0) {
+      this.bossIntroCutsceneTimer -= rawDt;
+      if (this.bossFocusEnemy && !this.reducedFlashing && Math.random() < rawDt * 24) {
+        const fxB = this.bossFocusEnemy;
+        this.emitSparks(fxB.x + (Math.random() - 0.5) * 56, fxB.y - 25 - Math.random() * 95, fxB.glowColor, 2, 190);
+      }
+      if (this.bossIntroCutsceneTimer <= 0) {
+        this.bossFocusEnemy = null;
       }
       this.updateParticles(rawDt * 0.45);
       this.updateFloatingLabels(rawDt * 0.6);
@@ -2841,6 +3222,8 @@ export class StickFighterEngine {
         this.callbacks.onStateChange('PLAYING');
         if (this.mode === 'dark_souls') {
           this.setupDarkSoulsFloor(this.waveNumber + 1);
+        } else if (this.mode === 'south_park') {
+          this.setupSouthParkStage(this.waveNumber + 1);
         } else {
           this.setupStoryStage(this.waveNumber + 1);
         }
@@ -3301,6 +3684,17 @@ export class StickFighterEngine {
       this.emitRing(p.x, p.y - 36, p.colorOption.neonHex, 255 * sizeScale);
       this.emitSparks(p.x, p.y - 36, p.colorOption.softHex, 24, 420);
       this.addCameraShake(0, 12);
+      if (this.mode === 'south_park') {
+        const cityLines = [
+          'CITY SURGE! TAKE YOUR ORDER PREEZE!',
+          'WELCOME TO CITY WOK!',
+          'SHITTY CHICKEN OVERDRIVE!',
+          'GODDAMN MONGORIANS!!',
+          'CITY AIRLINES! WE KNOW YOU HAVE CHOICE!',
+        ];
+        const shout = cityLines[Math.floor(Math.random() * cityLines.length)];
+        this.spawnFloatingText(p.x, p.y - 96, shout, 0xfacc15, 22);
+      }
       this.spawnPlayerProjectiles(p, 1.5, true);
     }
 
@@ -3486,9 +3880,9 @@ export class StickFighterEngine {
         if (p.actionTimer >= activeStart && p.actionTimer <= activeEnd) {
           this.performMoveHitbox(p, m, false);
 
-          // Dual Daggers twin-cross rapid double hit mid-swing
+          // Dual Daggers / Mysterion Sai twin-cross rapid double hit mid-swing
           if (
-            p.meleeWeapon === 'dual_daggers' &&
+            (p.meleeWeapon === 'dual_daggers' || (this.mode === 'south_park' && p.southParkMelee === 'sp_ninja_sai')) &&
             p.action === 'light1' &&
             p.twinStrikePending &&
             p.actionTimer >= (activeStart + activeEnd) * 0.55
@@ -3601,7 +3995,10 @@ export class StickFighterEngine {
     p: PlayerEntity,
     id: 'light1' | 'light2' | 'light3' | 'heavy' | 'airSlam' | 'special',
   ): void {
-    const move = resolvePlayerMove(PLAYER_MOVES[id], p.meleeWeapon);
+    const move =
+      this.mode === 'south_park'
+        ? resolveSouthParkPlayerMove(PLAYER_MOVES[id], p.southParkMelee ?? 'sp_sword_truths')
+        : resolvePlayerMove(PLAYER_MOVES[id], p.meleeWeapon);
     const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed') * (p.overdriveTimer > 0 ? 1.25 : 1.0));
     p.action = id;
     p.actionTimer = 0;
@@ -3609,9 +4006,17 @@ export class StickFighterEngine {
     p.currentMove = move;
     p.moveHitIds.clear();
     p.comboQueue = null;
-    p.twinStrikePending = p.meleeWeapon === 'dual_daggers' && id === 'light1';
+    p.twinStrikePending =
+      this.mode === 'south_park'
+        ? p.southParkMelee === 'sp_ninja_sai' && id === 'light1'
+        : p.meleeWeapon === 'dual_daggers' && id === 'light1';
 
-    if (id === 'light2' && p.meleeWeapon === 'staff') {
+    if (this.mode === 'south_park') {
+      if (id === 'light2' && p.southParkMelee === 'sp_elf_staff') {
+        p.vy = Math.min(p.vy, -245);
+        p.grounded = false;
+      }
+    } else if (id === 'light2' && p.meleeWeapon === 'staff') {
       p.vy = Math.min(p.vy, -255);
       p.grounded = false;
     } else if (id === 'light2' && p.meleeWeapon === 'umbrella') {
@@ -3623,12 +4028,53 @@ export class StickFighterEngine {
 
     // Directional piercing wave if Vector Rail-Pierce is active on basic strikes
     if (this.mode !== 'dark_souls' && p.stats.getStat('pierceAll') >= 1 && (id === 'light1' || id === 'light2')) {
-      this.spawnDirectionalPiercingBeam(p, 0.55, 'slash');
+      this.spawnDirectionalPiercingBeam(p, 0.55, this.mode === 'south_park' ? 'sp_truth_wave' : 'slash');
     }
   }
 
   private fireMeleeFinisherEffect(p: PlayerEntity): void {
     if (this.mode === 'dark_souls') return;
+    if (this.mode === 'south_park') {
+      const spMelee = p.southParkMelee ?? 'sp_sword_truths';
+      const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+      if (spMelee === 'sp_sword_truths') {
+        this.spawnDirectionalPiercingBeam(p, 1.12, 'sp_truth_wave');
+        this.emitSparks(p.x + p.facing * 26, p.y - 36, 0x38bdf8, 8, 280);
+      } else if (spMelee === 'sp_elf_staff') {
+        this.emitRing(p.x, p.y - 34, 0x22c55e, 150 * p.stats.getStat('size'));
+        this.spawnDirectionalPiercingBeam(p, 0.88, 'sp_truth_wave');
+      } else if (spMelee === 'sp_nightstick') {
+        this.emitRing(p.x + p.facing * 22, p.y - 34, 0x3b82f6, 170 * p.stats.getStat('size'));
+        this.emitSparks(p.x + p.facing * 28, p.y - 34, 0xfacc15, 10, 320);
+        if (Math.random() < 0.45) {
+          this.spawnFloatingText(p.x, p.y - 84, 'AUTHORITAH!', 0xfacc15, 16);
+        }
+      } else if (spMelee === 'sp_ninja_sai') {
+        const baseDmg = Math.max(5, Math.round(p.stats.getStat('damage') * 0.72));
+        for (let i = 0; i < 2; i++) {
+          const ang = i === 0 ? -0.07 : 0.07;
+          this.playerProjectiles.push({
+            ownerSlot: p.slot,
+            x: p.x + p.facing * 24,
+            y: p.y - 34 + (i === 0 ? -6 : 6),
+            vx: Math.cos(ang) * 940 * p.facing,
+            vy: Math.sin(ang) * 940,
+            damage: baseDmg,
+            color: 0x94a3b8,
+            life: 1.0,
+            radius: 8,
+            bouncesLeft: bounces,
+            pierceAll: true,
+            isRanged: false,
+            knockbackX: 120,
+            kind: 'sp_shuriken',
+            hitIds: new Set<number>(),
+          });
+        }
+      }
+      return;
+    }
+
     this.spawnPlayerProjectiles(p, 0.9, p.stats.getStat('pierceAll') >= 1);
 
     if (p.meleeWeapon === 'sword') {
@@ -3688,7 +4134,7 @@ export class StickFighterEngine {
   private spawnDirectionalPiercingBeam(
     p: PlayerEntity,
     dmgMult: number,
-    kind: 'slash' | 'bullet' | 'pellet' | 'kunai' | 'needle',
+    kind: PlayerSlashProjectile['kind'],
   ): void {
     const speed = Math.max(820, p.stats.getStat('projectileSpeed'));
     const bounces = Math.floor(p.stats.getStat('projectileBounces'));
@@ -3701,7 +4147,7 @@ export class StickFighterEngine {
       vx: speed * p.facing,
       vy: 0,
       damage: baseDmg,
-      color: p.colorOption.neonHex,
+      color: kind === 'sp_truth_wave' ? 0x60a5fa : p.colorOption.neonHex,
       life: 1.35 * p.stats.getStat('duration'),
       radius: 17 * sizeMult,
       bouncesLeft: bounces,
@@ -3714,6 +4160,83 @@ export class StickFighterEngine {
   }
 
   private fireRangedWeapon(p: PlayerEntity): void {
+    if (this.mode === 'south_park') {
+      const spDef = getSouthParkRangedDef(p.southParkRanged ?? 'sp_boomstick');
+      const fireRateMult = Math.max(
+        0.45,
+        p.stats.getStat('fireRate') * (p.overdriveTimer > 0 ? 1.42 : 1.0),
+      );
+      p.shootCooldown = spDef.fireCooldown / fireRateMult;
+      p.gunFlashTimer = 0.095;
+      p.shotCounter += 1;
+
+      const multishotBonus = Math.max(0, Math.floor(p.stats.getStat('multishot')));
+      const totalShots = spDef.projectilesPerShot + multishotBonus;
+      const speed = spDef.projectileSpeed * (p.stats.getStat('projectileSpeed') / 640);
+      const bounces = Math.floor(p.stats.getStat('projectileBounces'));
+      const pierceAll = p.stats.getStat('pierceAll') >= 1;
+      const rangedDmgMult = p.stats.getStat('rangedDamage');
+      const sizeMult = p.stats.getStat('size');
+      const dmg = Math.max(2, Math.round(p.stats.getStat('damage') * spDef.damageRatio * rangedDmgMult));
+      const projKind: PlayerSlashProjectile['kind'] =
+        spDef.id === 'sp_boomstick'
+          ? 'pellet'
+          : spDef.id === 'sp_ike_cannon'
+            ? 'sp_ike'
+            : spDef.id === 'sp_cheesy_poofs'
+              ? 'sp_poof'
+              : 'sp_shuriken';
+      const projColor =
+        spDef.id === 'sp_cheesy_poofs'
+          ? 0xea580c
+          : spDef.id === 'sp_ike_cannon'
+            ? 0x2563eb
+            : spDef.id === 'sp_shurikens'
+              ? 0x94a3b8
+              : 0x334155;
+
+      for (let i = 0; i < totalShots; i++) {
+        const spread =
+          totalShots === 1
+            ? (Math.random() - 0.5) * spDef.spreadRadians
+            : ((i / (totalShots - 1)) - 0.5) * spDef.spreadRadians + (Math.random() - 0.5) * 0.035;
+        const yOffset = spDef.id === 'sp_shurikens' ? (i % 2 === 0 ? -42 : -30) : -36;
+        const xOffset = p.facing * 26;
+        this.playerProjectiles.push({
+          ownerSlot: p.slot,
+          x: p.x + xOffset,
+          y: p.y + yOffset,
+          vx: Math.cos(spread) * speed * p.facing,
+          vy: Math.sin(spread) * speed,
+          damage: dmg,
+          color: projColor,
+          life: spDef.life * p.stats.getStat('duration'),
+          radius: spDef.radius * Math.min(1.45, sizeMult),
+          bouncesLeft: bounces,
+          pierceAll,
+          isRanged: true,
+          knockbackX: spDef.knockbackX,
+          kind: projKind,
+          hitIds: new Set<number>(),
+        });
+      }
+
+      const mappedAudio =
+        spDef.id === 'sp_boomstick'
+          ? 'fast_shotgun'
+          : spDef.id === 'sp_cheesy_poofs'
+            ? 'machine_gun'
+            : 'dual_handguns';
+      this.audio.playGunshot(mappedAudio);
+      this.emitSparks(p.x + p.facing * 28, p.y - 36, 0xffffff, spDef.id === 'sp_boomstick' ? 8 : 5, 220);
+      if (spDef.id === 'sp_boomstick' && p.shotCounter % 6 === 1) {
+        this.spawnFloatingText(p.x, p.y - 84, "IT'S COMING RIGHT FOR US!", 0xfbbf24, 15);
+      } else if (spDef.id === 'sp_ike_cannon' && p.shotCounter % 5 === 1) {
+        this.spawnFloatingText(p.x, p.y - 84, "DON'T KICK THE BABY!", 0x38bdf8, 15);
+      }
+      return;
+    }
+
     const def = getRangedWeaponDef(p.rangedWeapon);
     const fireRateMult = Math.max(
       0.45,
@@ -4020,7 +4543,25 @@ export class StickFighterEngine {
     });
   }
 
+  private isEnemyShielded(e: EnemyEntity, hitX: number, hitY: number): boolean {
+    if (e.spawnShieldTimer <= 0) return false;
+    this.emitSparks(hitX, hitY, 0x7dd3fc, 6, 170);
+    if (this.shieldDeflectSfxCooldown <= 0) {
+      this.shieldDeflectSfxCooldown = 0.22;
+      this.audio.playShieldDeflect();
+      this.emitRing(e.x, e.y - 36 * e.scale, 0x38bdf8, 68 * e.scale);
+      this.spawnFloatingText(e.x, e.y - 84 * e.scale, 'SHIELDED!', 0x7dd3fc, 22);
+    }
+    return true;
+  }
+
   private applyHitToEnemy(attacker: PlayerEntity, e: EnemyEntity, move: MoveSpec): void {
+    const impactX = (attacker.x + e.x) * 0.5;
+    const impactY = e.y - 36 * e.scale;
+    if (this.isEnemyShielded(e, impactX, impactY)) {
+      return;
+    }
+
     const { damage: rawDmg, isCrit, isOvercrit } = attacker.stats.rollCrit(move.damageMult);
     const isElite = e.archetype === 'brute' || e.archetype === 'boss';
     const eliteMult = isElite ? attacker.stats.getStat('eliteDamage') : 1;
@@ -4059,8 +4600,12 @@ export class StickFighterEngine {
 
     // Bleed / Burn DoTs from weapon combos & upgrades
     const bleedStat = attacker.stats.getStat('bleedPower');
-    if (bleedStat > 0 || (attacker.meleeWeapon === 'dual_daggers' && move.id === 'light2')) {
-      const dps = Math.max(8, bleedStat + (attacker.meleeWeapon === 'dual_daggers' ? damage * 0.25 : 0));
+    const isDaggerBleed =
+      (attacker.meleeWeapon === 'dual_daggers' ||
+        (this.mode === 'south_park' && attacker.southParkMelee === 'sp_ninja_sai')) &&
+      move.id === 'light2';
+    if (bleedStat > 0 || isDaggerBleed) {
+      const dps = Math.max(8, bleedStat + (isDaggerBleed ? damage * 0.25 : 0));
       e.bleedTimer = 3.2;
       e.bleedDps = Math.max(e.bleedDps, dps);
     }
@@ -4069,11 +4614,13 @@ export class StickFighterEngine {
 
     const isHeavy = move.damageMult >= 1.4 || isCrit;
     this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? move.hitstop * 1.25 : move.hitstop);
-    this.audio.playImpact(isHeavy, isCrit);
+    if (this.mode === 'south_park') {
+      this.audio.playSouthParkHit(isHeavy, isCrit);
+    } else {
+      this.audio.playImpact(isHeavy, isCrit);
+    }
     this.addCameraShake(dir * (isHeavy ? 9 : 4.5), isHeavy ? 5 : 2.5);
 
-    const impactX = (attacker.x + e.x) * 0.5;
-    const impactY = e.y - 36 * e.scale;
     this.emitSparks(impactX, impactY, isCrit ? 0xfbbf24 : attacker.colorOption.neonHex, isHeavy ? 14 : 8, isHeavy ? 340 : 220);
     this.emitInk(impactX, impactY, e.color, isHeavy ? 9 : 5);
     if (isHeavy) {
@@ -4154,6 +4701,7 @@ export class StickFighterEngine {
         for (const e of [...this.enemies]) {
           if (e.hp <= 0) continue;
           if (Math.hypot(e.x - originX, (e.y - 32) - originY) <= radius) {
+            if (this.isEnemyShielded(e, e.x, e.y - 32)) continue;
             e.hp -= dmg;
             e.flashWhiteTimer = 0.08;
             e.vx = (e.x >= originX ? 1 : -1) * 260;
@@ -4189,12 +4737,14 @@ export class StickFighterEngine {
           const nx = nearest.x;
           const ny = nearest.y - 34;
           this.emitLightningBolt(curX, curY, nx, ny, 0x38bdf8);
-          nearest.hp -= dmg;
-          nearest.flashWhiteTimer = 0.08;
-          this.emitSparks(nx, ny, 0x38bdf8, 6, 200);
-          this.spawnFloatingText(nx, ny - 34, `${dmg}`, 0x7dd3fc, 22);
-          if (nearest.hp <= 0) {
-            this.killEnemy(p, nearest, (nx >= curX ? 1 : -1) * 220, -140);
+          if (!this.isEnemyShielded(nearest, nx, ny)) {
+            nearest.hp -= dmg;
+            nearest.flashWhiteTimer = 0.08;
+            this.emitSparks(nx, ny, 0x38bdf8, 6, 200);
+            this.spawnFloatingText(nx, ny - 34, `${dmg}`, 0x7dd3fc, 22);
+            if (nearest.hp <= 0) {
+              this.killEnemy(p, nearest, (nx >= curX ? 1 : -1) * 220, -140);
+            }
           }
           curX = nx;
           curY = ny;
@@ -4209,6 +4759,7 @@ export class StickFighterEngine {
         for (const e of [...this.enemies]) {
           if (e.hp <= 0) continue;
           if (Math.hypot(e.x - originX, (e.y - 32) - originY) <= radius) {
+            if (this.isEnemyShielded(e, e.x, e.y - 32)) continue;
             e.hp -= dmg;
             e.flashWhiteTimer = 0.08;
             this.spawnFloatingText(e.x, e.y - 68, `${dmg}`, 0xfda4af, 22);
@@ -4241,6 +4792,14 @@ export class StickFighterEngine {
     this.enemies.splice(idx, 1);
 
     this.kills += 1;
+    recordDailyCombatStats({
+      killsDelta: 1,
+      bossKillsDelta: e.archetype === 'boss' ? 1 : 0,
+      maxCombo: this.maxCombo,
+      score: this.score,
+      mode: this.mode,
+      waveOrStage: this.waveNumber,
+    });
     const isSouls = this.mode === 'dark_souls';
     const killBonus =
       e.archetype === 'boss'
@@ -4271,23 +4830,32 @@ export class StickFighterEngine {
       }
     }
 
-    this.ragdolls.push(
-      new VerletRagdoll(e.rig, impulseVx, impulseVy, e.color, e.archetype === 'brute' ? 4.5 : 3.2, e.scale),
-    );
+    if (this.mode === 'south_park') {
+      this.emitSparks(e.x, e.y - 32 * e.scale, 0xffffff, e.archetype === 'boss' ? 24 : 14, 240);
+      this.emitRing(e.x, e.y - 32 * e.scale, 0xffffff, e.archetype === 'boss' ? 120 : 54);
+    } else {
+      this.ragdolls.push(
+        new VerletRagdoll(e.rig, impulseVx, impulseVy, e.color, e.archetype === 'brute' ? 4.5 : 3.2, e.scale),
+      );
 
-    this.emitInk(e.x, e.y - 32 * e.scale, e.glowColor, e.archetype === 'boss' ? 22 : 12);
-    this.emitRing(e.x, e.y - 32 * e.scale, e.glowColor, e.archetype === 'boss' ? 145 : 64);
+      this.emitInk(e.x, e.y - 32 * e.scale, e.glowColor, e.archetype === 'boss' ? 22 : 12);
+      this.emitRing(e.x, e.y - 32 * e.scale, e.glowColor, e.archetype === 'boss' ? 145 : 64);
+    }
 
     this.fireTriggers(killer, 'onKill', e.x, e.y - 32 * e.scale);
 
     const isFinalStoryKill =
-      (this.mode === 'story' || this.mode === 'coop_story' || this.isRoguelikeMode()) &&
+      (this.mode === 'story' || this.mode === 'coop_story' || this.mode === 'south_park' || this.isRoguelikeMode()) &&
       this.enemies.length === 0 &&
       this.waveSpawnQueue.length === 0;
     if (e.archetype === 'boss' || isFinalStoryKill) {
       this.slowMoTimer = 0.48;
       this.addCameraShake(impulseVx > 0 ? 12 : -12, 8);
       if (e.archetype === 'boss') {
+        if (this.bossMusicOverrideActive) {
+          this.bossMusicOverrideActive = false;
+          this.applyBaseMusicForMode();
+        }
         if (isSouls) {
           this.audio.playStageClear();
           this.spawnFloatingText(
@@ -4331,7 +4899,7 @@ export class StickFighterEngine {
     }
 
     // In Roguelike mode, every enemy drops XP orbs!
-    if (this.isRoguelikeMode()) {
+    if (this.isRoguelikeMode() && this.mode !== 'south_park') {
       const xpOrbCount = e.archetype === 'boss' ? 5 : e.archetype === 'brute' ? 2 : 1;
       const xpPerOrb = e.archetype === 'boss' ? 35 : e.archetype === 'brute' ? 22 : 16;
       for (let i = 0; i < xpOrbCount; i++) {
@@ -4385,6 +4953,7 @@ export class StickFighterEngine {
 
     for (const e of [...this.enemies]) {
       if (e.hp <= 0) continue;
+      if (e.spawnShieldTimer > 0) e.spawnShieldTimer = Math.max(0, e.spawnShieldTimer - dt);
       if (e.flashWhiteTimer > 0) e.flashWhiteTimer -= dt;
       if (e.attackCooldown > 0) e.attackCooldown -= dt;
 
@@ -4724,7 +5293,7 @@ export class StickFighterEngine {
 
     // Thorns reflection onto melee attacker
     const thorns = Math.round(p.stats.getStat('thorns'));
-    if (thorns > 0 && attacker) {
+    if (thorns > 0 && attacker && !this.isEnemyShielded(attacker, attacker.x, attacker.y - 34)) {
       attacker.hp -= thorns;
       attacker.flashWhiteTimer = 0.08;
       this.spawnFloatingText(attacker.x, attacker.y - 68, `${thorns}`, 0xfbbf24, 20);
@@ -4796,13 +5365,36 @@ export class StickFighterEngine {
   private triggerGameOver(victory = false): void {
     this.gameState = 'GAME_OVER';
     this.darkSoulsVictory = victory;
+    this.bossMusicOverrideActive = false;
     if (!victory) {
       for (const p of this.players) {
-        this.ragdolls.push(new VerletRagdoll(p.rig, p.vx, -240, p.colorOption.neonHex, 3.4, 1));
-        this.emitInk(p.x, p.y - 36, p.colorOption.neonHex, 14);
+        if (this.mode === 'south_park') {
+          this.emitSparks(p.x, p.y - 36, 0xffffff, 18, 240);
+        } else {
+          this.ragdolls.push(new VerletRagdoll(p.rig, p.vx, -240, p.colorOption.neonHex, 3.4, 1));
+          this.emitInk(p.x, p.y - 36, p.colorOption.neonHex, 14);
+        }
       }
-      this.audio.playImpact(true, false);
+      if (this.mode === 'south_park' && this.southParkBoy === 'kenny') {
+        this.audio.playKennyMuffle();
+        this.spawnFloatingText(
+          ARENA_WIDTH * 0.5,
+          ARENA_HEIGHT * 0.35,
+          'OH MY GOD, THEY KILLED KENNY!',
+          0xf97316,
+          34,
+        );
+      } else {
+        this.audio.playImpact(true, false);
+      }
     }
+
+    recordDailyCombatStats({
+      maxCombo: this.maxCombo,
+      score: this.score,
+      mode: this.mode,
+      waveOrStage: this.waveNumber,
+    });
 
     const p1 = this.players[0];
     const baseSummary = {
@@ -4823,6 +5415,7 @@ export class StickFighterEngine {
       transformTier: p1.transformTier,
       soulsCollected: this.soulsCollected,
       flasksUsed: this.flasksUsed,
+      southParkBoy: this.mode === 'south_park' ? this.southParkBoy : undefined,
     };
 
     const { isNewBestScore, isNewBestProgress } = commitRunRecords(baseSummary);
@@ -4920,6 +5513,13 @@ export class StickFighterEngine {
           if (e.hp <= 0 || proj.hitIds.has(e.id)) continue;
           if (Math.hypot(e.x - proj.x, (e.y - 34 * e.scale) - proj.y) < proj.radius + 24 * e.scale) {
             proj.hitIds.add(e.id);
+            if (this.isEnemyShielded(e, proj.x, proj.y)) {
+              if (!proj.pierceAll && proj.isRanged) {
+                consumed = true;
+                break;
+              }
+              continue;
+            }
             const critRoll = Math.random() < owner.stats.getStat('critChance');
             const critMult = critRoll ? owner.stats.getStat('critDamage') : 1;
             const dealt = Math.max(1, Math.round(proj.damage * critMult));
@@ -5245,6 +5845,8 @@ export class StickFighterEngine {
     if (!this.app) return;
     const showMmtm =
       !this.reducedFlashing &&
+      this.mode !== 'south_park' &&
+      !this.stage.isSouthPark &&
       this.mmtmEnabled &&
       Boolean(this.mmtmCanvas) &&
       Boolean(this.mmtmTexture);
@@ -5280,31 +5882,47 @@ export class StickFighterEngine {
     const g = this.foregroundRainGraphics;
     g.clear();
     if (this.reducedFlashing) return;
-    for (const pt of this.ambientParticles) {
-      const t = pt.life / pt.maxLife;
-      const shiftCol = hsvToHex(pt.hueOffset + this.worldTime * 0.18, 0.92, 1);
-      const fade = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 5 + 0.15);
-      g.circle(pt.x, pt.y, pt.size * 2.6).fill({ color: shiftCol, alpha: fade * 0.36 });
-      g.moveTo(pt.x, pt.y).lineTo(pt.x - pt.vx * 0.045, pt.y - pt.vy * 0.045);
-      g.stroke({ width: pt.size, color: shiftCol, alpha: fade * 0.88, cap: 'round' });
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
+
+    if (!isSp) {
+      for (const pt of this.ambientParticles) {
+        const t = pt.life / pt.maxLife;
+        const fade = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 5 + 0.15);
+        const shiftCol = hsvToHex(pt.hueOffset + this.worldTime * 0.18, 0.92, 1);
+        g.circle(pt.x, pt.y, pt.size * 2.6).fill({ color: shiftCol, alpha: fade * 0.36 });
+        g.moveTo(pt.x, pt.y).lineTo(pt.x - pt.vx * 0.045, pt.y - pt.vy * 0.045);
+        g.stroke({ width: pt.size, color: shiftCol, alpha: fade * 0.88, cap: 'round' });
+      }
     }
     if (this.colorRainParticles.length === 0) return;
     for (const pt of this.colorRainParticles) {
       const alpha = Math.min(1, pt.life / Math.max(0.25, pt.maxLife * 0.35));
-      const cos = Math.cos(pt.rot);
-      const sin = Math.sin(pt.rot);
-      const hw = pt.w * 0.5;
-      const hh = pt.h * 0.5;
-      g.poly([
-        pt.x + (-hw * cos - -hh * sin),
-        pt.y + (-hw * sin + -hh * cos),
-        pt.x + (hw * cos - -hh * sin),
-        pt.y + (hw * sin + -hh * cos),
-        pt.x + (hw * cos - hh * sin),
-        pt.y + (hw * sin + hh * cos),
-        pt.x + (-hw * cos - hh * sin),
-        pt.y + (-hw * sin + hh * cos),
-      ]).fill({ color: pt.color, alpha: alpha * 0.92 });
+      if (isSp) {
+        // White 6-point snowflake flurry
+        const r = Math.max(2.6, pt.w * 0.7);
+        for (let k = 0; k < 3; k++) {
+          const ang = pt.rot + (k * Math.PI) / 3;
+          const dx = Math.cos(ang) * r;
+          const dy = Math.sin(ang) * r;
+          g.moveTo(pt.x - dx, pt.y - dy).lineTo(pt.x + dx, pt.y + dy);
+        }
+        g.stroke({ width: 1.5, color: 0xffffff, alpha: alpha * 0.9, cap: 'round' });
+      } else {
+        const cos = Math.cos(pt.rot);
+        const sin = Math.sin(pt.rot);
+        const hw = pt.w * 0.5;
+        const hh = pt.h * 0.5;
+        g.poly([
+          pt.x + (-hw * cos - -hh * sin),
+          pt.y + (-hw * sin + -hh * cos),
+          pt.x + (hw * cos - -hh * sin),
+          pt.y + (hw * sin + -hh * cos),
+          pt.x + (hw * cos - hh * sin),
+          pt.y + (hw * sin + hh * cos),
+          pt.x + (-hw * cos - hh * sin),
+          pt.y + (-hw * sin + hh * cos),
+        ]).fill({ color: pt.color, alpha: alpha * 0.92 });
+      }
     }
   }
 
@@ -5364,44 +5982,47 @@ export class StickFighterEngine {
   }
 
   private emitSparks(x: number, y: number, color: number, count: number, speed: number): void {
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = speed * (0.4 + Math.random() * 0.8);
+      const spd = speed * (0.4 + Math.random() * 0.8) * (isSp ? 0.65 : 1);
       this.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        size: 2 + Math.random() * 2.5,
-        color,
-        life: 0.22 + Math.random() * 0.24,
-        maxLife: 0.46,
-        gravity: 520,
+        size: isSp ? 2.2 + Math.random() * 2.2 : 2 + Math.random() * 2.5,
+        color: isSp ? 0xffffff : color,
+        life: isSp ? 0.3 + Math.random() * 0.25 : 0.22 + Math.random() * 0.24,
+        maxLife: isSp ? 0.55 : 0.46,
+        gravity: isSp ? 160 : 520,
         kind: 'spark',
       });
     }
   }
 
   private emitInk(x: number, y: number, color: number, count: number): void {
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * 0.9 + Math.random() * Math.PI * 0.8;
-      const spd = 120 + Math.random() * 260;
+      const spd = (120 + Math.random() * 260) * (isSp ? 0.7 : 1);
       this.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 60,
-        size: 3 + Math.random() * 4,
-        color,
+        size: isSp ? 2.4 + Math.random() * 2.8 : 3 + Math.random() * 4,
+        color: isSp ? 0xffffff : color,
         life: 0.35 + Math.random() * 0.35,
         maxLife: 0.7,
-        gravity: 980,
+        gravity: isSp ? 240 : 980,
         kind: 'ink',
       });
     }
   }
 
   private emitDust(x: number, y: number, dir: number): void {
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
     for (let i = 0; i < 4; i++) {
       this.particles.push({
         x: x + (Math.random() - 0.5) * 12,
@@ -5409,7 +6030,7 @@ export class StickFighterEngine {
         vx: dir * (35 + Math.random() * 70),
         vy: -20 - Math.random() * 45,
         size: 3 + Math.random() * 4,
-        color: 0x94a3b8,
+        color: isSp ? 0xf8fafc : 0x94a3b8,
         life: 0.24 + Math.random() * 0.16,
         maxLife: 0.4,
         gravity: -40,
@@ -5419,13 +6040,14 @@ export class StickFighterEngine {
   }
 
   private emitRing(x: number, y: number, color: number, maxRadius: number): void {
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
     this.particles.push({
       x,
       y,
       vx: 0,
       vy: 0,
       size: 6,
-      color,
+      color: isSp ? 0xffffff : color,
       life: 0.28,
       maxLife: 0.28,
       gravity: 0,
@@ -5462,20 +6084,33 @@ export class StickFighterEngine {
       avgY = trackedEntities.reduce((sum, p) => sum + p.y, 0) / trackedEntities.length;
     }
 
-    if (this.transformCutsceneTimer > 0 && this.transformFocusPlayer) {
+    const cutsceneTarget =
+      this.transformCutsceneTimer > 0 && this.transformFocusPlayer
+        ? this.transformFocusPlayer
+        : this.bossIntroCutsceneTimer > 0 && this.bossFocusEnemy
+          ? this.bossFocusEnemy
+          : null;
+
+    if (cutsceneTarget) {
       const targetZoom = 1.24;
       this.camZoom += (targetZoom - this.camZoom) * Math.min(1, dt * 8);
       const effectiveScale = baseFit * this.camZoom;
-      const focusOffsetX = (ARENA_WIDTH * 0.5 - this.transformFocusPlayer.x) * 0.36;
-      const focusOffsetY = (this.stage.floorY - this.transformFocusPlayer.y) * 0.18 + 30;
+      const focusOffsetX = (ARENA_WIDTH * 0.5 - cutsceneTarget.x) * 0.36;
+      const focusOffsetY = (this.stage.floorY - cutsceneTarget.y) * 0.18 + 30;
       this.camOffsetX += (focusOffsetX - this.camOffsetX) * Math.min(1, dt * 9);
       this.camOffsetY += (focusOffsetY - this.camOffsetY) * Math.min(1, dt * 9);
 
+      this.shakeX *= Math.pow(0.001, dt);
+      this.shakeY *= Math.pow(0.001, dt);
+      this.shakeMag *= Math.pow(0.001, dt);
+      const jx = (Math.random() - 0.5) * this.shakeMag;
+      const jy = (Math.random() - 0.5) * this.shakeMag;
+
       this.worldContainer.scale.set(effectiveScale);
       this.worldContainer.x =
-        (vw - ARENA_WIDTH * effectiveScale) * 0.5 + this.camOffsetX * effectiveScale;
+        (vw - ARENA_WIDTH * effectiveScale) * 0.5 + (this.camOffsetX + this.shakeX + jx) * effectiveScale;
       this.worldContainer.y =
-        (vh - ARENA_HEIGHT * effectiveScale) * 0.5 + this.camOffsetY * effectiveScale;
+        (vh - ARENA_HEIGHT * effectiveScale) * 0.5 + (this.camOffsetY + this.shakeY + jy) * effectiveScale;
 
       this.backdropContainer.scale.set(effectiveScale);
       this.backdropContainer.x = this.worldContainer.x;
@@ -5585,9 +6220,9 @@ export class StickFighterEngine {
       if (kind === 0) {
         // Broken concentric target rings + crosshairs
         const startA = rand() * Math.PI;
-        bg.arc(mx, my, sz, startA, startA + Math.PI * 1.45);
+        bg.beginPath().arc(mx, my, sz, startA, startA + Math.PI * 1.45);
         bg.stroke({ width: 6, color: col, alpha: 0.26, cap: 'round' });
-        bg.arc(mx, my, sz * 0.62, startA + 1.2, startA + 1.2 + Math.PI * 1.35);
+        bg.beginPath().arc(mx, my, sz * 0.62, startA + 1.2, startA + 1.2 + Math.PI * 1.35);
         bg.stroke({ width: 3.5, color: 0xffffff, alpha: 0.2, cap: 'round' });
       } else if (kind === 1) {
         // Jagged wildstyle lightning / chevron ribbon
@@ -5655,8 +6290,8 @@ export class StickFighterEngine {
     // Pointed gothic arches between pillars
     const arches = [295, 680, 1065];
     for (const ax of arches) {
-      bg.arc(ax, 250, 115, Math.PI, 0).stroke({ width: 4, color: pal.gridColor, alpha: 0.52 });
-      bg.arc(ax, 250, 96, Math.PI, 0).stroke({ width: 2, color: pal.accent, alpha: 0.16 });
+      bg.beginPath().arc(ax, 250, 115, Math.PI, 0).stroke({ width: 4, color: pal.gridColor, alpha: 0.52 });
+      bg.beginPath().arc(ax, 250, 96, Math.PI, 0).stroke({ width: 2, color: pal.accent, alpha: 0.16 });
     }
 
     // Hanging iron chains
@@ -5686,6 +6321,130 @@ export class StickFighterEngine {
     }
   }
 
+  private seedSnowParticles(): void {
+    this.snowParticles = [];
+    const count = this.reducedFlashing ? 28 : 74;
+    for (let i = 0; i < count; i++) {
+      this.snowParticles.push({
+        x: Math.random() * ARENA_WIDTH,
+        y: Math.random() * this.stage.floorY,
+        vx: -18 - Math.random() * 24,
+        vy: 38 + Math.random() * 58,
+        r: 2 + Math.random() * 2.8,
+        alpha: 0.45 + Math.random() * 0.48,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  private updateSnowParticles(dt: number): void {
+    if (this.snowParticles.length === 0) {
+      this.seedSnowParticles();
+    }
+    const floorY = this.stage.floorY;
+    for (const s of this.snowParticles) {
+      s.x += (s.vx + Math.sin(this.worldTime * 1.9 + s.phase) * 20) * dt;
+      s.y += s.vy * dt;
+      if (s.y > floorY) {
+        s.y = -12;
+        s.x = Math.random() * (ARENA_WIDTH + 120);
+      }
+      if (s.x < -30) {
+        s.x = ARENA_WIDTH + 20;
+      }
+    }
+  }
+
+  private drawSouthParkBackdrop(bg: Graphics, pal: StageConfig['palette']): void {
+    const floorY = this.stage.floorY;
+    const theme = this.stage.southParkThemeId ?? 'bus_stop';
+
+    // Distant Rockies paper-cutout mountain range
+    const farPeaks = [
+      -120, floorY,
+      110, 175,
+      330, floorY,
+      260, floorY,
+      540, 130,
+      810, floorY,
+      710, floorY,
+      980, 165,
+      1260, floorY,
+      1140, floorY,
+      1380, 190,
+      1540, floorY,
+    ];
+    bg.poly(farPeaks).fill({ color: pal.pillarColor });
+    bg.poly(farPeaks).stroke({ width: 2, color: 0x0f172a, alpha: 0.45 });
+
+    // Jagged snow caps
+    const caps = [
+      [110, 175, 58, 250, 92, 240, 114, 256, 138, 240, 165, 250],
+      [540, 130, 472, 224, 512, 212, 540, 232, 574, 212, 608, 224],
+      [980, 165, 922, 242, 954, 232, 982, 250, 1012, 234, 1042, 244],
+    ];
+    for (const c of caps) {
+      bg.poly(c).fill({ color: 0xf8fafc, alpha: 0.92 });
+    }
+
+    // Construction-paper clouds
+    const clouds = [
+      { x: 240, y: 95, r: 28 },
+      { x: 760, y: 80, r: 32 },
+      { x: 1120, y: 108, r: 26 },
+    ];
+    for (const cl of clouds) {
+      bg.circle(cl.x, cl.y, cl.r).fill({ color: 0xffffff, alpha: 0.85 });
+      bg.circle(cl.x - cl.r * 0.75, cl.y + 6, cl.r * 0.72).fill({ color: 0xffffff, alpha: 0.85 });
+      bg.circle(cl.x + cl.r * 0.78, cl.y + 6, cl.r * 0.68).fill({ color: 0xffffff, alpha: 0.85 });
+    }
+
+    // Stylized construction-paper pine trees along the horizon
+    const treeXs = [130, 260, 410, 940, 1090, 1240];
+    for (let i = 0; i < treeXs.length; i++) {
+      const tx = treeXs[i];
+      const h = 115 + (i % 3) * 26;
+      bg.rect(tx - 6, floorY - 28, 12, 28).fill({ color: 0x78350f });
+      bg.poly([tx, floorY - h, tx - 38, floorY - 22, tx + 38, floorY - 22]).fill({ color: 0x166534 });
+      bg.poly([tx, floorY - h - 18, tx - 28, floorY - 56, tx + 28, floorY - 56]).fill({ color: 0x15803d });
+      if (this.stage.hasSnow) {
+        bg.poly([tx, floorY - h - 18, tx - 14, floorY - h + 12, tx + 14, floorY - h + 12]).fill({
+          color: 0xffffff,
+          alpha: 0.9,
+        });
+      }
+    }
+
+    // Stage landmark props
+    if (theme === 'bus_stop') {
+      bg.rect(305, floorY - 148, 7, 148).fill({ color: 0x64748b });
+      bg.roundRect(274, floorY - 182, 68, 42, 4).fill({ color: 0xfacc15 }).stroke({ width: 2.5, color: 0x1e293b });
+      bg.rect(288, floorY - 168, 40, 12).fill({ color: 0x1e293b });
+      bg.rect(190, floorY - 14, 90, 14).fill({ color: 0xe2e8f0 });
+    } else if (theme === 'starks_pond') {
+      bg.ellipse(ARENA_WIDTH * 0.5, floorY + 26, 360, 22).fill({ color: 0x7dd3fc, alpha: 0.6 });
+    } else if (theme === 'elementary') {
+      bg.rect(470, floorY - 210, 420, 210).fill({ color: 0xb91c1c, alpha: 0.85 }).stroke({ width: 3, color: 0x450a0a });
+      bg.poly([455, floorY - 210, 680, floorY - 270, 905, floorY - 210]).fill({ color: 0x7f1d1d });
+      bg.rect(646, floorY - 96, 68, 96).fill({ color: 0x78350f }).stroke({ width: 2, color: 0x451a03 });
+      bg.circle(680, floorY - 165, 22).fill({ color: 0xfef3c7 }).stroke({ width: 3, color: 0x1e293b });
+    } else if (theme === 'city_wok') {
+      bg.rect(450, floorY - 180, 460, 180).fill({ color: 0xdc2626, alpha: 0.82 });
+      bg.poly([420, floorY - 180, 680, floorY - 245, 940, floorY - 180]).fill({ color: 0xfacc15 });
+      bg.rect(630, floorY - 95, 100, 95).fill({ color: 0xfef08a, alpha: 0.65 });
+    } else if (theme === 'tegridy') {
+      bg.rect(470, floorY - 190, 420, 190).fill({ color: 0xb91c1c, alpha: 0.88 }).stroke({ width: 3, color: 0x450a0a });
+      bg.poly([450, floorY - 190, 680, floorY - 265, 910, floorY - 190]).fill({ color: 0x7f1d1d });
+      bg.moveTo(620, floorY - 140).lineTo(740, floorY - 40).moveTo(740, floorY - 140).lineTo(620, floorY - 40);
+      bg.stroke({ width: 5, color: 0xffffff, alpha: 0.85 });
+    } else {
+      // Casa Bonita pink adobe tower + diver cliff
+      bg.rect(460, floorY - 230, 440, 230).fill({ color: 0xf472b6, alpha: 0.85 });
+      bg.rect(620, floorY - 310, 120, 80).fill({ color: 0xfb7185, alpha: 0.9 });
+      bg.rect(665, floorY - 230, 42, 230).fill({ color: 0x38bdf8, alpha: 0.72 });
+    }
+  }
+
   private drawStaticArena(): void {
     const pal = this.stage.palette;
     const bg = this.bgGraphics;
@@ -5694,10 +6453,12 @@ export class StickFighterEngine {
     bg.rect(-300, -300, ARENA_WIDTH + 600, ARENA_HEIGHT + 600).fill({ color: pal.bgTop });
     bg.rect(-300, ARENA_HEIGHT * 0.42, ARENA_WIDTH + 600, ARENA_HEIGHT).fill({
       color: pal.bgBottom,
-      alpha: this.stage.isDarkSouls ? 0.85 : 0.72,
+      alpha: this.stage.isDarkSouls ? 0.85 : this.stage.isSouthPark ? 0.55 : 0.72,
     });
 
-    if (this.stage.isDarkSouls) {
+    if (this.stage.isSouthPark) {
+      this.drawSouthParkBackdrop(bg, pal);
+    } else if (this.stage.isDarkSouls) {
       const pillarXs = [150, 440, 920, 1210];
       for (const px of pillarXs) {
         bg.rect(px - 26, 20, 52, this.stage.floorY - 20).fill({
@@ -5769,6 +6530,8 @@ export class StickFighterEngine {
     fx.clear();
     hz.clear();
 
+    const isSp = this.mode === 'south_park' || this.stage.isSouthPark;
+
     for (const h of this.stage.hazards) {
       const cycle = this.hazardPhase % h.interval;
       const telegraph = cycle > h.interval - 1.8 && cycle <= h.interval - 0.9;
@@ -5780,16 +6543,20 @@ export class StickFighterEngine {
       });
 
       if (active) {
-        glow.rect(h.x, h.y - 38, h.w, 38).fill({ color: this.stage.palette.hazardColor, alpha: 0.55 });
-        fx.rect(h.x + 6, h.y - 28, h.w - 12, 28).fill({ color: 0xffffff, alpha: 0.25 });
+        if (!isSp) {
+          glow.rect(h.x, h.y - 38, h.w, 38).fill({ color: this.stage.palette.hazardColor, alpha: 0.55 });
+        }
+        fx.rect(h.x + 6, h.y - 28, h.w - 12, 28).fill({ color: 0xffffff, alpha: isSp ? 0.45 : 0.25 });
       }
     }
 
-    for (const img of this.afterimages) {
-      const alpha = (img.life / img.maxLife) * 0.42;
-      trail.circle(img.x, img.y - 62, 7.5).fill({ color: img.color, alpha });
-      trail.moveTo(img.x, img.y - 54).lineTo(img.x - img.facing * 12, img.y - 28);
-      trail.stroke({ width: 3.5, color: img.color, alpha, cap: 'round' });
+    if (!isSp) {
+      for (const img of this.afterimages) {
+        const alpha = (img.life / img.maxLife) * 0.42;
+        trail.circle(img.x, img.y - 62, 7.5).fill({ color: img.color, alpha });
+        trail.moveTo(img.x, img.y - 54).lineTo(img.x - img.facing * 12, img.y - 28);
+        trail.stroke({ width: 3.5, color: img.color, alpha, cap: 'round' });
+      }
     }
 
     const drawShadow = (x: number, y: number, scale: number) => {
@@ -5821,12 +6588,16 @@ export class StickFighterEngine {
                 : 0x38bdf8;
 
       if (pk.type === 'xp') {
-        glow.circle(pk.x, py, 10).fill({ color: 0x38bdf8, alpha: 0.55 });
-        pkG.circle(pk.x, py, 4.5).fill({ color: 0xe0f2fe });
+        if (!isSp) {
+          glow.circle(pk.x, py, 10).fill({ color: 0x38bdf8, alpha: 0.55 });
+        }
+        pkG.circle(pk.x, py, 4.5).fill({ color: isSp ? 0x60a5fa : 0xe0f2fe });
         continue;
       }
 
-      glow.circle(pk.x, py, 16).fill({ color: col, alpha: 0.45 });
+      if (!isSp) {
+        glow.circle(pk.x, py, 16).fill({ color: col, alpha: 0.45 });
+      }
       pkG.circle(pk.x, py, 11).stroke({ width: 2, color: col, alpha: 0.95 });
 
       if (pk.type === 'heal') {
@@ -5892,20 +6663,31 @@ export class StickFighterEngine {
 
       if (e.staggerTimer > 0) {
         const pulse = 0.65 + Math.sin(this.worldTime * 12) * 0.25;
-        glow.circle(e.x, e.y - 36 * e.scale, 38 * e.scale).stroke({
-          width: 3,
-          color: 0xfbbf24,
-          alpha: pulse,
-        });
+        if (isSp) {
+          fx.circle(e.x, e.y - 36 * e.scale, 34 * e.scale).stroke({
+            width: 2.5,
+            color: 0xeab308,
+            alpha: pulse,
+          });
+        } else {
+          glow.circle(e.x, e.y - 36 * e.scale, 38 * e.scale).stroke({
+            width: 3,
+            color: 0xfbbf24,
+            alpha: pulse,
+          });
+        }
       }
 
-      if (e.windupTimer > 0 && (e.pendingAttack === 'bolt' || e.pendingAttack === 'lunge')) {
+      if (!isSp && e.windupTimer > 0 && (e.pendingAttack === 'bolt' || e.pendingAttack === 'lunge')) {
         const alpha = 0.25 + (1 - e.windupTimer / Math.max(0.01, e.windupDuration)) * 0.65;
         trail.moveTo(e.x + e.facing * 20, e.y - 36);
         trail.lineTo(e.x + e.facing * 420, e.y - 36);
         trail.stroke({ width: 1.8, color: e.glowColor, alpha });
       }
 
+      const isBossSpotlight =
+        this.bossIntroCutsceneTimer > 0 && this.bossFocusEnemy?.id === e.id;
+      const effectiveAction: FighterAction = isBossSpotlight ? 'powerup' : e.action;
       const progress = e.actionDuration > 0 ? Math.min(1, e.actionTimer / e.actionDuration) : 0;
       const app: StickAppearance = {
         primaryColor: e.color,
@@ -5916,6 +6698,7 @@ export class StickFighterEngine {
         bossAccessory: e.bossProfile?.accessory,
         isDarkSouls: this.mode === 'dark_souls',
         reducedFlashing: this.reducedFlashing,
+        southParkSpec: e.southParkSpec,
       };
 
       updateRigAndDraw(
@@ -5925,7 +6708,7 @@ export class StickFighterEngine {
         e.x,
         e.y,
         e.facing,
-        e.action,
+        effectiveAction,
         progress,
         e.runPhase,
         e.vy,
@@ -5937,12 +6720,36 @@ export class StickFighterEngine {
         e.windupTimer > 0,
       );
 
+      if (e.spawnShieldTimer > 0) {
+        const shieldR = 46 * e.scale;
+        const pulse = this.reducedFlashing ? 0.6 : 0.52 + Math.sin(this.worldTime * 11) * 0.18;
+        if (isSp) {
+          fx.circle(e.x, e.y - 36 * e.scale, shieldR).stroke({
+            width: 2.2,
+            color: 0xe2e8f0,
+            alpha: pulse * 0.8,
+          });
+        } else {
+          glow.circle(e.x, e.y - 36 * e.scale, shieldR).fill({ color: 0x38bdf8, alpha: 0.14 });
+          fx.circle(e.x, e.y - 36 * e.scale, shieldR).stroke({
+            width: 3,
+            color: 0x7dd3fc,
+            alpha: pulse,
+          });
+          fx.circle(e.x, e.y - 36 * e.scale, shieldR - 6).stroke({
+            width: 1.4,
+            color: 0xffffff,
+            alpha: pulse * 0.65,
+          });
+        }
+      }
+
       if (e.hp < e.maxHp && e.archetype !== 'boss') {
         const bw = 38 * e.scale;
         const bx = e.x - bw * 0.5;
         const by = e.y - 84 * e.scale;
         g.rect(bx, by, bw, 4).fill({ color: 0x0f172a, alpha: 0.85 });
-        g.rect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4).fill({ color: e.glowColor });
+        g.rect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4).fill({ color: isSp ? 0xdc2626 : e.glowColor });
       }
     }
 
@@ -5952,13 +6759,20 @@ export class StickFighterEngine {
 
       if (p.downed) {
         const pulse = 0.45 + Math.sin(this.worldTime * 8) * 0.25;
-        glow.circle(p.x, p.y - 16, 46).stroke({ width: 4, color: p.colorOption.neonHex, alpha: pulse });
+        if (!isSp) {
+          glow.circle(p.x, p.y - 16, 46).stroke({ width: 4, color: p.colorOption.neonHex, alpha: pulse });
+        } else {
+          fx.circle(p.x, p.y - 16, 46).stroke({ width: 2.5, color: 0xf8fafc, alpha: pulse });
+        }
         if (p.reviveProgress > 0) {
-          fx.arc(p.x, p.y - 16, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.reviveProgress);
+          fx.beginPath().arc(p.x, p.y - 16, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.reviveProgress);
           fx.stroke({ width: 4, color: 0x10b981, alpha: 0.95, cap: 'round' });
         }
       }
 
+      const isTransformSpotlight =
+        this.transformCutsceneTimer > 0 && this.transformFocusPlayer?.id === p.id;
+      const effectiveAction: FighterAction = isTransformSpotlight ? 'powerup' : p.action;
       const progress = p.actionDuration > 0 ? Math.min(1, p.actionTimer / p.actionDuration) : 0;
       const playerApp: StickAppearance = {
         primaryColor: p.colorOption.primaryHex,
@@ -5968,10 +6782,12 @@ export class StickFighterEngine {
         archetype: 'player',
         meleeWeapon: p.meleeWeapon,
         rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
+        southParkMelee: p.southParkSpec ? p.southParkMelee : undefined,
         gunFlashTimer: this.mode === 'dark_souls' ? 0 : p.gunFlashTimer,
-        transformTier: p.transformTier,
+        transformTier: p.southParkSpec ? 1 : p.transformTier,
         isDarkSouls: this.mode === 'dark_souls',
         reducedFlashing: this.reducedFlashing,
+        southParkSpec: p.southParkSpec,
       };
 
       updateRigAndDraw(
@@ -5981,7 +6797,7 @@ export class StickFighterEngine {
         p.x,
         p.y,
         p.facing,
-        p.action,
+        effectiveAction,
         progress,
         p.runPhase,
         p.vy,
@@ -5993,9 +6809,11 @@ export class StickFighterEngine {
         false,
       );
 
-      glow.circle(p.x, p.y - 38, 18).fill({ color: p.colorOption.neonHex, alpha: 0.14 });
-      if (p.action === 'special' || p.action === 'heavy' || p.action === 'light3' || p.action === 'riposte') {
-        glow.circle(p.x, p.y - 34, 26).fill({ color: p.colorOption.neonHex, alpha: 0.34 });
+      if (!p.southParkSpec) {
+        glow.circle(p.x, p.y - 38, 18).fill({ color: p.colorOption.neonHex, alpha: 0.14 });
+        if (p.action === 'special' || p.action === 'heavy' || p.action === 'light3' || p.action === 'riposte') {
+          glow.circle(p.x, p.y - 34, 26).fill({ color: p.colorOption.neonHex, alpha: 0.34 });
+        }
       }
 
       if (this.players.length > 1) {
@@ -6008,72 +6826,211 @@ export class StickFighterEngine {
       }
     }
 
-    // Player energy slashes, piercing beams, bullets, pellets, kunai & needles
+    // Player energy slashes, piercing beams, bullets, pellets, kunai, needles & South Park projectiles
     for (const proj of this.playerProjectiles) {
       const ang = Math.atan2(proj.vy, proj.vx);
-      if (proj.kind === 'bullet' || proj.kind === 'pellet') {
-        const tailLen = proj.kind === 'pellet' ? 0.018 : 0.024;
-        glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 2.4 : 1.7)).fill({
-          color: proj.pierceAll ? 0xfacc15 : proj.color,
-          alpha: 0.55,
-        });
-        fx.moveTo(proj.x - proj.vx * tailLen, proj.y - proj.vy * tailLen).lineTo(proj.x, proj.y);
-        fx.stroke({
-          width: proj.kind === 'pellet' ? 3.2 : 3.8,
-          color: proj.pierceAll ? 0xfef08a : 0xffffff,
-          alpha: 0.96,
-          cap: 'round',
-        });
+      if (proj.kind === 'sp_ike') {
+        // Construction-paper Canadian Ike baby (flat colors, zero neon glow)
+        const spin = this.worldTime * 14 * Math.sign(proj.vx || 1);
+        const ix = proj.x;
+        const iy = proj.y;
+        fx.roundRect(ix - 7, iy + 2, 14, 10, 3).fill({ color: 0x1d4ed8 }).stroke({ width: 1.5, color: 0x09090b });
+        fx.circle(ix + Math.cos(spin) * 1.5, iy - 5, 7.5).fill({ color: 0xfad3b4 }).stroke({ width: 1.5, color: 0x09090b });
+        fx.circle(ix - 2.2, iy - 6, 1.5).fill({ color: 0x09090b });
+        fx.circle(ix + 2.2, iy - 6, 1.5).fill({ color: 0x09090b });
+      } else if (proj.kind === 'sp_poof') {
+        // Matte orange Cheesy Poof puff (zero neon glow)
+        fx.ellipse(proj.x, proj.y, 7.5, 4.5).fill({ color: 0xea580c }).stroke({ width: 1.5, color: 0x7c2d12 });
+      } else if (proj.kind === 'sp_shuriken') {
+        // Matte steel 4-point Ninja Throwing Star (zero neon glow)
+        const spin = this.worldTime * 22;
+        const rOut = 9.5;
+        const pts: number[] = [];
+        for (let k = 0; k < 8; k++) {
+          const a = spin + (k * Math.PI) / 4;
+          const r = k % 2 === 0 ? rOut : 3.2;
+          pts.push(proj.x + Math.cos(a) * r, proj.y + Math.sin(a) * r);
+        }
+        fx.poly(pts).fill({ color: 0x94a3b8 }).stroke({ width: 1.5, color: 0x09090b });
+      } else if (proj.kind === 'sp_truth_wave') {
+        // Crisp construction-paper Sword of a Thousand Truths wave (no heavy neon blur)
+        fx.beginPath().arc(proj.x, proj.y, proj.radius, ang - 1.05, ang + 1.05);
+        fx.stroke({ width: 4.2, color: 0x60a5fa, alpha: 0.92, cap: 'round' });
+        fx.beginPath().arc(proj.x, proj.y, proj.radius * 0.78, ang - 0.88, ang + 0.88);
+        fx.stroke({ width: 2.2, color: 0xffffff, alpha: 0.95, cap: 'round' });
+      } else if (proj.kind === 'bullet' || proj.kind === 'pellet') {
+        if (isSp) {
+          // Flat matte lead buckshot pellet with crisp dark outline (Jimbo's Boomstick)
+          fx.circle(proj.x, proj.y, 3.3).fill({ color: 0x334155 }).stroke({ width: 1.2, color: 0x09090b });
+        } else {
+          const tailLen = proj.kind === 'pellet' ? 0.018 : 0.024;
+          glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 2.4 : 1.7)).fill({
+            color: proj.pierceAll ? 0xfacc15 : proj.color,
+            alpha: 0.55,
+          });
+          fx.moveTo(proj.x - proj.vx * tailLen, proj.y - proj.vy * tailLen).lineTo(proj.x, proj.y);
+          fx.stroke({
+            width: proj.kind === 'pellet' ? 3.2 : 3.8,
+            color: proj.pierceAll ? 0xfef08a : 0xffffff,
+            alpha: 0.96,
+            cap: 'round',
+          });
+        }
       } else if (proj.kind === 'kunai' || proj.kind === 'needle') {
-        glow.circle(proj.x, proj.y, proj.radius * 1.9).fill({ color: proj.color, alpha: 0.55 });
+        if (!isSp) {
+          glow.circle(proj.x, proj.y, proj.radius * 1.9).fill({ color: proj.color, alpha: 0.55 });
+        }
         fx.moveTo(proj.x - Math.cos(ang) * 14, proj.y - Math.sin(ang) * 14).lineTo(proj.x + Math.cos(ang) * 10, proj.y + Math.sin(ang) * 10);
-        fx.stroke({ width: 3.2, color: 0xffffff, alpha: 0.98, cap: 'round' });
+        fx.stroke({ width: 3.2, color: isSp ? 0x64748b : 0xffffff, alpha: 0.98, cap: 'round' });
       } else {
-        glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 1.7 : 1.4)).fill({
-          color: proj.pierceAll ? 0xfacc15 : proj.color,
-          alpha: 0.48,
-        });
-        fx.arc(proj.x, proj.y, proj.radius, ang - 0.95, ang + 0.95);
+        if (!isSp) {
+          glow.circle(proj.x, proj.y, proj.radius * (proj.pierceAll ? 1.7 : 1.4)).fill({
+            color: proj.pierceAll ? 0xfacc15 : proj.color,
+            alpha: 0.48,
+          });
+        }
+        fx.beginPath().arc(proj.x, proj.y, proj.radius, ang - 0.95, ang + 0.95);
         fx.stroke({ width: proj.pierceAll ? 4.4 : 3.5, color: 0xffffff, alpha: 0.96, cap: 'round' });
       }
     }
 
     // Enemy projectiles
     for (const proj of this.enemyProjectiles) {
-      glow.circle(proj.x, proj.y, proj.radius * 2.2).fill({ color: proj.color, alpha: 0.65 });
-      fx.moveTo(proj.x - proj.vx * 0.03, proj.y).lineTo(proj.x + proj.vx * 0.01, proj.y);
-      fx.stroke({ width: 4, color: 0xffffff, cap: 'round' });
+      if (isSp) {
+        fx.circle(proj.x, proj.y, Math.max(4.5, proj.radius * 0.9)).fill({ color: 0xf8fafc }).stroke({ width: 1.6, color: 0x09090b });
+      } else {
+        glow.circle(proj.x, proj.y, proj.radius * 2.2).fill({ color: proj.color, alpha: 0.65 });
+        fx.moveTo(proj.x - proj.vx * 0.03, proj.y).lineTo(proj.x + proj.vx * 0.01, proj.y);
+        fx.stroke({ width: 4, color: 0xffffff, cap: 'round' });
+      }
     }
 
     // Chain lightning bolts
     for (const bolt of this.lightningBolts) {
       const alpha = bolt.life / bolt.maxLife;
-      glow.moveTo(bolt.points[0].x, bolt.points[0].y);
+      if (!isSp) {
+        glow.moveTo(bolt.points[0].x, bolt.points[0].y);
+        for (let i = 1; i < bolt.points.length; i++) {
+          glow.lineTo(bolt.points[i].x, bolt.points[i].y);
+        }
+        glow.stroke({ width: 7, color: bolt.color, alpha: alpha * 0.7, cap: 'round' });
+      }
       fx.moveTo(bolt.points[0].x, bolt.points[0].y);
       for (let i = 1; i < bolt.points.length; i++) {
-        glow.lineTo(bolt.points[i].x, bolt.points[i].y);
         fx.lineTo(bolt.points[i].x, bolt.points[i].y);
       }
-      glow.stroke({ width: 7, color: bolt.color, alpha: alpha * 0.7, cap: 'round' });
       fx.stroke({ width: 2.5, color: 0xffffff, alpha, cap: 'round' });
     }
 
     for (const pt of this.particles) {
       const t = pt.life / pt.maxLife;
-      if (pt.kind === 'ring') {
-        const progress = 1 - t;
-        const r = Math.max(2, (pt.ringMaxRadius ?? 60) * progress);
-        glow.circle(pt.x, pt.y, r).stroke({ width: 6 * t, color: pt.color, alpha: t * 0.7 });
-        fx.circle(pt.x, pt.y, r).stroke({ width: 2.2 * t, color: 0xffffff, alpha: t * 0.9 });
-      } else if (pt.kind === 'spark') {
-        glow.circle(pt.x, pt.y, pt.size * 2.2).fill({ color: pt.color, alpha: t * 0.55 });
-        fx.moveTo(pt.x, pt.y).lineTo(pt.x - pt.vx * 0.025, pt.y - pt.vy * 0.025);
-        fx.stroke({ width: pt.size, color: 0xffffff, alpha: t, cap: 'round' });
-      } else if (pt.kind === 'ink') {
-        g.circle(pt.x, pt.y, pt.size * (0.4 + t * 0.6)).fill({ color: pt.color, alpha: t * 0.9 });
+      if (isSp) {
+        if (pt.kind === 'ring') {
+          const progress = 1 - t;
+          const r = Math.max(2, (pt.ringMaxRadius ?? 60) * progress);
+          fx.circle(pt.x, pt.y, r).stroke({ width: 1.8 * t, color: 0xffffff, alpha: t * 0.72 });
+        } else if (pt.kind === 'spark') {
+          const fr = Math.max(2.4, pt.size * 1.45);
+          const rot = (pt.x + pt.y) * 0.05;
+          for (let k = 0; k < 3; k++) {
+            const ang = rot + (k * Math.PI) / 3;
+            const dx = Math.cos(ang) * fr;
+            const dy = Math.sin(ang) * fr;
+            fx.moveTo(pt.x - dx, pt.y - dy).lineTo(pt.x + dx, pt.y + dy);
+          }
+          fx.stroke({ width: 1.5, color: 0xffffff, alpha: Math.min(1, t * 1.15), cap: 'round' });
+        } else if (pt.kind === 'ink') {
+          g.circle(pt.x, pt.y, pt.size * (0.4 + t * 0.6)).fill({ color: 0xffffff, alpha: t * 0.9 });
+        } else {
+          g.circle(pt.x, pt.y, pt.size * (1.2 - t * 0.4)).fill({ color: 0xf8fafc, alpha: t * 0.55 });
+        }
       } else {
-        g.circle(pt.x, pt.y, pt.size * (1.2 - t * 0.4)).fill({ color: pt.color, alpha: t * 0.4 });
+        if (pt.kind === 'ring') {
+          const progress = 1 - t;
+          const r = Math.max(2, (pt.ringMaxRadius ?? 60) * progress);
+          glow.circle(pt.x, pt.y, r).stroke({ width: 6 * t, color: pt.color, alpha: t * 0.7 });
+          fx.circle(pt.x, pt.y, r).stroke({ width: 2.2 * t, color: 0xffffff, alpha: t * 0.9 });
+        } else if (pt.kind === 'spark') {
+          glow.circle(pt.x, pt.y, pt.size * 2.2).fill({ color: pt.color, alpha: t * 0.55 });
+          fx.moveTo(pt.x, pt.y).lineTo(pt.x - pt.vx * 0.025, pt.y - pt.vy * 0.025);
+          fx.stroke({ width: pt.size, color: 0xffffff, alpha: t, cap: 'round' });
+        } else if (pt.kind === 'ink') {
+          g.circle(pt.x, pt.y, pt.size * (0.4 + t * 0.6)).fill({ color: pt.color, alpha: t * 0.9 });
+        } else {
+          g.circle(pt.x, pt.y, pt.size * (1.2 - t * 0.4)).fill({ color: pt.color, alpha: t * 0.4 });
+        }
       }
+    }
+
+    if (this.stage.hasSnow) {
+      for (const s of this.snowParticles) {
+        g.circle(s.x, s.y, s.r).fill({ color: 0xffffff, alpha: s.alpha });
+      }
+    }
+
+    if (this.transformCutsceneTimer > 0 && this.transformFocusPlayer) {
+      this.renderSkyBeamCutscene(
+        fx,
+        glow,
+        this.transformFocusPlayer.x,
+        this.transformFocusPlayer.y,
+        this.transformFocusPlayer.colorOption.neonHex,
+        this.transformCutsceneTimer,
+        this.transformCutsceneDuration,
+      );
+    } else if (this.bossIntroCutsceneTimer > 0 && this.bossFocusEnemy) {
+      this.renderSkyBeamCutscene(
+        fx,
+        glow,
+        this.bossFocusEnemy.x,
+        this.bossFocusEnemy.y,
+        this.bossFocusEnemy.glowColor,
+        this.bossIntroCutsceneTimer,
+        this.bossIntroCutsceneDuration,
+      );
+    }
+  }
+
+  private renderSkyBeamCutscene(
+    fx: Graphics,
+    glow: Graphics,
+    focusX: number,
+    focusY: number,
+    color: number,
+    remaining: number,
+    duration: number,
+  ): void {
+    const elapsed = Math.max(0, duration - remaining);
+    const descendRatio = Math.min(1, elapsed / Math.max(0.18, duration * 0.25));
+    const fadeRatio = Math.min(1, remaining / Math.max(0.2, duration * 0.22));
+    const pulse = this.reducedFlashing ? 1 : 0.88 + Math.sin(this.worldTime * 24) * 0.14;
+    const beamTop = -240;
+    const beamBottom = beamTop + (focusY + 6 - beamTop) * descendRatio;
+    const beamWidth = 76 * pulse;
+
+    glow.rect(focusX - beamWidth * 0.8, beamTop, beamWidth * 1.6, beamBottom - beamTop).fill({
+      color,
+      alpha: 0.28 * fadeRatio,
+    });
+    fx.rect(focusX - beamWidth * 0.42, beamTop, beamWidth * 0.84, beamBottom - beamTop).fill({
+      color,
+      alpha: 0.42 * fadeRatio,
+    });
+    fx.rect(focusX - beamWidth * 0.16, beamTop, beamWidth * 0.32, beamBottom - beamTop).fill({
+      color: 0xffffff,
+      alpha: 0.78 * fadeRatio,
+    });
+
+    if (descendRatio >= 0.82) {
+      const groundR = 64 + Math.sin(this.worldTime * 18) * 14;
+      glow.ellipse(focusX, focusY - 2, groundR * 1.25, 16).fill({
+        color,
+        alpha: 0.42 * fadeRatio,
+      });
+      fx.ellipse(focusX, focusY - 2, groundR * 0.72, 9).fill({
+        color: 0xffffff,
+        alpha: 0.65 * fadeRatio,
+      });
     }
   }
 
@@ -6089,11 +7046,15 @@ export class StickFighterEngine {
       darkSoulsVictory: this.darkSoulsVictory,
       players: this.players.map((p) => {
         const tSpec = getTransformSpecByTier(p.transformTier);
+        const spBoy =
+          this.mode === 'south_park'
+            ? SOUTH_PARK_BOYS[this.southParkBoy]
+            : undefined;
         return {
           slot: p.slot,
           inputSource: p.inputSource,
-          colorHex: p.colorOption.hex,
-          colorName: p.colorOption.name,
+          colorHex: spBoy ? spBoy.accentHex : p.colorOption.hex,
+          colorName: spBoy ? spBoy.name : p.colorOption.name,
           meleeWeapon: p.meleeWeapon,
           rangedWeapon: this.mode === 'dark_souls' ? undefined : p.rangedWeapon,
           hp: Math.ceil(p.hp),
@@ -6121,6 +7082,9 @@ export class StickFighterEngine {
           transformTier: p.transformTier,
           transformName: `Mode ${tSpec.roman} · ${tSpec.name}`,
           souls: p.souls,
+          southParkBoy: this.mode === 'south_park' ? this.southParkBoy : undefined,
+          southParkMelee: this.mode === 'south_park' ? p.southParkMelee : undefined,
+          southParkRanged: this.mode === 'south_park' ? p.southParkRanged : undefined,
         };
       }),
       combo: this.combo,
@@ -6144,6 +7108,11 @@ export class StickFighterEngine {
             hp: Math.max(0, Math.ceil(bossEntity.hp)),
             maxHp: bossEntity.maxHp,
             accentHex: bossEntity.bossProfile?.accentHex,
+            isShielded: bossEntity.spawnShieldTimer > 0,
+            shieldRatio:
+              bossEntity.spawnShieldMax > 0
+                ? Math.max(0, Math.min(1, bossEntity.spawnShieldTimer / bossEntity.spawnShieldMax))
+                : 0,
           }
         : null,
       pvpRound: this.pvpRound,
@@ -6439,7 +7408,7 @@ export class StickFighterEngine {
           alpha: pulse,
         });
         if (p.reviveProgress > 0) {
-          fx.arc(
+          fx.beginPath().arc(
             pWrap.renderX,
             pWrap.renderY - 16,
             46,
@@ -6497,7 +7466,7 @@ export class StickFighterEngine {
       for (const proj of snap.playerProjectiles) {
         const ang = Math.atan2(proj.vy, proj.vx);
         glow.circle(proj.x, proj.y, proj.radius * 1.4).fill({ color: proj.color, alpha: 0.45 });
-        fx.arc(proj.x, proj.y, proj.radius, ang - 0.9, ang + 0.9);
+        fx.beginPath().arc(proj.x, proj.y, proj.radius, ang - 0.9, ang + 0.9);
         fx.stroke({ width: 3.5, color: 0xffffff, alpha: 0.95, cap: 'round' });
       }
 

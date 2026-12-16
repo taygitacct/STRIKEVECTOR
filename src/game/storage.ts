@@ -4,8 +4,20 @@ import {
   type DifficultyId,
 } from './difficulty';
 import type { InputSourceId } from './gamepad';
-import type { FighterColorId, LocalRecords, LocalRunEntry, RunSummary } from './types';
-import type { MeleeWeaponId, RangedWeaponId } from './weapons';
+import type {
+  FighterColorId,
+  LocalRecords,
+  LocalRunEntry,
+  MusicPreference,
+  RunSummary,
+  SouthParkBoyId,
+} from './types';
+import type {
+  MeleeWeaponId,
+  RangedWeaponId,
+  SouthParkMeleeId,
+  SouthParkRangedId,
+} from './weapons';
 
 const STORAGE_KEY = 'strikevector_records_v1';
 const LOCAL_RUNS_KEY = 'strikevector_local_runs_v1';
@@ -30,12 +42,20 @@ const DEFAULT_RECORDS: LocalRecords = {
   darkSoulsBestFloor: 0,
   darkSoulsBestScore: 0,
   darkSoulsClears: 0,
+  southParkBestStage: 0,
+  southParkBestKills: 0,
+  southParkBestScore: 0,
   bestCombo: 0,
   lifetimeKills: 0,
   muted: false,
   reducedFlashing: false,
   difficulty: 'easy',
   darkSoulsControls: { ...DEFAULT_DARK_SOULS_CONTROLS },
+  southParkBoy: 'stan',
+  southParkMelee: 'sp_sword_truths',
+  southParkRanged: 'sp_boomstick',
+  southParkAutoLoadout: true,
+  musicPreference: 'arcade',
   p1Color: 'cyan',
   p2Color: 'red',
   playerColors: [...DEFAULT_PLAYER_COLORS],
@@ -153,6 +173,16 @@ export function commitRunRecords(
     if (summary.victory) {
       next.darkSoulsClears = (prev.darkSoulsClears ?? 0) + 1;
     }
+  } else if (summary.mode === 'south_park') {
+    if (summary.score > prev.southParkBestScore) {
+      next.southParkBestScore = summary.score;
+      isNewBestScore = true;
+    }
+    if (summary.waveOrStage > prev.southParkBestStage) {
+      next.southParkBestStage = summary.waveOrStage;
+      isNewBestProgress = true;
+    }
+    next.southParkBestKills = Math.max(prev.southParkBestKills ?? 0, summary.kills);
   }
 
   saveRecords(next);
@@ -183,6 +213,38 @@ export function setDifficultyPreference(difficulty: DifficultyId): LocalRecords 
 export function setDarkSoulsControlsPreference(controls: DarkSoulsControlsConfig): LocalRecords {
   const records = loadRecords();
   records.darkSoulsControls = { ...controls };
+  saveRecords(records);
+  return records;
+}
+
+export function setSouthParkBoyPreference(boy: SouthParkBoyId): LocalRecords {
+  const records = loadRecords();
+  records.southParkBoy = boy;
+  saveRecords(records);
+  return records;
+}
+
+export function setSouthParkWeaponsPreference(
+  melee: SouthParkMeleeId,
+  ranged: SouthParkRangedId,
+): LocalRecords {
+  const records = loadRecords();
+  records.southParkMelee = melee;
+  records.southParkRanged = ranged;
+  saveRecords(records);
+  return records;
+}
+
+export function setSouthParkAutoLoadoutPreference(auto: boolean): LocalRecords {
+  const records = loadRecords();
+  records.southParkAutoLoadout = auto;
+  saveRecords(records);
+  return records;
+}
+
+export function setMusicPreference(pref: MusicPreference): LocalRecords {
+  const records = loadRecords();
+  records.musicPreference = pref;
   saveRecords(records);
   return records;
 }

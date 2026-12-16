@@ -38,6 +38,7 @@ function formatTime(totalSeconds: number): string {
 
 function formatModeLabel(mode: string, playerCount?: number): string {
   if (mode === 'dark_souls') return 'Dark Souls';
+  if (mode === 'south_park') return 'South Park';
   if (mode === 'coop_survival' || mode === 'coop_story' || mode === 'coop_roguelike') {
     return playerCount && playerCount > 2 ? `${playerCount}P Co-Op` : 'Co-Op';
   }
@@ -177,7 +178,9 @@ export function LeaderboardModal({
 
   if (!open) return null;
 
-  const pendingRuns = localRuns.filter((r) => !r.synced && r.mode !== 'dark_souls');
+  const pendingRuns = localRuns.filter(
+    (r) => !r.synced && r.mode !== 'dark_souls' && r.mode !== 'south_park',
+  );
   const hasSyncedRuns = localRuns.some((r) => r.synced);
   const isOnlineReady = globalDbOnline && !error;
 
@@ -747,7 +750,7 @@ export function LeaderboardModal({
 
                           <td className="py-2.5 text-right">
                             <div className="inline-flex items-center justify-end gap-2">
-                              {entry.mode === 'dark_souls' ? (
+                              {entry.mode === 'dark_souls' || entry.mode === 'south_park' ? (
                                 <span className="text-xs font-medium text-amber-400">Local Only</span>
                               ) : entry.synced ? (
                                 <span className="text-xs font-medium text-emerald-400">Synced</span>

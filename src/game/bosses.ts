@@ -13,7 +13,8 @@ export type CreatorBossId =
   | 'moist_blade'
   | 'ds_vaelor'
   | 'ds_executioner'
-  | 'ds_malakor';
+  | 'ds_malakor'
+  | 'south_park_boss';
 
 export type BossAccessoryKind =
   | 'devil_wings'
