@@ -1,0 +1,60 @@
+{
+  "game": "Octopath Traveler II",
+  "slug": "octopath-traveler-ii",
+  "lastReviewed": "2026-12-19",
+  "developers": ["Square Enix", "Acquire"],
+  "publisher": "Square Enix",
+  "engine": "Unreal Engine 4",
+  "style": "HD-2D",
+  "milestones": {
+    "initialRelease": "2023-02-24",
+    "initialPlatforms": ["Nintendo Switch", "PS4", "PS5", "PC (Steam)"],
+    "xboxRelease": "2024-06-05",
+    "switch2Window": "late 2026",
+    "steamAppId": 1971650
+  },
+  "pcRequirements": {
+    "minimum": {
+      "target": "60 FPS @ 720p Low",
+      "cpu": "AMD Ryzen 3 1200 / Intel Core i3-6100",
+      "ramGb": 8,
+      "gpu": "AMD Radeon RX 460 / NVIDIA GTX 750 2GB",
+      "dx": 12,
+      "storageGb": 10
+    },
+    "recommended": {
+      "target": "60 FPS @ 1080p Highest",
+      "cpu": "AMD Ryzen 3 1200 / Intel Core i5-6400",
+      "ramGb": 8,
+      "ramIntelNoteGb": 16,
+      "gpu": "AMD Radeon RX 470 / Intel Arc A750 / NVIDIA GTX 1060 6GB",
+      "dx": 12,
+      "storageGb": 10
+    },
+    "confidence": "confirmed"
+  },
+  "coreSystems": {
+    "playableTravelers": 8,
+    "activePartySize": 4,
+    "pathActionsTotal": 16,
+    "instantDayNightToggle": true,
+    "boostPoints": {
+      "gainPerTurn": 1,
+      "maxStored": 5,
+      "maxSpendPerTurn": 3
+    },
+    "breakMechanic": "Deplete shield counter via elemental/weapon weaknesses to skip turn and boost damage taken",
+    "latentPower": "Gauge fills on damage taken or Shield Break to unleash unique burst skill",
+    "confidence": "corroborated"
+  },
+  "hd2dTranslationNotes": {
+    "lightingBenchmark": "Cool indigo moonlight vs warm amber tavern/lantern bounce + volumetric shafts",
+    "cameraBenchmark": "32-38 deg explore pitch transitioning smoothly to tighter low-angle battle camera",
+    "audioBenchmark": "Parallel day/night musical stems in aligned keys and BPM",
+    "uiBenchmark": "Nine-slice ornate slate/parchment boxes with crisp BP pips and enemy weakness icons"
+  },
+  "officialLinks": {
+    "website": "https://octopathtraveler2.square-enix-games.com/",
+    "steam": "https://store.steampowered.com/app/1971650/OCTOPATH_TRAVELER_II/"
+  }
+}

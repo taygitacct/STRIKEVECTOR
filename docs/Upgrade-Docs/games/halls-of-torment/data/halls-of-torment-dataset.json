@@ -1,0 +1,43 @@
+{
+  "game": "Halls of Torment",
+  "slug": "halls-of-torment",
+  "lastReviewed": "2026-12-19",
+  "developer": "Chasing Carrots",
+  "location": "Stuttgart, Germany",
+  "engine": "Godot 4",
+  "milestones": {
+    "steamEarlyAccess": "2023-05-24",
+    "version1Launch": "2024-09-24",
+    "steamDeckVerified": true,
+    "steamAppId": 2218750
+  },
+  "pcRequirements": {
+    "os": "Windows 10/11 64-bit or Linux",
+    "cpu": "Dual Core 2.4 GHz",
+    "ramGb": 4,
+    "gpu": "NVIDIA GTX 950 / equivalent",
+    "storageGb": 2,
+    "confidence": "confirmed"
+  },
+  "coreSystems": {
+    "standardRunDurationSec": 1800,
+    "endgameModes": ["Agony", "Endless variants"],
+    "aimModes": ["auto-aim", "manual twin-stick / mouse aim"],
+    "metaProgression": {
+      "vaultExtraction": "Permanent ARPG gear/trinkets sent via Wellkeeper for future heroes",
+      "tormentShards": "Permanent customizable account stat tuning",
+      "npcRescues": true
+    },
+    "archetypes": ["Swordsman", "Archer", "Exterminator", "Cleric", "Warlock"],
+    "confidence": "corroborated"
+  },
+  "hd2dTranslationNotes": {
+    "paletteBenchmark": "Low-saturation 90s stone ruins making warm spells and danger lanes pop without neon bloom",
+    "aiBenchmark": "Ground-projected Lord charge/AoE telegraphs inside dense horde pressure",
+    "saveBenchmark": "Clean split between permanent Account Vault and ephemeral Run Snapshot"
+  },
+  "officialLinks": {
+    "steam": "https://store.steampowered.com/app/2218750/Halls_of_Torment/",
+    "website": "https://chasingcarrots.com/"
+  }
+}

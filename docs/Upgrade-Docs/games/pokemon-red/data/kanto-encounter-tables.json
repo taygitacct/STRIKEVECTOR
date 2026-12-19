@@ -1,0 +1,308 @@
+{
+  "dataset": "Kanto Route-by-Route Wild Encounters (Pokémon Red & Blue)",
+  "lastReviewed": "2026-12-19",
+  "engineRule": {
+    "stepCheckMax": 256,
+    "slotWeights256": [51, 51, 39, 25, 25, 25, 13, 13, 11, 3],
+    "note": "Percentages are corroborated approximations from Bulbapedia/Serebii/GameSpot Gen 1 guides; verify exact 10-slot bytes against pret/pokered data/wild/maps/ if building a bit-exact simulator."
+  },
+  "zones": [
+    {
+      "id": "route_1",
+      "name": "Route 1",
+      "surface": "grass",
+      "rateOutOf256": 25,
+      "shared": [
+        { "species": "Pidgey", "levels": "2-5", "pct": 50 },
+        { "species": "Rattata", "levels": "2-4", "pct": 50 }
+      ]
+    },
+    {
+      "id": "route_2",
+      "name": "Route 2",
+      "surface": "grass",
+      "rateOutOf256": 25,
+      "shared": [
+        { "species": "Pidgey", "levels": "3-5", "pct": 40 },
+        { "species": "Rattata", "levels": "3-5", "pct": 40 }
+      ],
+      "note": "Remaining ~20% holds minor bug-line slots (verify exact Caterpie/Weedle bytes in pokered)"
+    },
+    {
+      "id": "viridian_forest",
+      "name": "Viridian Forest",
+      "surface": "grass",
+      "rateOutOf256": null,
+      "shared": [{ "species": "Pikachu", "levels": "3-5", "pct": 5 }],
+      "red": [
+        { "species": "Weedle", "levels": "3-5", "pct": 50 },
+        { "species": "Kakuna", "levels": "4-6", "pct": 35 },
+        { "species": "Caterpie", "levels": "3-5", "pct": 5 },
+        { "species": "Metapod", "levels": "4-6", "pct": 5 }
+      ],
+      "blue": [
+        { "species": "Caterpie", "levels": "3-5", "pct": 45 },
+        { "species": "Metapod", "levels": "4-6", "pct": 40 },
+        { "species": "Weedle", "levels": "3-5", "pct": 5 },
+        { "species": "Kakuna", "levels": "4-6", "pct": 5 }
+      ]
+    },
+    {
+      "id": "route_22",
+      "name": "Route 22",
+      "surface": "grass",
+      "rateOutOf256": 25,
+      "shared": [
+        { "species": "Rattata", "levels": "2-4", "pct": 40 },
+        { "species": "Spearow", "levels": "3-5", "pct": 10 }
+      ],
+      "red": [
+        { "species": "NidoranM", "levels": "2-4", "pct": 40 },
+        { "species": "NidoranF", "levels": "3-4", "pct": 5 }
+      ],
+      "blue": [
+        { "species": "NidoranF", "levels": "2-4", "pct": 40 },
+        { "species": "NidoranM", "levels": "3-4", "pct": 5 }
+      ]
+    },
+    {
+      "id": "route_3",
+      "name": "Route 3",
+      "surface": "grass",
+      "rateOutOf256": 20,
+      "shared": [
+        { "species": "Pidgey", "levels": "6-8", "pct": 50 },
+        { "species": "Spearow", "levels": "6-8", "pct": 50 }
+      ]
+    },
+    {
+      "id": "mt_moon",
+      "name": "Mt. Moon (1F/B1F/B2F)",
+      "surface": "cave",
+      "rateOutOf256": 10,
+      "shared": [
+        { "species": "Zubat", "levels": "6-11", "pct": 79 },
+        { "species": "Geodude", "levels": "8-10", "pct": 15 },
+        { "species": "Paras", "levels": "8", "pct": 5 },
+        { "species": "Clefairy", "levels": "8-11", "pct": 1 }
+      ]
+    },
+    {
+      "id": "route_4",
+      "name": "Route 4",
+      "surface": "grass",
+      "rateOutOf256": 20,
+      "shared": [
+        { "species": "Rattata", "levels": "8-12", "pct": 40 },
+        { "species": "Spearow", "levels": "8-12", "pct": 35 }
+      ],
+      "red": [{ "species": "Ekans", "levels": "6-12", "pct": 25 }],
+      "blue": [{ "species": "Sandshrew", "levels": "6-12", "pct": 25 }]
+    },
+    {
+      "id": "route_5",
+      "name": "Route 5",
+      "surface": "grass",
+      "shared": [{ "species": "Pidgey", "levels": "13-16", "pct": 35 }],
+      "red": [
+        { "species": "Oddish", "levels": "13-16", "pct": 40 },
+        { "species": "Mankey", "levels": "10-16", "pct": 25 }
+      ],
+      "blue": [
+        { "species": "Bellsprout", "levels": "13-16", "pct": 40 },
+        { "species": "Meowth", "levels": "10-16", "pct": 25 }
+      ]
+    },
+    {
+      "id": "route_6",
+      "name": "Route 6",
+      "surface": "grass",
+      "shared": [{ "species": "Pidgey", "levels": "13-16", "pct": 35 }],
+      "red": [
+        { "species": "Oddish", "levels": "13-16", "pct": 40 },
+        { "species": "Mankey", "levels": "10-16", "pct": 25 }
+      ],
+      "blue": [
+        { "species": "Bellsprout", "levels": "13-16", "pct": 40 },
+        { "species": "Meowth", "levels": "10-16", "pct": 25 }
+      ]
+    },
+    {
+      "id": "route_7",
+      "name": "Route 7",
+      "surface": "grass",
+      "shared": [{ "species": "Pidgey", "levels": "19-22", "pct": 30 }],
+      "red": [
+        { "species": "Oddish", "levels": "19-22", "pct": 30 },
+        { "species": "Mankey", "levels": "17-20", "pct": 30 },
+        { "species": "Growlithe", "levels": "18-20", "pct": 10 }
+      ],
+      "blue": [
+        { "species": "Bellsprout", "levels": "19-22", "pct": 30 },
+        { "species": "Meowth", "levels": "17-20", "pct": 30 },
+        { "species": "Vulpix", "levels": "18-20", "pct": 10 }
+      ]
+    },
+    {
+      "id": "route_8",
+      "name": "Route 8",
+      "surface": "grass",
+      "shared": [{ "species": "Pidgey", "levels": "18-20", "pct": 30 }],
+      "red": [
+        { "species": "Mankey", "levels": "18-20", "pct": 30 },
+        { "species": "Ekans", "levels": "17-19", "pct": 20 },
+        { "species": "Growlithe", "levels": "15-18", "pct": 20 }
+      ],
+      "blue": [
+        { "species": "Meowth", "levels": "18-20", "pct": 30 },
+        { "species": "Sandshrew", "levels": "17-19", "pct": 20 },
+        { "species": "Vulpix", "levels": "15-18", "pct": 20 }
+      ]
+    },
+    {
+      "id": "route_9",
+      "name": "Route 9",
+      "surface": "grass",
+      "shared": [
+        { "species": "Rattata", "levels": "14-17", "pct": 45 },
+        { "species": "Spearow", "levels": "13-17", "pct": 30 }
+      ],
+      "red": [{ "species": "Ekans", "levels": "11-17", "pct": 25 }],
+      "blue": [{ "species": "Sandshrew", "levels": "11-17", "pct": 25 }]
+    },
+    {
+      "id": "route_10",
+      "name": "Route 10",
+      "surface": "grass",
+      "shared": [
+        { "species": "Voltorb", "levels": "14-17", "pct": 40 },
+        { "species": "Spearow", "levels": "13-17", "pct": 35 }
+      ],
+      "red": [{ "species": "Ekans", "levels": "11-17", "pct": 25 }],
+      "blue": [{ "species": "Sandshrew", "levels": "11-17", "pct": 25 }]
+    },
+    {
+      "id": "rock_tunnel",
+      "name": "Rock Tunnel (1F/B1F)",
+      "surface": "cave",
+      "shared": [
+        { "species": "Zubat", "levels": "15-18", "pct": "50-55" },
+        { "species": "Geodude", "levels": "16-18", "pct": "25-26" },
+        { "species": "Machop", "levels": "15-17", "pct": 15 },
+        { "species": "Onix", "levels": "13-17", "pct": "5-9" }
+      ]
+    },
+    {
+      "id": "digletts_cave",
+      "name": "Diglett's Cave",
+      "surface": "cave",
+      "shared": [
+        { "species": "Diglett", "levels": "15-22", "pct": 95 },
+        { "species": "Dugtrio", "levels": "29-31", "pct": 5 }
+      ]
+    },
+    {
+      "id": "route_11",
+      "name": "Route 11",
+      "surface": "grass",
+      "shared": [
+        { "species": "Spearow", "levels": "13-17", "pct": 35 },
+        { "species": "Drowzee", "levels": "9-15", "pct": 25 }
+      ],
+      "red": [{ "species": "Ekans", "levels": "12-15", "pct": 40 }],
+      "blue": [{ "species": "Sandshrew", "levels": "12-15", "pct": 40 }]
+    },
+    {
+      "id": "power_plant",
+      "name": "Power Plant",
+      "surface": "building",
+      "shared": [
+        { "species": "Magnemite", "levels": "21-23", "pct": 30 },
+        { "species": "Voltorb", "levels": "21-23", "pct": 30 },
+        { "species": "Pikachu", "levels": "20-24", "pct": 25 },
+        { "species": "Magneton", "levels": "32-35", "pct": 10 }
+      ],
+      "red": [{ "species": "Electabuzz", "levels": "33-36", "pct": 5 }],
+      "blue": [{ "species": "Raichu", "levels": "33-36", "pct": 5 }],
+      "statics": ["Voltorb (Lv 40)", "Electrode (Lv 43)", "Zapdos (Lv 50)"]
+    },
+    {
+      "id": "pokemon_mansion",
+      "name": "Pokémon Mansion (1F-B1F)",
+      "surface": "building",
+      "shared": [
+        { "species": "Ponyta", "levels": "28-35", "pct": "25-40" },
+        { "species": "Grimer", "levels": "30-33", "pct": 5 },
+        { "species": "Weezing", "levels": "37-43", "pct": 4 },
+        { "species": "Muk", "levels": "37-41", "pct": 1 }
+      ],
+      "red": [
+        { "species": "Koffing", "levels": "30-37", "pct": 40 },
+        { "species": "Growlithe", "levels": "32-37", "pct": "10-25" }
+      ],
+      "blue": [
+        { "species": "Grimer", "levels": "30-37", "pct": 40 },
+        { "species": "Vulpix", "levels": "32-37", "pct": "10-25" }
+      ]
+    },
+    {
+      "id": "seafoam_islands",
+      "name": "Seafoam Islands (1F)",
+      "surface": "cave",
+      "shared": [
+        { "species": "Seel", "levels": "30", "pct": 25 },
+        { "species": "Psyduck", "levels": "30", "pct": 15 },
+        { "species": "Zubat", "levels": "21", "pct": 10 },
+        { "species": "Slowpoke", "levels": "28", "pct": 5 },
+        { "species": "Golbat", "levels": "29", "pct": 5 }
+      ],
+      "red": [
+        { "species": "Horsea", "levels": "28-30", "pct": 20 },
+        { "species": "Shellder", "levels": "28-30", "pct": 19 },
+        { "species": "Golduck", "levels": "38", "pct": 1 }
+      ],
+      "blue": [
+        { "species": "Krabby", "levels": "28-30", "pct": 20 },
+        { "species": "Staryu", "levels": "28-30", "pct": 19 },
+        { "species": "Slowbro", "levels": "38", "pct": 1 }
+      ],
+      "statics": ["Articuno (Lv 50, B4F)"]
+    },
+    {
+      "id": "victory_road",
+      "name": "Victory Road (1F)",
+      "surface": "cave",
+      "shared": [
+        { "species": "Zubat", "levels": "22", "pct": 25 },
+        { "species": "Golbat", "levels": "41", "pct": 20 },
+        { "species": "Geodude", "levels": "36", "pct": 15 },
+        { "species": "Onix", "levels": "36", "pct": 15 },
+        { "species": "Venomoth", "levels": "42", "pct": 10 },
+        { "species": "Machop", "levels": "39", "pct": 5 },
+        { "species": "Marowak", "levels": "41", "pct": 5 }
+      ],
+      "red": [{ "species": "Arbok", "levels": "45", "pct": 5 }],
+      "blue": [{ "species": "Sandslash", "levels": "45", "pct": 5 }],
+      "statics": ["Moltres (Lv 50, 2F)"]
+    },
+    {
+      "id": "cerulean_cave",
+      "name": "Cerulean Cave (1F pool)",
+      "surface": "cave",
+      "shared": [
+        { "species": "Golbat", "levels": "46", "pct": 25 },
+        { "species": "Magneton", "levels": "46", "pct": 15 },
+        { "species": "Hypno", "levels": "46", "pct": 15 },
+        { "species": "Venomoth", "levels": "49", "pct": 10 },
+        { "species": "Dodrio", "levels": "49", "pct": 10 },
+        { "species": "Parasect", "levels": "52", "pct": 5 },
+        { "species": "Kadabra", "levels": "49", "pct": 5 },
+        { "species": "Raichu", "levels": "53", "pct": 4 },
+        { "species": "Ditto", "levels": "53", "pct": 1 }
+      ],
+      "red": [{ "species": "Arbok", "levels": "52", "pct": 10 }],
+      "blue": [{ "species": "Sandslash", "levels": "52", "pct": 10 }],
+      "statics": ["Mewtwo (Lv 70, B1F)"]
+    }
+  ]
+}

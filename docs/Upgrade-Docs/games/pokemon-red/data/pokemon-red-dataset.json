@@ -1,0 +1,70 @@
+{
+  "game": "Pokémon Red",
+  "slug": "pokemon-red",
+  "lastReviewed": "2026-12-19",
+  "developer": "Game Freak",
+  "publisher": "Nintendo",
+  "releases": {
+    "jpRedGreen": "1996-02-27",
+    "jpBlue": "1996-10-15",
+    "naRedBlue": "1998-09-28",
+    "vc3dsWorldwide": "2016-02-27"
+  },
+  "combinedOriginalSalesMillions": 31.38,
+  "hardwareSpecs": {
+    "cpu": "Sharp LR35902 (~4.19 MHz)",
+    "resolution": { "width": 160, "height": 144 },
+    "tilePx": 8,
+    "maxFrontSpritePx": 56,
+    "colorDepthBpp": 2,
+    "sramBytes": 32768,
+    "sramBanks": 4,
+    "sramBankBytes": 8192
+  },
+  "encounterEngine": {
+    "stepCheckMax": 256,
+    "typicalGrassRate": 25,
+    "typicalCaveRateRange": [10, 15],
+    "waterRate": 5,
+    "slotWeights256": [51, 51, 39, 25, 25, 25, 13, 13, 11, 3],
+    "slotWeightsSum": 256
+  },
+  "hmsAndBadgeGates": [
+    { "hm": "HM01", "move": "Cut", "location": "S.S. Anne", "requiredBadge": "Cascade Badge", "gymLeader": "Misty" },
+    { "hm": "HM02", "move": "Fly", "location": "Route 16", "requiredBadge": "Thunder Badge", "gymLeader": "Lt. Surge" },
+    { "hm": "HM03", "move": "Surf", "location": "Safari Zone Secret House", "requiredBadge": "Soul Badge", "gymLeader": "Koga" },
+    { "hm": "HM04", "move": "Strength", "location": "Fuchsia Warden (Gold Teeth)", "requiredBadge": "Rainbow Badge", "gymLeader": "Erika" },
+    { "hm": "HM05", "move": "Flash", "location": "Route 2 Gate (10 caught)", "requiredBadge": "Boulder Badge", "gymLeader": "Brock" }
+  ],
+  "redExclusiveLines": [
+    ["Ekans", "Arbok"],
+    ["Oddish", "Gloom", "Vileplume"],
+    ["Mankey", "Primeape"],
+    ["Growlithe", "Arcanine"],
+    ["Scyther"],
+    ["Electabuzz"]
+  ],
+  "gameCornerExclusivePrize": "Scyther",
+  "tradeEvolutions": [
+    { "from": "Kadabra", "to": "Alakazam" },
+    { "from": "Machoke", "to": "Machamp" },
+    { "from": "Graveler", "to": "Golem" },
+    { "from": "Haunter", "to": "Gengar" }
+  ],
+  "gen1QuirksToAvoidOrToggle": [
+    "unified_special_stat",
+    "speed_tied_critical_hits",
+    "crits_ignore_stat_stages_and_screens",
+    "miss_glitch_1_in_256",
+    "badge_boost_reapplication_glitch",
+    "permanent_freeze",
+    "wrap_bind_lock",
+    "ghost_no_effect_on_psychic"
+  ],
+  "referenceLinks": {
+    "pokered": "https://github.com/pret/pokered",
+    "bulbapedia": "https://bulbapedia.bulbagarden.net/wiki/Pok%C3%A9mon_Red_and_Blue_Versions",
+    "pokemondb": "https://pokemondb.net/red-blue",
+    "serebii": "https://www.serebii.net/rb/"
+  }
+}

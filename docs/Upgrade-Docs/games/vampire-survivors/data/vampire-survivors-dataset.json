@@ -1,0 +1,144 @@
+{
+  "game": "Vampire Survivors",
+  "slug": "vampire-survivors",
+  "lastReviewed": "2026-12-19",
+  "developer": "poncle",
+  "engines": [
+    { "era": "2021-2023 (EA to ~v1.5)", "engine": "Phaser (HTML5/JS)", "confidence": "corroborated" },
+    { "era": "mid-2023-2026 (~v1.6+)", "engine": "Unity (C#)", "confidence": "corroborated" }
+  ],
+  "milestones": {
+    "steamEarlyAccess": "2021-12-01",
+    "version1Launch": "2022-10-20",
+    "steamAppId": 1794680
+  },
+  "coreParameters": {
+    "maxActiveWeaponSlots": 6,
+    "maxPassiveItemSlots": 6,
+    "maxActiveEnemiesOnScreen": 500,
+    "standardRunDurationSec": 1800,
+    "standardEvolutionGateSec": 600,
+    "reaperHpFormula": "playerLevel * 655350",
+    "reaperMagicBase": 655350,
+    "reaperMagicNote": "0xFFFF * 10 (16-bit unsigned max times 10)",
+    "modifierAxes": {
+      "curse": ["enemySpeed", "enemyMaxHp", "spawnFrequency", "spawnQuantity"],
+      "charm": ["spawnFrequency", "spawnQuantity"]
+    },
+    "confidence": "corroborated"
+  },
+  "wavePacingPhases": [
+    { "phase": "onboarding", "startSec": 0, "endSec": 300, "role": "Sparse slow swarms, teach XP gems and early level-ups" },
+    { "phase": "escalation_and_evolution", "startSec": 300, "endSec": 900, "role": "60-90s rotating pools, mini-boss chests, minute 10:00 evolution unlock" },
+    { "phase": "convergence_check", "startSec": 900, "endSec": 1799, "role": "High-density formations, HP/damage scale with time and player level" },
+    { "phase": "climax_or_endless", "startSec": 1800, "endSec": null, "role": "Reaper execution check or Endless Mode wave loop" }
+  ],
+  "classicEvolutionRecipes": [
+    { "weapon": "Whip", "weaponMaxLv": 8, "catalysts": [{ "item": "Hollow Heart", "requireMax": false }], "result": "Bloody Tear", "kind": "evolution" },
+    { "weapon": "Magic Wand", "weaponMaxLv": 8, "catalysts": [{ "item": "Empty Tome", "requireMax": false }], "result": "Holy Wand", "kind": "evolution" },
+    { "weapon": "Knife", "weaponMaxLv": 8, "catalysts": [{ "item": "Bracer", "requireMax": false }], "result": "Thousand Edge", "kind": "evolution" },
+    { "weapon": "Axe", "weaponMaxLv": 8, "catalysts": [{ "item": "Candelabrador", "requireMax": false }], "result": "Death Spiral", "kind": "evolution" },
+    { "weapon": "Cross", "weaponMaxLv": 8, "catalysts": [{ "item": "Clover", "requireMax": false }], "result": "Heaven Sword", "kind": "evolution" },
+    { "weapon": "King Bible", "weaponMaxLv": 8, "catalysts": [{ "item": "Spellbinder", "requireMax": false }], "result": "Unholy Vespers", "kind": "evolution" },
+    { "weapon": "Fire Wand", "weaponMaxLv": 8, "catalysts": [{ "item": "Spinach", "requireMax": false }], "result": "Hellfire", "kind": "evolution" },
+    { "weapon": "Garlic", "weaponMaxLv": 8, "catalysts": [{ "item": "Pummarola", "requireMax": false }], "result": "Soul Eater", "kind": "evolution" },
+    { "weapon": "Santa Water", "weaponMaxLv": 8, "catalysts": [{ "item": "Attractorb", "requireMax": false }], "result": "La Borra", "kind": "evolution" },
+    { "weapon": "Runetracer", "weaponMaxLv": 8, "catalysts": [{ "item": "Armor", "requireMax": false }], "result": "NO FUTURE", "kind": "evolution" },
+    { "weapon": "Song of Mana", "weaponMaxLv": 8, "catalysts": [{ "item": "Skull O'Maniac", "requireMax": true }], "result": "Mannajja", "kind": "evolution" },
+    { "weapon": "Lightning Ring", "weaponMaxLv": 8, "catalysts": [{ "item": "Duplicator", "requireMax": true }], "result": "Thunder Loop", "kind": "evolution" },
+    { "weapon": "Pentagram", "weaponMaxLv": 8, "catalysts": [{ "item": "Crown", "requireMax": true }], "result": "Gorgeous Moon", "kind": "evolution" },
+    { "weapon": "Ebony Wings + Peachone", "weaponMaxLv": 8, "catalysts": [], "result": "Vandalier", "kind": "union" },
+    { "weapon": "Phiera Der Tuplo + Eight The Sparrow", "weaponMaxLv": 8, "catalysts": [{ "item": "Tiragisu", "requireMax": true }], "result": "Phieraggi", "kind": "union" },
+    { "weapon": "Clock Lancet", "weaponMaxLv": 8, "catalysts": [{ "item": "Silver Ring", "requireMax": true }, { "item": "Gold Ring", "requireMax": true }], "result": "Infinite Corridor", "kind": "dual_catalyst" },
+    { "weapon": "Laurel", "weaponMaxLv": 8, "catalysts": [{ "item": "Metaglio Left", "requireMax": true }, { "item": "Metaglio Right", "requireMax": true }], "result": "Crimson Shroud", "kind": "dual_catalyst" }
+  ],
+  "hd2dTranslationNotes": {
+    "rendererSplit": "Three.js InstancedMesh/billboards (3D pass) + PixiJS v8 HUD/cards (2D pass)",
+    "alphaMode": "alphaTest: 0.5, transparent: false",
+    "bloomRule": "Keep floor tiles < 1.0 luminance; push evolved FX/pickups > 1.0 with toneMapped: false",
+    "poolingStrategy": "Hard cap 500 enemies + XP gem value consolidation above 250 pickups"
+  },
+  "savePaths": {
+    "fileName": "SaveData.sav",
+    "steamWindows": "C:\\Program Files (x86)\\Steam\\userdata\\[STEAM ID]\\1794680\\remote",
+    "egsWindows": "C:\\Users\\[USERNAME]\\AppData\\Roaming\\Vampire_Survivors_EGS\\[Unique ID]"
+  },
+  "officialLinks": {
+    "steam": "https://store.steampowered.com/app/1794680/Vampire_Survivors/",
+    "website": "https://poncle.games/"
+  },
+  "onlineCoop": {
+    "introducedVersion": "v1.14",
+    "releaseDate": "2025-10-31",
+    "betaDate": "2025-08",
+    "polishPatch": "v1.15 (2026-06, The Wet One)",
+    "maxPlayers": 4,
+    "freeRoam": true,
+    "lobbyCodes": true
+  },
+  "dlcs": [
+    { "name": "Legacy of the Moonspell", "releaseDate": "2022-12-15", "pricing": "paid" },
+    { "name": "Tides of the Foscari", "releaseDate": "2023-04-13", "pricing": "paid" },
+    { "name": "Emergency Meeting", "releaseDate": "2023-12-18", "pricing": "paid", "crossover": "Among Us" },
+    { "name": "Operation Guns", "releaseDate": "2024-05-09", "pricing": "paid", "crossover": "Contra" },
+    { "name": "Ode to Castlevania", "releaseDate": "2024-10-31", "pricing": "paid", "crossover": "Castlevania" },
+    { "name": "Emerald Diorama", "releaseDate": "2025-04-10", "pricing": "free", "crossover": "SaGa: Emerald Beyond" },
+    { "name": "Ante Chamber", "releaseDate": "2025-10-28", "pricing": "free", "crossover": "Balatro" },
+    { "name": "Legacy of the Bloodmoon", "releaseDate": "2026-08-28", "pricing": "paid" }
+  ],
+  "arcanas": [
+    { "id": "0", "name": "Game Killer" },
+    { "id": "I", "name": "Gemini" },
+    { "id": "II", "name": "Twilight Requiem" },
+    { "id": "III", "name": "Tragic Princess" },
+    { "id": "IV", "name": "Awake" },
+    { "id": "V", "name": "Chaos in the Dark Night" },
+    { "id": "VI", "name": "Sarabande of Healing" },
+    { "id": "VII", "name": "Iron Blue Will" },
+    { "id": "VIII", "name": "Mad Groove" },
+    { "id": "IX", "name": "Divine Bloodline" },
+    { "id": "X", "name": "Beginning" },
+    { "id": "XI", "name": "Waltz of Pearls" },
+    { "id": "XII", "name": "Out of Bounds" },
+    { "id": "XIII", "name": "Wicked Season" },
+    { "id": "XIV", "name": "Jail of Crystal" },
+    { "id": "XV", "name": "Disco of Gold" },
+    { "id": "XVI", "name": "Slash" },
+    { "id": "XVII", "name": "Lost & Found Painting" },
+    { "id": "XVIII", "name": "Boogaloo of Illusions" },
+    { "id": "XIX", "name": "Heart of Fire" },
+    { "id": "XX", "name": "Silent Old Sanctuary" },
+    { "id": "XXI", "name": "Blood Astronomia" }
+  ],
+  "stageWaveMilestones": {
+    "madForest": {
+      "topology": "open_plane",
+      "typicalStageCap": 300,
+      "initialEnemies": 10,
+      "events": [
+        { "minute": 9, "event": "Silver Bat Boss #1" },
+        { "minute": 10, "event": "Standard weapon evolution gate" },
+        { "minute": 11, "event": "Arcana chest #1 (typical)" },
+        { "minute": 13, "event": "Ghost Swarm Event (20 ghosts)" },
+        { "minute": 14, "event": "Silver Bat Boss #2" },
+        { "minute": 18, "event": "Silver Bat Boss #3" },
+        { "minute": 21, "event": "Arcana chest #2 (typical)" },
+        { "minute": 23, "event": "Silver Bat Boss #4" },
+        { "minute": 29, "event": "Final Silver Bat transition" },
+        { "minute": 30, "event": "The Reaper (Red Death)" }
+      ]
+    },
+    "inlaidLibrary": {
+      "topology": "horizontal_corridor",
+      "guaranteedGroundItems": ["Empty Tome (west)", "Stone Mask (east)"],
+      "events": [
+        { "minute": 5, "event": "Swarm/boss wave" },
+        { "minute": 10, "event": "Guaranteed chest elite / evolution gate" },
+        { "minute": 15, "event": "Mid-game density/speed boss wave" },
+        { "minute": 20, "event": "Peak corridor congestion" },
+        { "minute": 25, "event": "The Hag (Hyper Mode unlock boss)" },
+        { "minute": 30, "event": "The Reaper (Red Death)" }
+      ]
+    }
+  }
+}

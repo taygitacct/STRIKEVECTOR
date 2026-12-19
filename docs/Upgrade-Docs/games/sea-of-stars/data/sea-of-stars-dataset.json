@@ -1,0 +1,59 @@
+{
+  "game": "Sea of Stars",
+  "slug": "sea-of-stars",
+  "lastReviewed": "2026-12-19",
+  "developer": "Sabotage Studio",
+  "publisher": "Sabotage Studio",
+  "engine": "Unity (custom render pipeline)",
+  "milestones": {
+    "initialRelease": "2023-08-29",
+    "initialPlatforms": ["PC (Steam/GOG)", "Nintendo Switch", "PS4", "PS5", "Xbox One", "Xbox Series X|S"],
+    "mobileRelease": "2026-04-07",
+    "mobilePlatforms": ["iOS", "Android"],
+    "freeDlc": "Throes of the Watchmaker",
+    "steamAppId": 1244090
+  },
+  "pcRequirements": {
+    "minimum": {
+      "cpu": "Intel Core 2 Duo E8600 / AMD Phenom II X4 945",
+      "ramGb": 4,
+      "gpu": "AMD Radeon R5 230 / NVIDIA GeForce GT 520",
+      "dx": 11,
+      "storageGb": 5
+    },
+    "recommended": {
+      "cpu": "Intel Core i3-2120 / AMD FX-4300",
+      "ramGb": 8,
+      "gpu": "NVIDIA GeForce GTS 450 / AMD Radeon R5 340X",
+      "dx": 11,
+      "storageGb": 5
+    },
+    "confidence": "confirmed"
+  },
+  "coreSystems": {
+    "timedHits": true,
+    "locksSystem": "Icon-coded elemental/weapon interrupts hovering over channeling enemies",
+    "liveMana": "Basic attacks drop absorbable elemental orbs to imbue next action",
+    "comboPoints": "Shared dual/trio synergy resource (rebalanced in Dawn of Equinox)",
+    "inPlaceBattles": true,
+    "randomEncounters": false,
+    "dynamicDayNightPuzzles": true,
+    "dlcDetails": {
+      "name": "Throes of the Watchmaker",
+      "setting": "Horloge (miniature clockwork world / cursed carnival)",
+      "durationHours": "8+",
+      "newPlayableCharacter": "Arty the Artificer",
+      "pricing": "free"
+    },
+    "confidence": "corroborated"
+  },
+  "hd2dTranslationNotes": {
+    "lightingBenchmark": "Dynamic sweeping sun/moon shadows over crisp pixel art without heavy DoF blur",
+    "cameraBenchmark": "In-place battle fan-out on live tile geometry (zero loading cut)",
+    "traversalBenchmark": "Multi-elevation ledge hops, climbing walls, and swimming markers inside tile maps"
+  },
+  "officialLinks": {
+    "website": "https://seaofstarsgame.co/",
+    "steam": "https://store.steampowered.com/app/1244090/Sea_of_Stars/"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "game": "Fortnite",
+  "slug": "fortnite",
+  "lastReviewed": "2026-12-19",
+  "developer": "Epic Games",
+  "engine": "Unreal Engine 5 (5.1 Ch4 -> 5.4/5.5/5.6+ evolutions)",
+  "pcRequirements": {
+    "minimum": { "os": "Windows 10 64-bit (22H2)", "cpu": "Intel Core i3-3225", "gpu": "Intel HD 4000 / Vega 8", "ramGb": 8 },
+    "recommended": { "os": "Windows 10/11 64-bit", "cpu": "Intel Core i5-7300U / Ryzen 3 3300U", "gpu": "GTX 960 / R9 280 (2 GB VRAM)", "ramGb": 16, "storage": "NVMe SSD" },
+    "epicPreset": { "os": "Windows 10/11 64-bit", "cpu": "Intel Core i7-8700 / Ryzen 7 3700X", "gpu": "RTX 3070 / RX 6700 XT (8 GB VRAM)", "ramGb": 16, "storage": "NVMe SSD" }
+  },
+  "stormBaselinePhases": [
+    { "phase": 0, "waitSec": 60, "shrinkSec": 0, "dpsPctMaxHp": 0, "radiusMeters": 1500, "moveMeters": 0 },
+    { "phase": 1, "waitSec": 110, "shrinkSec": 85, "dpsPctMaxHp": 1, "radiusMeters": 950, "moveMeters": 0 },
+    { "phase": 2, "waitSec": 60, "shrinkSec": 90, "dpsPctMaxHp": 1, "radiusMeters": 725, "moveMeters": 0 },
+    { "phase": 3, "waitSec": 70, "shrinkSec": 110, "dpsPctMaxHp": 1, "radiusMeters": 500, "moveMeters": 0 },
+    { "phase": 4, "waitSec": 50, "shrinkSec": 80, "dpsPctMaxHp": 1, "radiusMeters": 400, "moveMeters": 0 },
+    { "phase": 5, "waitSec": 30, "shrinkSec": 65, "dpsPctMaxHp": 1, "radiusMeters": 225, "moveMeters": 0 },
+    { "phase": 6, "waitSec": 35, "shrinkSec": 70, "dpsPctMaxHp": 2, "radiusMeters": 120, "moveMeters": 0 },
+    { "phase": 7, "waitSec": 35, "shrinkSec": 70, "dpsPctMaxHp": 5, "radiusMeters": 60, "moveMeters": 150 }
+  ],
+  "stormSickness": {
+    "damageMultiplier": 3.0,
+    "resetsInSafeZone": true,
+    "confidence": "corroborated"
+  },
+  "chapterBiomes": {
+    "chapter6_oninoshima": ["Traditional/Highland (Warrior's Watch, Shogun's Solitude)", "Modern Urban (Seaport City, Shining Span)", "Supernatural Twilight (Magic Mosses, Nightshift Forest)"],
+    "chapter7_pacificBreak": ["Forest (Tiptop Terrace, Sus Studios)", "Desert (Wonkeeland, Sandy Strip, Classified Canyon)", "Beach (Latte Landing, Bumpy Bay, Ripped Tides)", "Ch7S2 Snow Expansion (Frigid Fortress)"]
+  },
+  "hd2dLightingPresets": [
+    { "id": "day", "fogHex": "#8ecae6", "fogDensity": 0.018, "hemiSky": "#cceeff", "hemiGround": "#4f772d", "hemiIntensity": 0.85, "sunHex": "#fff4d6", "sunIntensity": 2.1, "exposure": 1.1 },
+    { "id": "dusk", "fogHex": "#f4a261", "fogDensity": 0.022, "hemiSky": "#ffd6a5", "hemiGround": "#3d405b", "hemiIntensity": 0.72, "sunHex": "#ffb703", "sunIntensity": 2.2, "exposure": 1.12 },
+    { "id": "twilight", "fogHex": "#1d2d50", "fogDensity": 0.036, "hemiSky": "#7aa2f7", "hemiGround": "#1f2d28", "hemiIntensity": 0.68, "sunHex": "#c8d6ff", "sunIntensity": 1.35, "exposure": 1.18 }
+  ],
+  "visualMediaSources": [
+    "https://www.fortnite.com/news",
+    "https://www.epicgames.com/site/en-US/news",
+    "https://www.unrealengine.com/en-US/tech-blog",
+    "https://www.artstation.com/",
+    "https://fortnite.fandom.com/wiki/Storm"
+  ]
+}

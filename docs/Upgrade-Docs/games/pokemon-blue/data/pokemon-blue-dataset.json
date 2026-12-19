@@ -1,0 +1,60 @@
+{
+  "game": "Pokémon Blue",
+  "slug": "pokemon-blue",
+  "lastReviewed": "2026-12-19",
+  "developer": "Game Freak",
+  "publisher": "Nintendo",
+  "releases": {
+    "jpBlue": "1996-10-15",
+    "naRedBlue": "1998-09-28",
+    "vc3dsWorldwide": "2016-02-27"
+  },
+  "engineLineage": "JP Blue served as the upgraded engine, sprite, tile, and Cerulean Cave base for BOTH international Red and Blue.",
+  "blueExclusiveLines": [
+    ["Sandshrew", "Sandslash"],
+    ["Vulpix", "Ninetales"],
+    ["Meowth", "Persian"],
+    ["Bellsprout", "Weepinbell", "Victreebel"],
+    ["Pinsir"],
+    ["Magmar"]
+  ],
+  "versionSymmetryPairs": [
+    { "red": "Ekans/Arbok", "blue": "Sandshrew/Sandslash" },
+    { "red": "Oddish line", "blue": "Bellsprout line" },
+    { "red": "Mankey/Primeape", "blue": "Meowth/Persian" },
+    { "red": "Growlithe/Arcanine", "blue": "Vulpix/Ninetales" },
+    { "red": "Scyther", "blue": "Pinsir" },
+    { "red": "Electabuzz", "blue": "Magmar" }
+  ],
+  "gameCornerExclusivePrize": "Pinsir",
+  "safariZoneParityNote": "Wild Safari Zone encounters are identical between international Red and Blue (both contain wild Pinsir and Scyther).",
+  "tradeEvolutions": [
+    { "from": "Kadabra", "to": "Alakazam" },
+    { "from": "Machoke", "to": "Machamp" },
+    { "from": "Graveler", "to": "Golem" },
+    { "from": "Haunter", "to": "Gengar" }
+  ],
+  "stateFlagCategories": [
+    "story_quest_beats",
+    "gym_badge_permits",
+    "trainer_defeats",
+    "one_time_world_items",
+    "static_boss_encounters",
+    "npc_gifts_and_trades",
+    "pokedex_seen_owned_bitfields"
+  ],
+  "jpBlueUpgradesOverJpRedGreen": [
+    "redrawn_cleaner_pokemon_sprites",
+    "updated_overworld_tiles",
+    "redesigned_smaller_cerulean_cave",
+    "shuffled_game_corner_prizes",
+    "shuffled_in_game_npc_trades",
+    "adjusted_wild_tables_e_g_jynx_lickitung"
+  ],
+  "referenceLinks": {
+    "pokered": "https://github.com/pret/pokered",
+    "bulbapedia": "https://bulbapedia.bulbagarden.net/wiki/Pok%C3%A9mon_Red_and_Blue_Versions",
+    "pokemondb": "https://pokemondb.net/red-blue",
+    "serebii": "https://www.serebii.net/rb/"
+  }
+}
