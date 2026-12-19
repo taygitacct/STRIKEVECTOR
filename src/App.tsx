@@ -29,6 +29,7 @@ import {
   Shuffle,
   SkipForward,
   Skull,
+  Smile,
   Sparkles,
   Trophy,
   Users,
@@ -44,8 +45,10 @@ import { CpuAutoPlayToggle, useCpuAutoPlay } from './components/CpuAutoPlayToggl
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
 import {
   DEMO_PLAYLIST,
+  advanceDemoQueue,
+  buildShuffledDemoOrder,
   formatDemoCountdown,
-  getNextDemoIndex,
+  setDemoModeActive,
 } from './game/cpuAutoPlay';
 import type { LeaderboardTabId } from './components/LeaderboardModal';
 import {
@@ -98,6 +101,9 @@ const DraftArenaShell = lazy(() =>
 );
 const VectormonPvpShell = lazy(() =>
   import('./components/VectormonPvpShell').then((m) => ({ default: m.VectormonPvpShell })),
+);
+const BongoBossShell = lazy(() =>
+  import('./components/BongoBossShell').then((m) => ({ default: m.BongoBossShell })),
 );
 const VectorChessShell = lazy(() =>
   import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
@@ -992,11 +998,15 @@ export default function App() {
   const [coreSiegeActive, setCoreSiegeActive] = useState<boolean>(false);
   const [draftArenaActive, setDraftArenaActive] = useState<boolean>(false);
   const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
+  const [bongoBossActive, setBongoBossActive] = useState<boolean>(false);
+  const [bongoWardrobeInitOpen, setBongoWardrobeInitOpen] = useState<boolean>(false);
   const [cpuAutoPlay, setCpuAutoPlay] = useCpuAutoPlay(false);
   const [demoActive, setDemoActive] = useState<boolean>(false);
   const [demoIndex, setDemoIndex] = useState<number>(0);
   const [demoSecondsLeft, setDemoSecondsLeft] = useState<number>(DEMO_PLAYLIST[0]!.durationSec);
   const demoArmedAtRef = useRef<number>(0);
+  const demoOrderRef = useRef<number[]>([]);
+  const demoCursorRef = useRef<number>(0);
   const [hubSection, setHubSection] = useState<MenuHubSection>('play');
   const [activeMutators, setActiveMutators] = useState<MutatorId[]>(() => loadActiveMutators());
   const toggleMutator = (id: MutatorId) => {
@@ -1210,9 +1220,14 @@ export default function App() {
         setDesktopSize({ width: state.desktopWidth, height: state.desktopHeight });
       }
     });
+    const unsubscribeBongo = bridge.onBongoOpenWardrobe?.(() => {
+      setBongoWardrobeInitOpen(true);
+      setBongoBossActive(true);
+    });
     return () => {
       active = false;
       unsubscribe?.();
+      unsubscribeBongo?.();
     };
   }, []);
 
@@ -1683,7 +1698,7 @@ export default function App() {
 
   // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1693,7 +1708,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2169,9 +2184,12 @@ export default function App() {
     setCoreSiegeActive(false);
     setDraftArenaActive(false);
     setVectormonPvpActive(false);
+    setBongoBossActive(false);
+    setBongoWardrobeInitOpen(false);
   }, []);
 
   const exitDemoMode = useCallback(() => {
+    setDemoModeActive(false);
     setDemoActive(false);
     clearAllStandaloneModes();
     setSummary(null);
@@ -2281,27 +2299,47 @@ export default function App() {
     ],
   );
 
-  const startDemoMode = useCallback(() => {
-    demoArmedAtRef.current = performance.now() + 450;
-    setDemoActive(true);
-    launchDemoSegment(0);
+  const advanceNextDemoSegment = useCallback(() => {
+    const next = advanceDemoQueue(
+      demoOrderRef.current,
+      demoCursorRef.current,
+      DEMO_PLAYLIST.length,
+    );
+    demoOrderRef.current = next.order;
+    demoCursorRef.current = next.cursor;
+    launchDemoSegment(next.playlistIndex);
   }, [launchDemoSegment]);
 
-  // Countdown & automatic rotation across DEMO_PLAYLIST (60–120s per game mode).
+  const startDemoMode = useCallback(() => {
+    demoArmedAtRef.current = performance.now() + 450;
+    const order = buildShuffledDemoOrder(DEMO_PLAYLIST.length);
+    demoOrderRef.current = order;
+    demoCursorRef.current = 0;
+    setDemoModeActive(true);
+    setDemoActive(true);
+    launchDemoSegment(order[0] ?? 0);
+  }, [launchDemoSegment]);
+
+  useEffect(() => {
+    setDemoModeActive(demoActive);
+    return () => {
+      setDemoModeActive(false);
+    };
+  }, [demoActive]);
+
+  // Countdown & automatic random rotation across DEMO_PLAYLIST (60–120s per game mode).
   useEffect(() => {
     if (!demoActive) return;
     const id = window.setInterval(() => {
-      setDemoSecondsLeft((prev) => {
-        if (prev <= 1) {
-          const nextIdx = getNextDemoIndex(demoIndex, DEMO_PLAYLIST.length);
-          window.setTimeout(() => launchDemoSegment(nextIdx), 0);
-          return DEMO_PLAYLIST[nextIdx]!.durationSec;
-        }
-        return prev - 1;
-      });
+      setDemoSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [demoActive, demoIndex, launchDemoSegment]);
+  }, [demoActive, demoIndex]);
+
+  useEffect(() => {
+    if (!demoActive || demoSecondsLeft > 0) return;
+    advanceNextDemoSegment();
+  }, [demoActive, demoSecondsLeft, advanceNextDemoSegment]);
 
   // Auto-advance Core Arena demo segment if the CPU finishes a run early.
   useEffect(() => {
@@ -2312,12 +2350,12 @@ export default function App() {
       seg?.id === 'core_dark_souls' ||
       seg?.id === 'core_south_park';
     if (!isCoreSeg) return;
-    if (gameState !== 'GAME_OVER' && gameState !== 'VICTORY') return;
+    if (gameState !== 'GAME_OVER') return;
     const id = window.setTimeout(() => {
-      launchDemoSegment(getNextDemoIndex(demoIndex, DEMO_PLAYLIST.length));
+      advanceNextDemoSegment();
     }, 2200);
     return () => window.clearTimeout(id);
-  }, [demoActive, demoIndex, gameState, launchDemoSegment]);
+  }, [demoActive, demoIndex, gameState, advanceNextDemoSegment]);
 
   // Instant exit back to main menu on ANY key press or gamepad interaction during Demo Mode.
   useEffect(() => {
@@ -2325,7 +2363,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (performance.now() < demoArmedAtRef.current) return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       exitDemoMode();
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
@@ -3432,12 +3470,24 @@ export default function App() {
           }}
         />
       )}
+      {/* Bongo Boss Desktop Companion Clicker */}
+      {!shutdownComplete && bongoBossActive && (
+        <BongoBossShell
+          reducedFlashing={isReducedFlashing}
+          initialWardrobeOpen={bongoWardrobeInitOpen}
+          onExit={() => {
+            setBongoBossActive(false);
+            setBongoWardrobeInitOpen(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
       </Suspense>
 
       {/* Arcade Demo Mode floating banner */}
       {demoActive && (
         <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-2.5 rounded-full border border-emerald-400/50 bg-slate-950/88 px-3.5 py-1.5 text-[11px] font-bold text-slate-100 shadow-xl">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span className={`h-2 w-2 rounded-full bg-emerald-400 shrink-0 ${isReducedFlashing ? '' : 'animate-pulse'}`} />
           <span className="uppercase tracking-wider text-emerald-300">Demo</span>
           <span className="text-white">{DEMO_PLAYLIST[demoIndex]?.label}</span>
           <span className="font-mono text-amber-300 tabular-nums">
@@ -3457,7 +3507,7 @@ export default function App() {
       )}
 
       {/* Title Screen & Character Select */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && (
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && (
         <div
           data-sv-menu-overlay="true"
           className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
@@ -3545,6 +3595,19 @@ export default function App() {
 
               {/* Zone 3: Minimal Global Actions */}
               <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.audio.unlock();
+                    setBongoWardrobeInitOpen(false);
+                    setBongoBossActive(true);
+                  }}
+                  aria-label="Open Bongo Boss"
+                  title="Bongo Boss — Desktop Companion Clicker"
+                  className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-pink-400/70 hover:text-pink-200 text-slate-200 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Smile className="w-4 h-4 text-pink-300" />
+                </button>
                 <button
                   type="button"
                   onClick={startDemoMode}
@@ -3704,6 +3767,11 @@ export default function App() {
                   onLaunchVectormonPvp={() => {
                     engineRef.current?.audio.unlock();
                     setVectormonPvpActive(true);
+                  }}
+                  onLaunchBongoBoss={() => {
+                    engineRef.current?.audio.unlock();
+                    setBongoWardrobeInitOpen(false);
+                    setBongoBossActive(true);
                   }}
                 />
               </div>

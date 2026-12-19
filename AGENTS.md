@@ -94,6 +94,8 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `dailyChallenges.ts` | Seeded daily mission generator, 60-day history archive, and 3-reel casino gacha reward payouts (`localStorage`) |
 | `gamepad.ts` / `keyBindings.ts` / `displaySettings.ts` | XInput/Gamepad polling, customizable keyboard bindings, and persisted display/resolution presets |
 | `menuTheme.ts` / `mmtm.ts` / `storage.ts` | Menu palette themes, MMTM visualizer settings, user preferences, per-mode best records, and local run history (`localStorage`) |
+| `cpuAutoPlay.ts` | Shared `localStorage`-persisted CPU Auto-Play toggle (`strikevector_cpu_autoplay_v1`), subscriber hook state, active Demo Mode guard (`isDemoModeActive`/`setDemoModeActive` blocking boss unlocks in `recordBossDefeat`), and 13-mode **Arcade Demo Mode** playlist (`DEMO_PLAYLIST`, `75–90s` each) with Fisher-Yates shuffled queue helpers (`buildShuffledDemoOrder`, `advanceDemoQueue`, `cpuAutoPlay.test.ts`) |
+| `bongoBossLogic.ts` & `bongoCosmeticsCatalog.ts` | **Bongo Boss** companion clicker logic (`strikevector_bongo_boss_v1`), **209 unique cosmetics** (52 Desks / 53 Props / 52 Hats / 52 Click FX), 28 click milestones up to `1,000,000+` clicks, shout/action pickers, save sanitization, and zero-spoiler boss roster (`bongoBossLogic.test.ts`); shared procedural Canvas 2D renderer in `src/rendering/bongoCosmeticRenderer.ts` |
 
 ### Visual Fidelity, Lighting & Asset Pipeline (`src/rendering/`, `tools/`)
 | Module / Path | Responsibility |
@@ -131,6 +133,8 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `DisplaySettingsModal.tsx` & `ControlsModal.tsx` | Borderless fullscreen/resolution presets and keyboard/gamepad rebinding UI |
 | `MenuThemeModal.tsx` / `MmtmBackground.tsx` / `MmtmControlsPanel.tsx` | Menu palette customizer and audio-reactive MMTM visualizer controls |
 | `SideScrollShell.tsx` / `VectormonShell.tsx` / `VampireSurvivorsShell.tsx` / `VsTacticalMap.tsx` | Full-viewport shells for Mega & Sonic, Vectormon handheld console, Vampire Survivors auto-battler, and Escape-menu tactical radar |
+| `CpuAutoPlayToggle.tsx` | Shared `useCpuAutoPlay(forceOn)` hook and `CpuAutoPlayToggle` button wired into Core Arena (`App.tsx`) and all 10 playable standalone mode shells |
+| `BongoBossShell.tsx` / `BongoBossPet.tsx` / `BongoBossWardrobeModal.tsx` | **Bongo Boss** desktop companion mode (`BongoBossShell` web stage + `BongoBossDesktopOverlay` transparent `?bongoPet=1` Electron tray window), animated Canvas pet widget with centered right-click menu & matte-paper South Park shouts, and self-contained 4-tab Wardrobe modal |
 | `AboutEasterEggModal.tsx` & `ErrorBoundary.tsx` | Hidden title-click transmission modal and React error boundary |
 
 ### Networking, Shared Libs, Database & Release Scripts
@@ -174,11 +178,12 @@ npm run build
 # Server bundle check (required whenever editing server.ts or src/server/)
 npm run build:server
 
-# Run all 30 unit & security rule test suites
+# Run all 32 unit & security rule test suites
 npx --yes tsx --test \
   firestore.rules.test.ts \
   src/game/arenaForgeLogic.test.ts \
   src/game/audioDynamic.test.ts \
+  src/game/bongoBossLogic.test.ts \
   src/game/bossCatalog.test.ts \
   src/game/bossGalleryHelpers.test.ts \
   src/game/bossPlayLogic.test.ts \
@@ -186,6 +191,7 @@ npx --yes tsx --test \
   src/game/contentPacks.test.ts \
   src/game/coreSiegeLogic.test.ts \
   src/game/coreUpgrades.test.ts \
+  src/game/cpuAutoPlay.test.ts \
   src/game/musicTracks.test.ts \
   src/game/packValidator.test.ts \
   src/game/sideScrollLogic.test.ts \

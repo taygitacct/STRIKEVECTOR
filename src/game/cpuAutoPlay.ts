@@ -49,6 +49,17 @@ export function subscribeCpuAutoPlay(listener: Listener): () => void {
   };
 }
 
+let demoModeActiveFlag = false;
+
+/** Track whether the Arcade Demo Mode attract loop is currently running. */
+export function isDemoModeActive(): boolean {
+  return demoModeActiveFlag;
+}
+
+export function setDemoModeActive(active: boolean): void {
+  demoModeActiveFlag = Boolean(active);
+}
+
 // --- Arcade Demo Mode Attract Loop ---
 
 export type DemoTargetMode =
@@ -160,6 +171,61 @@ export const DEMO_PLAYLIST: DemoSegmentDef[] = [
 export function getNextDemoIndex(currentIdx: number, length: number = DEMO_PLAYLIST.length): number {
   if (length <= 0) return 0;
   return (Math.max(0, Math.floor(currentIdx)) + 1) % length;
+}
+
+/**
+ * Build a Fisher-Yates shuffled deck of playlist indices.
+ * If `avoidFirstIdx` is provided and length > 1, ensures the deck does not
+ * start with that index to avoid back-to-back repeats across cycle boundaries.
+ */
+export function buildShuffledDemoOrder(
+  length: number = DEMO_PLAYLIST.length,
+  rng: () => number = Math.random,
+  avoidFirstIdx?: number,
+): number[] {
+  const count = Math.max(0, Math.floor(length));
+  if (count === 0) return [];
+  const order = Array.from({ length: count }, (_, i) => i);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = order[i]!;
+    order[i] = order[j]!;
+    order[j] = tmp;
+  }
+  if (
+    count > 1 &&
+    avoidFirstIdx !== undefined &&
+    order[0] === avoidFirstIdx
+  ) {
+    const swapIdx = 1 + Math.floor(rng() * (count - 1));
+    const tmp = order[0]!;
+    order[0] = order[swapIdx]!;
+    order[swapIdx] = tmp;
+  }
+  return order;
+}
+
+/**
+ * Advance a shuffled Demo Mode queue, reshuffling a fresh cycle when exhausted
+ * without repeating the last played mode immediately.
+ */
+export function advanceDemoQueue(
+  order: number[],
+  cursor: number,
+  length: number = DEMO_PLAYLIST.length,
+  rng: () => number = Math.random,
+): { order: number[]; cursor: number; playlistIndex: number } {
+  const count = Math.max(0, Math.floor(length));
+  if (count === 0) {
+    return { order: [], cursor: 0, playlistIndex: 0 };
+  }
+  const currentIdx = order[cursor];
+  if (order.length !== count || cursor + 1 >= order.length) {
+    const nextOrder = buildShuffledDemoOrder(count, rng, currentIdx);
+    return { order: nextOrder, cursor: 0, playlistIndex: nextOrder[0]! };
+  }
+  const nextCursor = cursor + 1;
+  return { order, cursor: nextCursor, playlistIndex: order[nextCursor]! };
 }
 
 export function formatDemoCountdown(secondsLeft: number): string {

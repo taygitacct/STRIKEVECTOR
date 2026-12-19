@@ -10,6 +10,7 @@ import {
   isThemedUniverseMode,
   type UniverseCharacterSpec,
 } from './themedUniverses';
+import { isDemoModeActive } from './cpuAutoPlay';
 import type { GameMode, ThemedUniverseId } from './types';
 
 const BOSS_EXTRA_CATCHPHRASES: Record<string, readonly string[]> = {
@@ -373,8 +374,11 @@ export function recordBossDefeat(
   bossId: string,
   mode: GameMode,
 ): { state: BossCompendiumState; newlyUnlocked: boolean } {
-  const entry = CATALOG_MAP.get(bossId);
   const state = loadBossCompendium();
+  if (isDemoModeActive()) {
+    return { state, newlyUnlocked: false };
+  }
+  const entry = CATALOG_MAP.get(bossId);
   if (!entry) {
     return { state, newlyUnlocked: false };
   }

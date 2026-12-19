@@ -118,6 +118,8 @@ export function DraftArenaShell({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rigCacheRef = useRef<RigCache>(new RigCache());
   const audioRef = useRef(audio);
+  const cpuEnabledRef = useRef(cpuEnabled);
+  cpuEnabledRef.current = cpuEnabled;
   audioRef.current = audio;
   const reducedRef = useRef(reducedFlashing);
   reducedRef.current = reducedFlashing;
@@ -229,9 +231,9 @@ export function DraftArenaShell({
     const fighters: ArenaFighter[] = [
       {
         id: 'blue_1',
-        label: cpuEnabled ? 'CPU 1' : 'P1',
+        label: 'P1',
         team: 'blue',
-        isHuman: !cpuEnabled,
+        isHuman: true,
         playerSlot: 1,
         x: 220,
         y: GROUND_Y,
@@ -254,10 +256,10 @@ export function DraftArenaShell({
       },
       {
         id: 'red_1',
-        label: localTwoPlayer && !cpuEnabled ? 'P2' : 'CPU',
+        label: localTwoPlayer ? 'P2' : 'CPU',
         team: 'red',
-        isHuman: localTwoPlayer && !cpuEnabled,
-        playerSlot: localTwoPlayer && !cpuEnabled ? 2 : 0,
+        isHuman: localTwoPlayer,
+        playerSlot: localTwoPlayer ? 2 : 0,
         x: ARENA_W - 220,
         y: GROUND_Y,
         vx: 0,
@@ -499,7 +501,8 @@ export function DraftArenaShell({
           f.hitFlash = Math.max(0, f.hitFlash - dt);
 
           const moveSpd = 310 * f.stats.speedMult;
-          if (f.isHuman && f.playerSlot === 1) {
+          const humanActive = f.isHuman && !cpuEnabledRef.current;
+          if (humanActive && f.playerSlot === 1) {
             const left = keys.has('KeyA') || (!localTwoPlayer && keys.has('ArrowLeft'));
             const right = keys.has('KeyD') || (!localTwoPlayer && keys.has('ArrowRight'));
             const dir = (right ? 1 : 0) - (left ? 1 : 0);
@@ -514,7 +517,7 @@ export function DraftArenaShell({
             if (keys.has('KeyJ') || (!localTwoPlayer && keys.has('KeyZ'))) doMelee(f);
             if (keys.has('KeyK') || keys.has('KeyL') || (!localTwoPlayer && keys.has('KeyX'))) doBolt(f);
             if (keys.has('ShiftLeft') || (!localTwoPlayer && keys.has('ShiftRight'))) doDash(f, dir);
-          } else if (f.isHuman && f.playerSlot === 2) {
+          } else if (humanActive && f.playerSlot === 2) {
             const left = keys.has('ArrowLeft');
             const right = keys.has('ArrowRight');
             const dir = (right ? 1 : 0) - (left ? 1 : 0);
@@ -782,7 +785,7 @@ export function DraftArenaShell({
       window.removeEventListener('keydown', onKeyDown, { capture: true });
       window.removeEventListener('keyup', onKeyUp, { capture: true });
     };
-  }, [blueWins, board.bluePicks, board.redPicks, cpuEnabled, format, localTwoPlayer, phase, redWins]);
+  }, [blueWins, board.bluePicks, board.redPicks, format, localTwoPlayer, phase, redWins]);
 
   return (
     <div

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, screen, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -23,10 +23,209 @@ const DEFAULT_DISPLAY_SETTINGS = {
 };
 
 let mainWindow = null;
+let bongoWindow = null;
+let appTray = null;
+let isQuitting = false;
 let currentFrameEnabled = false;
 let lastWindowedResolution = '1080p';
 let displaySettings = { ...DEFAULT_DISPLAY_SETTINGS };
 let isRecreatingWindow = false;
+let lastBongoOpts = { opacity: 1, alwaysOnTop: true, scale: 1 };
+
+function clampNumber(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function getBongoPetDimensions(scale) {
+  const s = clampNumber(scale, 0.65, 1.6, 1);
+  return {
+    width: Math.round(380 * s),
+    height: Math.round(360 * s),
+  };
+}
+
+function getBongoDefaultPosition(width, height) {
+  const area = screen.getPrimaryDisplay().workArea;
+  return {
+    x: Math.round(area.x + area.width - width - 28),
+    y: Math.round(area.y + area.height - height - 20),
+  };
+}
+
+function ensureTray() {
+  if (appTray) return appTray;
+  const iconPath = path.join(__dirname, 'icon.png');
+  const icon = fs.existsSync(iconPath)
+    ? nativeImage.createFromPath(iconPath).resize({ width: 24, height: 24 })
+    : nativeImage.createEmpty();
+  appTray = new Tray(icon);
+  appTray.setToolTip('STRIKEVECTOR — Bongo Boss Companion');
+  appTray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'Bring Back Main Window',
+        click: () => restoreMainWindowFromBongo(false),
+      },
+      {
+        label: 'Boss & Cosmetics Wardrobe',
+        click: () => restoreMainWindowFromBongo(true),
+      },
+      {
+        label: 'Show Bongo Boss Pet',
+        click: () => openBongoPetWindow(lastBongoOpts),
+      },
+      { type: 'separator' },
+      {
+        label: 'Reset Pet Position',
+        click: () => resetBongoPetPosition(),
+      },
+      {
+        label: 'Hide Bongo Boss Pet',
+        click: () => closeBongoPetWindow(),
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit STRIKEVECTOR',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]),
+  );
+  appTray.on('click', () => restoreMainWindowFromBongo(false));
+  return appTray;
+}
+
+function closeBongoPetWindow() {
+  if (bongoWindow && !bongoWindow.isDestroyed()) {
+    bongoWindow.close();
+  }
+  bongoWindow = null;
+  return true;
+}
+
+function resetBongoPetPosition() {
+  if (!bongoWindow || bongoWindow.isDestroyed()) return false;
+  const { width, height } = getBongoPetDimensions(lastBongoOpts.scale);
+  const pos = getBongoDefaultPosition(width, height);
+  bongoWindow.setPosition(pos.x, pos.y);
+  return true;
+}
+
+function restoreMainWindowFromBongo(openWardrobe = false) {
+  closeBongoPetWindow();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow();
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    if (openWardrobe && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('bongo:open-wardrobe');
+    }
+  }
+  return true;
+}
+
+function openBongoPetWindow(rawOpts) {
+  const opts = rawOpts && typeof rawOpts === 'object' ? rawOpts : {};
+  lastBongoOpts = {
+    opacity: clampNumber(opts.opacity, 0.3, 1, lastBongoOpts.opacity),
+    alwaysOnTop:
+      typeof opts.alwaysOnTop === 'boolean' ? opts.alwaysOnTop : lastBongoOpts.alwaysOnTop,
+    scale: clampNumber(opts.scale, 0.65, 1.6, lastBongoOpts.scale),
+  };
+
+  ensureTray();
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.hide();
+  }
+
+  const { width, height } = getBongoPetDimensions(lastBongoOpts.scale);
+  if (bongoWindow && !bongoWindow.isDestroyed()) {
+    bongoWindow.setSize(width, height);
+    bongoWindow.setOpacity(lastBongoOpts.opacity);
+    bongoWindow.setAlwaysOnTop(lastBongoOpts.alwaysOnTop, 'screen-saver');
+    bongoWindow.show();
+    bongoWindow.focus();
+    return true;
+  }
+
+  const pos = getBongoDefaultPosition(width, height);
+  const windowIconPath = path.join(__dirname, 'icon.png');
+
+  const petWin = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width,
+    height,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: lastBongoOpts.alwaysOnTop,
+    skipTaskbar: true,
+    hasShadow: false,
+    resizable: false,
+    backgroundColor: '#00000000',
+    title: 'STRIKEVECTOR — Bongo Boss',
+    autoHideMenuBar: true,
+    show: false,
+    ...(fs.existsSync(windowIconPath) ? { icon: windowIconPath } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  bongoWindow = petWin;
+  petWin.setOpacity(lastBongoOpts.opacity);
+  petWin.setAlwaysOnTop(lastBongoOpts.alwaysOnTop, 'screen-saver');
+
+  petWin.once('ready-to-show', () => {
+    if (!petWin.isDestroyed()) {
+      petWin.show();
+      petWin.focus();
+    }
+  });
+
+  petWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  petWin.webContents.on('will-navigate', (event, url) => {
+    const isFile = url.startsWith('file://');
+    const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(url);
+    if (!isFile && !isLocalhost) {
+      event.preventDefault();
+    }
+  });
+
+  const entry = resolveStartTarget();
+  if (entry.type === 'file') {
+    void petWin.loadFile(entry.target, { query: { bongoPet: '1' } });
+  } else {
+    const parsed = new URL(entry.target);
+    parsed.searchParams.set('bongoPet', '1');
+    void petWin.loadURL(parsed.toString());
+  }
+
+  petWin.on('closed', () => {
+    if (bongoWindow === petWin) {
+      bongoWindow = null;
+    }
+  });
+
+  return true;
+}
 
 function getSettingsFilePath() {
   return path.join(app.getPath('userData'), 'display-settings.json');
@@ -271,12 +470,59 @@ function applyDisplaySettings(rawNext) {
 function registerIpcHandlers() {
   ipcMain.handle('display:get-settings', () => getFullStatePayload());
   ipcMain.handle('display:apply-settings', (_event, rawNext) => applyDisplaySettings(rawNext));
+
+  ipcMain.handle('bongo:open-pet', (_event, opts) => openBongoPetWindow(opts));
+  ipcMain.handle('bongo:close-pet', () => closeBongoPetWindow());
+  ipcMain.handle('bongo:restore-main', (_event, openWardrobe) =>
+    restoreMainWindowFromBongo(Boolean(openWardrobe)),
+  );
+  ipcMain.handle('bongo:set-opacity', (_event, rawOpacity) => {
+    const next = clampNumber(rawOpacity, 0.3, 1, lastBongoOpts.opacity);
+    lastBongoOpts.opacity = next;
+    if (bongoWindow && !bongoWindow.isDestroyed()) {
+      bongoWindow.setOpacity(next);
+    }
+    return true;
+  });
+  ipcMain.handle('bongo:set-always-on-top', (_event, rawTop) => {
+    const next = Boolean(rawTop);
+    lastBongoOpts.alwaysOnTop = next;
+    if (bongoWindow && !bongoWindow.isDestroyed()) {
+      bongoWindow.setAlwaysOnTop(next, 'screen-saver');
+    }
+    return true;
+  });
+  ipcMain.handle('bongo:set-ignore-mouse', (_event, rawIgnore) => {
+    if (bongoWindow && !bongoWindow.isDestroyed()) {
+      bongoWindow.setIgnoreMouseEvents(Boolean(rawIgnore), { forward: true });
+    }
+    return true;
+  });
+  ipcMain.handle('bongo:resize-pet', (_event, rawScale) => {
+    const nextScale = clampNumber(rawScale, 0.65, 1.6, lastBongoOpts.scale);
+    lastBongoOpts.scale = nextScale;
+    if (bongoWindow && !bongoWindow.isDestroyed()) {
+      const { width, height } = getBongoPetDimensions(nextScale);
+      bongoWindow.setSize(width, height);
+    }
+    return true;
+  });
+  ipcMain.handle('bongo:reset-pet-pos', () => resetBongoPetPosition());
 }
 
 app.on('second-instance', () => {
-  if (mainWindow) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
     mainWindow.focus();
+  }
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+  if (appTray) {
+    appTray.destroy();
+    appTray = null;
   }
 });
 
@@ -300,6 +546,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (isRecreatingWindow) return;
+  if (appTray && !isQuitting) return;
   if (process.platform !== 'darwin') {
     app.quit();
   }

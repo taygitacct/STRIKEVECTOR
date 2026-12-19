@@ -193,7 +193,7 @@ export function VectorBrawlShell({
     const skins = bossRoster;
     const pickSkin = (idx: number) =>
       skins.length > 0 ? (skins[idx % skins.length]?.id ?? null) : null;
-    const archetypes: BrawlArchetypeId[] = ['brawler', 'blade', 'striker', 'titan'];
+    const archetypes: BrawlArchetypeId[] = ['striker', 'vanguard', 'cipher', 'nova'];
     const nextSlots = base.slots.map((s, idx) => ({
       ...s,
       kind: 'cpu' as BrawlSlotKind,

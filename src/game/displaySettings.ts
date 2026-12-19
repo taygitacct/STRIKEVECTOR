@@ -30,6 +30,16 @@ export interface StrikevectorDesktopBridge {
   getDisplaySettings?: () => Promise<DesktopDisplayState>;
   applyDisplaySettings?: (next: DisplaySettings) => Promise<DesktopDisplayState>;
   onDisplaySettingsChanged?: (listener: (state: DesktopDisplayState) => void) => () => void;
+  openBongoPet?: (opts?: { opacity?: number; alwaysOnTop?: boolean; scale?: number }) => Promise<boolean>;
+  closeBongoPet?: () => Promise<boolean>;
+  restoreMainFromBongo?: (openWardrobe?: boolean) => Promise<boolean>;
+  setBongoPetOpacity?: (opacity: number) => Promise<boolean>;
+  setBongoPetAlwaysOnTop?: (alwaysOnTop: boolean) => Promise<boolean>;
+  setBongoPetClickThrough?: (ignore: boolean) => Promise<boolean>;
+  setBongoPetScale?: (scale: number) => Promise<boolean>;
+  resetBongoPetPosition?: () => Promise<boolean>;
+  onBongoOpenWardrobe?: (listener: () => void) => () => void;
+  onBongoSettingsUpdated?: (listener: (patch: Record<string, unknown>) => void) => () => void;
 }
 
 declare global {

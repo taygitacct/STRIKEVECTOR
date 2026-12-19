@@ -162,12 +162,14 @@ export function BossPlayShell({
   }, []);
 
   // Auto-start if launched straight from Boss Vault or Demo Mode
+  const demoStartedRef = useRef(false);
   useEffect(() => {
     if (initialBossId) {
       startRun(resolvePlayableBossById(initialBossId));
       return;
     }
-    if (demoMode && roster.length > 0) {
+    if (demoMode && !demoStartedRef.current && roster.length > 0) {
+      demoStartedRef.current = true;
       const pick = roster[Math.floor(Math.random() * roster.length)] ?? roster[0];
       startRun(pick);
     }

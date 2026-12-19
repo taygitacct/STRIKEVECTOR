@@ -224,6 +224,21 @@ export function VampireSurvivorsShell({
     engineRef.current?.setCpuControl(cpuEnabled);
   }, [cpuEnabled]);
 
+  useEffect(() => {
+    if (demoMode && !inRun) {
+      setInRun(true);
+    }
+  }, [demoMode, inRun]);
+
+  useEffect(() => {
+    if (!demoMode || !inRun) return;
+    if (hud?.state !== 'GAME_OVER' && hud?.state !== 'VICTORY') return;
+    const id = window.setTimeout(() => {
+      setRunNonce((n) => n + 1);
+    }, 2200);
+    return () => window.clearTimeout(id);
+  }, [demoMode, inRun, hud?.state]);
+
   const menuScreenRef = useRef<VsMenuScreen>(menuScreen);
   menuScreenRef.current = menuScreen;
 

@@ -19,6 +19,7 @@ import {
   Shuffle,
   SkipForward,
   Skull,
+  Smile,
   Sparkles,
   Swords,
   Trophy,
@@ -202,6 +203,7 @@ interface ModesBrowserViewProps {
   onLaunchCoreSiege: () => void;
   onLaunchDraftArena: () => void;
   onLaunchVectormonPvp: () => void;
+  onLaunchBongoBoss: () => void;
 }
 
 export function ModesBrowserView({
@@ -216,6 +218,7 @@ export function ModesBrowserView({
   onLaunchCoreSiege,
   onLaunchDraftArena,
   onLaunchVectormonPvp,
+  onLaunchBongoBoss,
 }: ModesBrowserViewProps) {
   const [filter, setFilter] = useState<ModeFilterId>('all');
   const [query, setQuery] = useState('');
@@ -297,9 +300,19 @@ export function ModesBrowserView({
           icon: Users,
           onLaunch: onLaunchVectormonPvp,
         },
+        {
+          id: 'bongo_boss',
+          title: 'Bongo Boss',
+          meta: 'Desktop Pet Clicker · Tray Mode',
+          description: 'Bongo Cat-style boss companion with click milestones, random shouts, earnable cosmetics, and transparent tray overlay.',
+          accent: '#f472b6',
+          icon: Smile,
+          onLaunch: onLaunchBongoBoss,
+        },
       ].filter((c) => !q || `${c.title} ${c.meta} ${c.description}`.toLowerCase().includes(q)),
     [
       onLaunchArenaForge,
+      onLaunchBongoBoss,
       onLaunchBossPlay,
       onLaunchCoreSiege,
       onLaunchDraftArena,
