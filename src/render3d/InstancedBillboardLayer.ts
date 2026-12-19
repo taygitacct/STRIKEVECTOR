@@ -107,11 +107,17 @@ function patchBillboardVertexAndFragment(
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-         // Tint bright neutral cloth/cap pixels while preserving skin/dark outlines
-         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-         float isCloth = smoothstep(0.68, 0.92, lum) * step(0.22, length(diffuseColor.rgb - vec3(0.99, 0.90, 0.77)));
+         // Tint bright neutral cloth/cap pixels while preserving skin (#fde6c4 linear) & dark outlines
+         float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+         float isCloth = smoothstep(0.58, 0.85, lum) * step(0.22, length(diffuseColor.rgb - vec3(0.982, 0.791, 0.552)));
          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vActorTint, isCloth * 0.9);
          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.98, 0.94), clamp(vHitFlash, 0.0, 1.0));`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         // Modulate readability lift by sprite albedo so dark outlines/eyes stay crisp (zero flat wash)
+         totalEmissiveRadiance *= diffuseColor.rgb;`,
       );
   }
 }
@@ -179,10 +185,11 @@ export class InstancedBillboardLayer {
       map: texture,
       alphaTest: 0.5,
       side: THREE.DoubleSide,
-      roughness: 0.85,
+      roughness: 0.9,
       metalness: 0.0,
-      emissive: new THREE.Color(0x9cb3d9),
-      emissiveIntensity: 0.12,
+      envMapIntensity: 0.12,
+      emissive: new THREE.Color(0xc8d8f0),
+      emissiveIntensity: 0.0,
     });
     this.spriteMat = mat;
     mat.onBeforeCompile = (shader) => patchBillboardVertexAndFragment(shader, false);
@@ -323,12 +330,18 @@ export class InstancedBillboardLayer {
 
   /**
    * Maintains the Guide 08 `readabilityFloor` on pixel billboards so actors
-   * never sink into unreadable black silhouettes at night or in storms.
+   * never sink into unreadable black silhouettes at night or in storms, while
+   * keeping daytime sprites completely free of flat emissive wash.
    */
-  public setAmbientFloor(minSpriteAmbient: number, tintHex?: string): void {
+  public setAmbientFloor(minSpriteAmbient: number, tintHex?: string, darknessFactor = 0): void {
+    const clampedDarkness = Math.max(0, Math.min(1, darknessFactor));
+    if (clampedDarkness <= 0.01) {
+      this.spriteMat.emissiveIntensity = 0.0;
+      return;
+    }
     const clamped = Math.max(0.4, Math.min(1.0, minSpriteAmbient));
-    // Lift emissive subtly between 0.08 (day) and ~0.26 (deep night)
-    this.spriteMat.emissiveIntensity = Math.max(0.06, (clamped - 0.34) * 0.65);
+    // Gentle albedo-multiplied lift only when dark (0..~0.18 at deep night)
+    this.spriteMat.emissiveIntensity = Math.min(0.2, clampedDarkness * (0.1 + (clamped - 0.4) * 0.25));
     if (tintHex) {
       this.spriteMat.emissive.set(tintHex);
     }

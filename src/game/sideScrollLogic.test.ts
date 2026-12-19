@@ -11,11 +11,14 @@ import {
   generateStageLayout,
   getMegaSonicTransform,
   getWeaponUpgradeSpec,
+  GHOST_STORAGE_KEY,
   interpolateGhostAtTime,
+  loadStageGhost,
   MEGA_SONIC_HEROES,
   recordGhostSample,
   RING_SHIELD_MIN,
   rollMegaSonicDrops,
+  saveStageGhostIfFaster,
   stepDropMagnet,
   stepJumpAndFlight,
   type GhostKeyframe,
@@ -251,5 +254,68 @@ describe('Mega & Sonic Boss Rush Side-Scrolling Logic', () => {
     assert.equal(mid.x, 150);
     assert.equal(mid.y, 530);
     assert.equal(interpolateGhostAtTime([], 1), null);
+  });
+
+  it('populates destructible crates and barrels including boss arena flanks on every stage', () => {
+    const stages = buildMegaSonicStages();
+    for (let i = 0; i < 6; i++) {
+      const layout = generateStageLayout(stages[i], 'medium');
+      assert.ok(layout.props.length >= 6, `Act ${i + 1} expected >=6 props, got ${layout.props.length}`);
+      assert.ok(layout.props.some((p) => p.kind === 'crate'), `Act ${i + 1} missing crate`);
+      assert.ok(layout.props.some((p) => p.kind === 'barrel'), `Act ${i + 1} missing barrel`);
+      assert.ok(
+        layout.props.some((p) => p.x >= layout.arenaLeft && p.x <= layout.arenaRight),
+        `Act ${i + 1} missing boss arena flank prop`,
+      );
+    }
+  });
+
+  it('defines a valid secondaryHex biome accent for all 324 stages', () => {
+    const stages = buildMegaSonicStages();
+    for (const s of stages) {
+      assert.match(s.secondaryHex, /^#[0-9a-fA-F]{6}$/);
+      assert.match(s.accentHex, /^#[0-9a-fA-F]{6}$/);
+    }
+  });
+
+  it('persists and migrates PB ghost records via SaveEnvelope', () => {
+    const mem = new Map<string, string>();
+    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => mem.get(k) ?? null,
+        setItem: (k: string, v: string) => void mem.set(k, v),
+        removeItem: (k: string) => void mem.delete(k),
+      },
+    });
+    try {
+      const frames: GhostKeyframe[] = [
+        { t: 0, x: 100, y: 560, facing: 1 },
+        { t: 1.5, x: 640, y: 500, facing: 1 },
+      ];
+      assert.equal(saveStageGhostIfFaster(1, 'sonic', 19.25, frames), true);
+      const raw = mem.get(GHOST_STORAGE_KEY) ?? '';
+      assert.ok(raw.includes('"schemaVersion":2'), 'expected SaveEnvelope v2 wrapper');
+
+      // Slower run should not overwrite faster PB
+      assert.equal(saveStageGhostIfFaster(1, 'mega', 25.0, frames), false);
+      const loaded = loadStageGhost(1);
+      assert.ok(loaded);
+      assert.equal(loaded.heroId, 'sonic');
+      assert.equal(loaded.clearTimeSec, 19.25);
+
+      // Legacy raw-JSON v1 record should still load transparently
+      mem.set(
+        GHOST_STORAGE_KEY,
+        JSON.stringify({ '2': { stageNumber: 2, heroId: 'mega', clearTimeSec: 22.4, frames } }),
+      );
+      const migrated = loadStageGhost(2);
+      assert.ok(migrated);
+      assert.equal(migrated.clearTimeSec, 22.4);
+    } finally {
+      if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });

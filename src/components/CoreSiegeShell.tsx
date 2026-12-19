@@ -29,11 +29,14 @@ import {
   type SiegeTurretKind,
 } from '../game/coreSiegeLogic';
 
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+
 interface CoreSiegeShellProps {
   audio: AudioEngine | null;
   muted: boolean;
   onToggleMute: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 interface SiegeEnemy {
@@ -122,7 +125,12 @@ export function CoreSiegeShell({
   muted,
   onToggleMute,
   onExitToMenu,
+  demoMode = false,
 }: CoreSiegeShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const cpuEnabledRef = useRef<boolean>(cpuEnabled);
+  cpuEnabledRef.current = cpuEnabled;
+  const cpuBuildCooldownRef = useRef<number>(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<AudioEngine | null>(audio);
   audioRef.current = audio;
@@ -378,6 +386,20 @@ export function CoreSiegeShell({
     };
   }, []);
 
+  // Auto-start & auto-restart in Demo Mode
+  const demoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!demoMode || demoStartedRef.current) return;
+    demoStartedRef.current = true;
+    startRun();
+  }, [demoMode, startRun]);
+
+  useEffect(() => {
+    if (!demoMode || hud.phase !== 'gameover') return;
+    const id = window.setTimeout(() => startRun(), 1800);
+    return () => window.clearTimeout(id);
+  }, [demoMode, hud.phase, startRun]);
+
   // Keyboard & game loop
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -502,10 +524,93 @@ export function CoreSiegeShell({
         // 1. Hero movement & dash
         let mx = 0;
         let my = 0;
-        if (s.keys.has('KeyA') || s.keys.has('ArrowLeft')) mx -= 1;
-        if (s.keys.has('KeyD') || s.keys.has('ArrowRight')) mx += 1;
-        if (s.keys.has('KeyW') || s.keys.has('ArrowUp')) my -= 1;
-        if (s.keys.has('KeyS') || s.keys.has('ArrowDown')) my += 1;
+        if (cpuEnabledRef.current) {
+          cpuBuildCooldownRef.current = Math.max(0, cpuBuildCooldownRef.current - dt);
+          if (s.coreHp < CORE_MAX_HP * 0.55 && s.scrap >= SIEGE_OVERCHARGE_COST) {
+            tryOvercharge();
+          }
+          // Pick an affordable pad to build or upgrade.
+          const preferredKinds: SiegeTurretKind[] = ['pulse', 'arc', 'frost', 'mortar'];
+          let targetPad: SiegePadSlot | null = null;
+          let targetScore = Number.POSITIVE_INFINITY;
+          for (const pad of s.pads) {
+            const desiredKind = pad.turret ? pad.turret.kind : preferredKinds[pad.id % preferredKinds.length];
+            const cost = computeTurretActionCost(pad, desiredKind);
+            if (!Number.isFinite(cost) || s.scrap < cost) continue;
+            const prio = (pad.turret ? 1000 + pad.turret.level * 400 : 0) + Math.hypot(pad.x - s.heroX, pad.y - s.heroY);
+            if (prio < targetScore) {
+              targetScore = prio;
+              targetPad = pad;
+            }
+          }
+          let tx = 0;
+          let ty = 0;
+          let hasTarget = false;
+          if (targetPad) {
+            tx = targetPad.x;
+            ty = targetPad.y;
+            hasTarget = true;
+            if (Math.hypot(tx - s.heroX, ty - s.heroY) < 56 && cpuBuildCooldownRef.current <= 0) {
+              if (!targetPad.turret) {
+                s.selectedTurret = preferredKinds[targetPad.id % preferredKinds.length];
+              }
+              tryInteractPad(targetPad);
+              cpuBuildCooldownRef.current = 0.55;
+            }
+          } else if (s.scraps.length > 0) {
+            let bestSc = s.scraps[0];
+            let bestD = Math.hypot(bestSc.x - s.heroX, bestSc.y - s.heroY);
+            for (const sc of s.scraps) {
+              const d = Math.hypot(sc.x - s.heroX, sc.y - s.heroY);
+              if (d < bestD) {
+                bestD = d;
+                bestSc = sc;
+              }
+            }
+            tx = bestSc.x;
+            ty = bestSc.y;
+            hasTarget = true;
+          } else if (s.enemies.length > 0) {
+            let threat = s.enemies[0];
+            let bestCoreD = Math.hypot(threat.x, threat.y);
+            for (const e of s.enemies) {
+              const cd = Math.hypot(e.x, e.y);
+              if (cd < bestCoreD) {
+                bestCoreD = cd;
+                threat = e;
+              }
+            }
+            const ang = Math.atan2(threat.y, threat.x);
+            const standOff = Math.max(105, Math.min(200, Math.hypot(threat.x, threat.y) - 65));
+            tx = Math.cos(ang) * standOff;
+            ty = Math.sin(ang) * standOff;
+            hasTarget = true;
+          } else {
+            tx = Math.cos(s.elapsed * 0.7) * 125;
+            ty = Math.sin(s.elapsed * 0.7) * 125;
+            hasTarget = true;
+          }
+          if (hasTarget) {
+            const dx = tx - s.heroX;
+            const dy = ty - s.heroY;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 14) {
+              mx = dx / dist;
+              my = dy / dist;
+              if (dist > 175 && s.heroDashCd <= 0) {
+                s.heroDashVx = mx * 620;
+                s.heroDashVy = my * 620;
+                s.heroDashTimer = 0.16;
+                s.heroDashCd = 1.1;
+              }
+            }
+          }
+        } else {
+          if (s.keys.has('KeyA') || s.keys.has('ArrowLeft')) mx -= 1;
+          if (s.keys.has('KeyD') || s.keys.has('ArrowRight')) mx += 1;
+          if (s.keys.has('KeyW') || s.keys.has('ArrowUp')) my -= 1;
+          if (s.keys.has('KeyS') || s.keys.has('ArrowDown')) my += 1;
+        }
         s.heroDashCd = Math.max(0, s.heroDashCd - dt);
         if (s.heroDashTimer > 0) {
           s.heroDashTimer -= dt;
@@ -1077,6 +1182,12 @@ export function CoreSiegeShell({
           <div className="px-3 py-1.5 rounded bg-slate-950/85 border border-slate-700 font-bold text-slate-200">
             KILLS {hud.kills}
           </div>
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <button
             type="button"
             onClick={onToggleMute}

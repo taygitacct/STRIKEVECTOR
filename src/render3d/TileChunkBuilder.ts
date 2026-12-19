@@ -111,6 +111,7 @@ export function buildTileMap3D(
     map: atlas.atlasTexture,
     roughness: 0.92,
     metalness: 0.0,
+    envMapIntensity: 0.18,
   });
   disposables.push(groundMat);
 
@@ -118,6 +119,7 @@ export function buildTileMap3D(
     map: atlas.waterTexture,
     roughness: 0.22,
     metalness: 0.14,
+    envMapIntensity: 0.7,
     transparent: true,
     opacity: 0.9,
   });
@@ -139,6 +141,7 @@ export function buildTileMap3D(
       color: new THREE.Color(palette.grass).multiplyScalar(0.76),
       roughness: 0.98,
       metalness: 0.0,
+      envMapIntensity: 0.12,
     });
     const skirt = new THREE.Mesh(skirtGeo, skirtMat);
     skirt.position.set(0, -0.22, 0);
@@ -285,11 +288,11 @@ export function buildTileMap3D(
   if (treeCoords.length > 0) {
     const trunkGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.68, 6);
     trunkGeo.translate(0, 0.34, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.96, metalness: 0.0 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.15 });
     const leafGeo = new THREE.DodecahedronGeometry(0.46, 0);
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0, envMapIntensity: 0.18 });
     const crownGeo = new THREE.DodecahedronGeometry(0.32, 0);
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.0 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.18 });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
     const lowers = new THREE.InstancedMesh(leafGeo, leafMat, treeCoords.length);
@@ -340,9 +343,9 @@ export function buildTileMap3D(
   if (pineCoords.length > 0) {
     const trunkGeo = new THREE.CylinderGeometry(0.1, 0.14, 0.65, 6);
     trunkGeo.translate(0, 0.325, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3320, roughness: 0.95, metalness: 0.0 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3320, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.15 });
     const tierGeo = new THREE.ConeGeometry(0.52, 0.95, 7);
-    const tierMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.0 });
+    const tierMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.18 });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineCoords.length);
     const lowerTiers = new THREE.InstancedMesh(tierGeo, tierMat, pineCoords.length);
@@ -390,7 +393,7 @@ export function buildTileMap3D(
   if (lampCoords.length > 0) {
     const postGeo = new THREE.CylinderGeometry(0.05, 0.08, 1.45, 6);
     postGeo.translate(0, 0.725, 0);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.78 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.85 });
     const globeGeo = new THREE.BoxGeometry(0.24, 0.28, 0.24);
     const globeMat = new THREE.MeshBasicMaterial({ color: 0xffc66e, toneMapped: false });
     lampGlobeMat = globeMat;
@@ -435,6 +438,7 @@ export function buildTileMap3D(
       color: 0xffffff,
       roughness: 0.9,
       metalness: 0.0,
+      envMapIntensity: 0.18,
       side: THREE.DoubleSide,
     });
     const inst = new THREE.InstancedMesh(tuftGeo, tuftMat, grassTuftCoords.length * 2);
@@ -474,7 +478,7 @@ export function buildTileMap3D(
     const railGeo = new THREE.BoxGeometry(0.98, 0.12, 0.12);
     const postGeo = new THREE.BoxGeometry(0.14, 0.62, 0.14);
     postGeo.translate(0, 0.31, 0);
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8d633c, roughness: 0.92, metalness: 0.0 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8d633c, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.16 });
     const rails = new THREE.InstancedMesh(railGeo, woodMat, fenceCoords.length * 2);
     const posts = new THREE.InstancedMesh(postGeo, woodMat, fenceCoords.length * 2);
     rails.castShadow = !isSoftwareGl;
@@ -510,7 +514,7 @@ export function buildTileMap3D(
   if (flowerCoords.length > 0) {
     const budGeo = new THREE.BoxGeometry(0.12, 0.1, 0.12);
     budGeo.translate(0, 0.05, 0);
-    const budMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.0 });
+    const budMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.0, envMapIntensity: 0.18 });
     const buds = new THREE.InstancedMesh(budGeo, budMat, flowerCoords.length * 2);
     const swatches = [0xfacc15, 0xfb7185, 0xf8fafc, 0x38bdf8];
     let k = 0;

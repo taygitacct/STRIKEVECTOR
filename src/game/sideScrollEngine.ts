@@ -22,7 +22,6 @@ import {
   generateStageLayout,
   getMegaSonicTransform,
   getWeaponUpgradeSpec,
-  interpolateGhostAtTime,
   loadStageGhost,
   recordGhostSample,
   rollMegaSonicDrops,
@@ -40,6 +39,12 @@ import {
   type StageLayout,
 } from './sideScrollLogic';
 import {
+  renderSideScrollScene,
+  type RenderAfterimage,
+  type RenderParticle,
+  type RenderProp,
+} from './sideScrollRender';
+import {
   commitRunRecords,
   loadRecords,
   recordLocalRun,
@@ -48,6 +53,7 @@ import {
 } from './storage';
 import { getTransformSpecByTier } from './transformations';
 import type { MegaSonicHeroId } from './types';
+import { FixedTimestepAccumulator } from '../sim/simClock';
 
 export type SideScrollPlayState =
   | 'RUNNING'
@@ -120,6 +126,9 @@ export interface SideScrollHudSnapshot {
   fastestStageSec: number;
   victory: boolean;
   musicTrackTitle: string;
+  stageProgress: number;
+  propsBroken: number;
+  calmShake: boolean;
 }
 
 interface ActiveSlime {
@@ -189,15 +198,9 @@ interface ActiveDrop {
   life: number;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  color: string;
-  life: number;
-  maxLife: number;
+interface Particle extends RenderParticle {
+  rotVel?: number;
+  gravity?: number;
 }
 
 interface FloatingCallout {
@@ -269,11 +272,26 @@ export class SideScrollEngine {
   private prevAttackHeld = false;
   private stageTookDamage = false;
 
+  // Timing & feel
+  private simClock = new FixedTimestepAccumulator({ fixedDt: 1 / 60 });
+  private calmShake = false;
+  private cpuControl = false;
+  private cpuAutoAdvanceTimer = 0;
+  private cameraTrauma = 0;
+  private shakeTime = 0;
+  private hitstopTimer = 0;
+  private squashX = 1;
+  private squashY = 1;
+  private leanAngle = 0;
+  private recoilTimer = 0;
+  private afterimages: RenderAfterimage[] = [];
+  private afterimageCooldown = 0;
+
   // Camera
   private camX = 0;
-  private screenShake = 0;
 
   // Entities
+  private props: RenderProp[] = [];
   private slimes: ActiveSlime[] = [];
   private rings: CollectibleRing[] = [];
   private projectiles: ActiveProjectile[] = [];
@@ -293,6 +311,7 @@ export class SideScrollEngine {
   // Run & Speedrun stats
   private kills = 0;
   private coinsCollected = 0;
+  private propsBroken = 0;
   private score = 0;
   private combo = 0;
   private comboTimer = 0;
@@ -474,13 +493,34 @@ export class SideScrollEngine {
     this.keys.delete(e.code);
   };
 
+  public setCalmShake(v: boolean): void {
+    this.calmShake = v;
+    this.pushHud();
+  }
+
+  public getCalmShake(): boolean {
+    return this.calmShake;
+  }
+
+  public setCpuControl(v: boolean): void {
+    this.cpuControl = v;
+    this.cpuAutoAdvanceTimer = 0;
+  }
+
+  public getCpuControl(): boolean {
+    return this.cpuControl;
+  }
+
   public togglePause(): void {
     if (this.state === 'RUNNING') {
       this.state = 'PAUSED';
+      this.audio?.setAudioStemState('calm');
       this.pushHud();
     } else if (this.state === 'PAUSED') {
       this.state = 'RUNNING';
+      this.simClock.reset();
       this.lastTimestamp = performance.now();
+      this.audio?.setAudioStemState(this.boss && this.boss.hp > 0 && !this.bossDefeated ? 'tension' : 'combat');
       this.pushHud();
     }
   }
@@ -488,6 +528,7 @@ export class SideScrollEngine {
   public restartRun(): void {
     this.kills = 0;
     this.coinsCollected = 0;
+    this.propsBroken = 0;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -545,6 +586,15 @@ export class SideScrollEngine {
     this.stageElapsedSec = 0;
 
     this.camX = 0;
+    this.simClock.reset();
+    this.cameraTrauma = 0;
+    this.hitstopTimer = 0;
+    this.squashX = 1;
+    this.squashY = 1;
+    this.leanAngle = 0;
+    this.recoilTimer = 0;
+    this.afterimages = [];
+    this.afterimageCooldown = 0;
     this.bossGateLocked = false;
     this.bossIntroTimer = 0;
     this.bossArenaGateProgress = 0;
@@ -562,6 +612,12 @@ export class SideScrollEngine {
       bridge,
       state: 'solid' as const,
       timer: 0,
+    }));
+    this.props = this.layout.props.map((p) => ({
+      ...p,
+      broken: false,
+      flashTimer: 0,
+      shakeTimer: 0,
     }));
     this.currentGhostFrames = [];
     this.pbGhost = loadStageGhost(this.currentStage.stageNumber);
@@ -597,9 +653,14 @@ export class SideScrollEngine {
       if (initialStart) this.audio.unlock();
       this.audio.setBossThemeOverride(null);
       this.audio.setMusicTheme(this.currentStage.musicTheme, this.currentStage.stageNumber);
+      this.audio.setAudioStemState('combat');
     }
 
     this.pushHud();
+  }
+
+  private addTrauma(amount: number): void {
+    this.cameraTrauma = Math.min(1, Math.max(this.cameraTrauma, amount));
   }
 
   private getMaxFlightFuel(): number {
@@ -616,6 +677,9 @@ export class SideScrollEngine {
     attackHeld: boolean;
     dashPressed: boolean;
   } {
+    if (this.cpuControl) {
+      return this.getCpuInputSnapshot();
+    }
     const kb = this.keyBindings;
     let moveX = 0;
     if (isKeySetDown(this.keys, 'p1_left', kb) || isKeySetDown(this.keys, 'p2_left', kb)) {
@@ -654,18 +718,104 @@ export class SideScrollEngine {
     return { moveX, jumpHeld, attackHeld, dashPressed };
   }
 
+  private getCpuInputSnapshot(): {
+    moveX: number;
+    jumpHeld: boolean;
+    attackHeld: boolean;
+    dashPressed: boolean;
+  } {
+    let moveX = 1;
+    let jumpHeld = false;
+    let attackHeld = false;
+    let dashPressed = false;
+    const t = this.runElapsedSec;
+
+    if (this.bossGateLocked && this.boss && this.boss.hp > 0) {
+      const dx = this.boss.x - this.px;
+      const dist = Math.abs(dx);
+      const incomingProj = this.projectiles.some(
+        (p) => !p.fromPlayer && Math.hypot(p.x - this.px, p.y - (this.py - 20)) < 120,
+      );
+      if (this.hero.id === 'mega') {
+        moveX = dist < 170 ? (dx >= 0 ? -1 : 1) : dist > 360 ? (dx >= 0 ? 1 : -1) : Math.sin(t * 1.4) > 0 ? 1 : -1;
+        this.facing = dx >= 0 ? 1 : -1;
+        attackHeld = Math.sin(t * 5.8) > -0.45;
+      } else {
+        moveX = dist > 55 ? (dx >= 0 ? 1 : -1) : Math.sin(t * 3) > 0 ? 1 : -1;
+        if (dist < 220 && this.grounded) jumpHeld = true;
+        attackHeld = Math.sin(t * 6.5) > 0.2;
+        dashPressed = dist > 120 && Math.sin(t * 2.4) > 0.86;
+      }
+      if (incomingProj || this.boss.state === 'dash') {
+        jumpHeld = true;
+        if (this.dashCooldown <= 0 && this.hero.id === 'sonic') dashPressed = true;
+      }
+      if (!this.grounded && this.pvy > 90 && this.flightFuel > 0.45 && incomingProj) {
+        jumpHeld = true;
+      }
+    } else {
+      // Sprint forward across course toward boss gate, engaging slimes & crates
+      const slimeAhead = this.slimes.find((s) => s.hp > 0 && s.x > this.px - 20 && s.x - this.px < 260);
+      const propAhead = this.props.find((pr) => !pr.broken && pr.x > this.px - 10 && pr.x - this.px < 240);
+      if (slimeAhead) {
+        if (this.hero.id === 'mega') {
+          attackHeld = true;
+          if (slimeAhead.x - this.px < 95 && this.grounded) jumpHeld = true;
+        } else {
+          if (slimeAhead.x - this.px < 170 && this.grounded) jumpHeld = true;
+          attackHeld = Math.sin(t * 7) > 0.1;
+          dashPressed = slimeAhead.x - this.px < 150 && Math.sin(t * 4) > 0.6;
+        }
+      } else if (propAhead) {
+        attackHeld = true;
+        if (propAhead.x - this.px < 85 && this.grounded) jumpHeld = true;
+      }
+      // Hop onto elevated platforms & avoid incoming spitter shots
+      const dangerProj = this.projectiles.some(
+        (p) => !p.fromPlayer && Math.hypot(p.x - this.px, p.y - (this.py - 18)) < 110,
+      );
+      if (dangerProj || Math.sin(t * 1.15) > 0.82) jumpHeld = true;
+      if (this.dashCooldown <= 0 && !slimeAhead && Math.sin(t * 0.9) > 0.78) dashPressed = true;
+      if (!this.grounded && this.pvy > 130 && this.flightFuel > 0.4) jumpHeld = true;
+      // Keep moving right toward gate
+      moveX = this.px < this.layout.gateX ? 1 : 0;
+    }
+
+    return { moveX, jumpHeld, attackHeld, dashPressed };
+  }
+
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
-    const rawDt = (timestamp - this.lastTimestamp) / 1000;
+    const rawDt = Math.min(0.1, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
     this.lastTimestamp = timestamp;
-    const dt = Math.min(0.05, Math.max(0, rawDt));
+    this.shakeTime += rawDt;
 
     if (this.state === 'RUNNING') {
-      this.update(dt);
+      const steps = this.simClock.step(rawDt);
+      for (let i = 0; i < steps; i++) {
+        this.update(this.simClock.fixedDt);
+        if (this.destroyed || this.state !== 'RUNNING') break;
+      }
+    } else if (this.cpuControl && this.state === 'STAGE_CLEAR') {
+      this.cpuAutoAdvanceTimer += rawDt;
+      if (this.cpuAutoAdvanceTimer >= 2.0) {
+        this.cpuAutoAdvanceTimer = 0;
+        this.advanceToNextStage();
+      }
+    } else if (this.cpuControl && (this.state === 'GAME_OVER' || this.state === 'VICTORY')) {
+      this.cpuAutoAdvanceTimer += rawDt;
+      if (this.cpuAutoAdvanceTimer >= 2.6) {
+        this.cpuAutoAdvanceTimer = 0;
+        this.restartRun();
+      }
+    } else if (this.cameraTrauma > 0) {
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - rawDt * 2.4);
     }
+
+    if (this.destroyed) return;
     this.render();
 
-    this.hudAccum += dt;
+    this.hudAccum += rawDt;
     if (this.hudAccum >= 0.066) {
       this.hudAccum = 0;
       this.pushHud();
@@ -679,7 +829,19 @@ export class SideScrollEngine {
       this.banner.ttl -= dt;
       if (this.banner.ttl <= 0) this.banner = null;
     }
-    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 26);
+    if (this.cameraTrauma > 0) {
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 2.1);
+    }
+    for (const prop of this.props) {
+      if (prop.flashTimer > 0) prop.flashTimer = Math.max(0, prop.flashTimer - dt);
+      if (prop.shakeTimer > 0) prop.shakeTimer = Math.max(0, prop.shakeTimer - dt);
+    }
+
+    // Crisp impact hitstop freeze frame
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      return;
+    }
 
     // Cinematic pause when entering Boss Section: center camera, close left/right borders, beam boss in
     if (this.bossIntroTimer > 0) {
@@ -717,8 +879,9 @@ export class SideScrollEngine {
         if (dropProgress >= 1 && !this.bossLandingTriggered) {
           this.bossLandingTriggered = true;
           this.boss.y = this.layout.floorY;
-          this.screenShake = 11;
+          this.addTrauma(0.65);
           this.audio?.playLand();
+          this.spawnRing(this.boss.x, this.boss.y - 6, this.boss.accentHex);
           this.spawnParticles(this.boss.x, this.boss.y, 18, this.boss.accentHex);
         }
       }
@@ -732,6 +895,10 @@ export class SideScrollEngine {
 
     this.runElapsedSec += dt;
     this.stageElapsedSec += dt;
+    if (this.recoilTimer > 0) this.recoilTimer = Math.max(0, this.recoilTimer - dt);
+    if (this.afterimageCooldown > 0) this.afterimageCooldown = Math.max(0, this.afterimageCooldown - dt);
+    this.squashX += (1 - this.squashX) * Math.min(1, dt * 14);
+    this.squashY += (1 - this.squashY) * Math.min(1, dt * 14);
 
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.hurtFlashTimer > 0) this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - dt);
@@ -818,6 +985,8 @@ export class SideScrollEngine {
     this.isFlying = jf.isFlying;
     if (jf.didJump) {
       this.grounded = false;
+      this.squashX = 0.78;
+      this.squashY = 1.26;
       this.audio?.playJump(false);
       this.spawnParticles(this.px, this.py, 5, '#e2e8f0');
     }
@@ -863,7 +1032,11 @@ export class SideScrollEngine {
     let grindingNow = false;
     if (this.py >= this.layout.floorY) {
       this.py = this.layout.floorY;
-      if (this.pvy > 120) this.audio?.playLand();
+      if (this.pvy > 120) {
+        this.squashX = 1.28;
+        this.squashY = 0.74;
+        this.audio?.playLand();
+      }
       this.pvy = 0;
       landed = true;
     } else if (this.pvy >= 0) {
@@ -938,13 +1111,34 @@ export class SideScrollEngine {
       });
     }
 
+    // Dynamic lean angle + high-speed afterimage ribbon
+    const targetLean = Math.max(-0.26, Math.min(0.26, (this.pvx / 720) * 0.22));
+    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 14);
+    if (
+      (this.spinDashTimer > 0 || this.speedBoostTimer > 0 || this.onGrindRail) &&
+      this.afterimageCooldown <= 0
+    ) {
+      this.afterimageCooldown = 0.038;
+      this.afterimages.push({
+        x: this.px,
+        y: this.py,
+        facing: this.facing,
+        alpha: 0.75,
+        color: this.hero.id === 'sonic' ? '#38bdf8' : this.hero.accentColor,
+        spinning: this.hero.id === 'sonic' && this.spinDashTimer > 0,
+      });
+    }
+
     // Springs & Sonic Boost Pads
     for (const sp of this.layout.springs) {
       if (Math.abs(this.px - sp.x) < 26 && Math.abs(this.py - sp.y) < 18 && this.pvy >= -60) {
         this.pvy = sp.vyBoost;
         this.grounded = false;
+        this.squashX = 0.72;
+        this.squashY = 1.34;
         this.flightFuel = Math.min(maxFuel, this.flightFuel + maxFuel * 0.55);
         this.audio?.playJump(true);
+        this.spawnRing(sp.x, sp.y - 12, '#facc15');
         this.spawnParticles(sp.x, sp.y - 8, 10, '#facc15');
       }
     }
@@ -952,6 +1146,26 @@ export class SideScrollEngine {
       if (this.grounded && this.px >= pad.x && this.px <= pad.x + pad.w && Math.abs(this.py - pad.y) < 10) {
         this.speedBoostTimer = Math.max(this.speedBoostTimer, 0.9);
         this.pvx = this.facing * (maxSpeed + pad.speedBonus);
+      }
+    }
+
+    // Spin-Dash / Falling Stomp breaks destructible props
+    if ((this.spinDashTimer > 0 || this.pvy > 180) && !this.bossDefeated) {
+      for (const prop of this.props) {
+        if (prop.broken) continue;
+        if (
+          this.px + 18 >= prop.x &&
+          this.px - 18 <= prop.x + prop.w &&
+          this.py >= prop.y &&
+          this.py - 40 <= prop.y + prop.h
+        ) {
+          this.damageProp(prop, this.spinDashTimer > 0 ? 45 : 30);
+          if (this.pvy > 180 && this.py <= prop.y + 18) {
+            this.pvy = -480;
+            this.squashX = 1.24;
+            this.squashY = 0.78;
+          }
+        }
       }
     }
 
@@ -965,7 +1179,7 @@ export class SideScrollEngine {
     }
 
     // Update entities
-    this.updateRings();
+    this.updateRings(dt);
     this.updateSlimes(dt);
     this.updateBoss(dt);
     this.updateProjectiles(dt);
@@ -973,10 +1187,11 @@ export class SideScrollEngine {
     this.updateEffects(dt);
     this.evaluateTransformations();
 
-    // Camera follow (centers on Boss Arena cleanly when locked)
+    // Camera follow with dynamic look-ahead (centers on Boss Arena cleanly when locked)
     const { w, h } = this.getViewSize();
     const baseScale = Math.max(0.8, Math.min(1.25, h / 680));
     const baseViewW = w / baseScale;
+    const lookAhead = this.facing * 95 + this.pvx * 0.16;
     const targetCamX = this.bossGateLocked
       ? computeBossArenaCamera({
           canvasWidth: w,
@@ -984,7 +1199,7 @@ export class SideScrollEngine {
           arenaLeft: this.layout.arenaLeft,
           arenaRight: this.layout.arenaRight,
         }).camX
-      : Math.max(0, Math.min(this.layout.stageWidth - baseViewW, this.px - baseViewW * 0.36));
+      : Math.max(0, Math.min(this.layout.stageWidth - baseViewW, this.px + lookAhead - baseViewW * 0.42));
     this.camX += (targetCamX - this.camX) * Math.min(1, dt * 8.5);
   }
 
@@ -1118,6 +1333,8 @@ export class SideScrollEngine {
         hitIds: new Set<number>(),
       });
     }
+    this.recoilTimer = charged ? 0.14 : 0.08;
+    if (charged) this.addTrauma(0.28);
     this.audio?.playGunshot(charged ? 'plasma_cannon' : 'beam_laser');
   }
 
@@ -1165,13 +1382,14 @@ export class SideScrollEngine {
       color: st.accentHex,
       ttl: 3.4,
     };
-    this.screenShake = 8;
+    this.addTrauma(0.45);
     this.audio?.playBossEntrance();
     this.audio?.setBossThemeOverride(st.bossTrack);
+    this.audio?.setAudioStemState('tension');
     this.pushHud();
   }
 
-  private updateRings(): void {
+  private updateRings(dt: number): void {
     const vacuumArena = this.bossDefeated && this.bossDropVacuumDelay <= 0;
     for (const r of this.rings) {
       if (r.collected) continue;
@@ -1179,7 +1397,7 @@ export class SideScrollEngine {
       const shouldPull = dist <= 150 || (vacuumArena && r.x >= this.layout.arenaLeft - 40);
       if (shouldPull) {
         const pullSpeed = vacuumArena ? 960 : 500;
-        const step = pullSpeed * 0.016;
+        const step = pullSpeed * dt;
         r.x += ((this.px - r.x) / Math.max(1, dist)) * step;
         r.y += ((this.py - 20 - r.y) / Math.max(1, dist)) * step;
       }
@@ -1278,6 +1496,8 @@ export class SideScrollEngine {
           if (isFallingStomp) {
             this.pvy = -560;
             this.grounded = false;
+            this.squashX = 1.26;
+            this.squashY = 0.76;
             this.flightFuel = Math.min(
               this.getMaxFlightFuel(),
               this.flightFuel + this.getMaxFlightFuel() * 0.42,
@@ -1401,7 +1621,8 @@ export class SideScrollEngine {
     } else if (b.state === 'jump' && b.y >= this.layout.floorY && b.vy >= 0) {
       b.state = 'idle';
       b.vx = 0;
-      this.screenShake = Math.max(this.screenShake, 5);
+      this.addTrauma(0.32);
+      this.spawnRing(b.x, b.y - 4, b.accentHex);
       this.spawnParticles(b.x, b.y, 12, b.accentHex);
     } else if (b.state === 'volley' && b.stateTimer <= 0) {
       b.state = 'idle';
@@ -1496,9 +1717,13 @@ export class SideScrollEngine {
       this.bossesSlain += 1;
       this.kills += 1;
       this.score += 550 + this.currentStage.stageNumber * 40;
-      this.screenShake = 12;
+      this.addTrauma(0.85);
+      this.hitstopTimer = 0.085;
       this.projectiles = [];
       this.audio?.playStageClear();
+      this.audio?.setAudioStemState('victory');
+      this.spawnRing(b.x, b.y - 34, b.accentHex);
+      this.spawnShards(b.x, b.y - 34, 16, b.accentHex);
       this.spawnParticles(b.x, b.y - 34, 34, b.accentHex);
 
       // Unlock / record boss defeat in Boss Vault
@@ -1599,6 +1824,26 @@ export class SideScrollEngine {
             }
           }
         }
+        if (!consumed) {
+          for (const prop of this.props) {
+            if (prop.broken || p.hitIds.has(-1000 - prop.id)) continue;
+            if (
+              p.x + p.radius >= prop.x &&
+              p.x - p.radius <= prop.x + prop.w &&
+              p.y + p.radius >= prop.y &&
+              p.y - p.radius <= prop.y + prop.h
+            ) {
+              p.hitIds.add(-1000 - prop.id);
+              this.damageProp(prop, p.damage);
+              if (p.pierceLeft > 0) {
+                p.pierceLeft -= 1;
+              } else {
+                consumed = true;
+                break;
+              }
+            }
+          }
+        }
         if (consumed) continue;
       } else {
         if (this.invulnTimer <= 0 && Math.hypot(p.x - this.px, p.y - (this.py - 20)) <= p.radius + 14) {
@@ -1612,6 +1857,65 @@ export class SideScrollEngine {
       }
     }
     this.projectiles = kept;
+  }
+
+  private damageProp(prop: RenderProp, dmg: number): void {
+    if (prop.broken) return;
+    prop.hp -= dmg;
+    prop.flashTimer = 0.14;
+    prop.shakeTimer = 0.2;
+    this.audio?.playImpact(false, false);
+
+    if (prop.hp > 0) {
+      this.spawnParticles(prop.x + prop.w * 0.5, prop.y + prop.h * 0.5, 4, prop.kind === 'barrel' ? '#fb923c' : '#94a3b8');
+      return;
+    }
+
+    // Mark broken FIRST before any cascading AoE blast damage to prevent recursion
+    prop.broken = true;
+    this.propsBroken += 1;
+    const cx = prop.x + prop.w * 0.5;
+    const cy = prop.y + prop.h * 0.5;
+
+    if (prop.kind === 'barrel') {
+      this.addTrauma(0.68);
+      this.hitstopTimer = 0.045;
+      this.spawnRing(cx, cy, '#fb923c');
+      this.spawnShards(cx, cy, 14, '#fb923c');
+      this.spawnParticles(cx, cy, 22, '#fde047');
+      this.callouts.push({
+        x: cx,
+        y: cy - 28,
+        vy: -48,
+        text: 'BOOM!',
+        color: '#fde047',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+
+      const blastRadius = 175;
+      const blastDmg = 95 + this.stageIdx * 4;
+      for (const s of this.slimes) {
+        if (s.hp > 0 && Math.hypot(s.x - cx, s.y - s.radius * 0.5 - cy) <= blastRadius) {
+          this.damageSlime(s, blastDmg, true);
+        }
+      }
+      if (this.boss && this.boss.hp > 0 && Math.hypot(this.boss.x - cx, this.boss.y - 36 - cy) <= blastRadius + 24) {
+        this.damageBoss(blastDmg, true);
+      }
+      for (const other of this.props) {
+        if (!other.broken && Math.hypot(other.x + other.w * 0.5 - cx, other.y + other.h * 0.5 - cy) <= blastRadius) {
+          this.damageProp(other, 999);
+        }
+      }
+    } else {
+      this.addTrauma(0.22);
+      this.spawnShards(cx, cy, 10, this.currentStage.accentHex);
+      this.score += 120;
+      const dropKind: SideScrollDropKind =
+        this.hp < this.maxHp * 0.7 ? 'health_pack' : Math.random() < 0.45 ? 'weapon_up' : 'speed_ring';
+      this.spawnDropList(cx, cy, [dropKind]);
+    }
   }
 
   private updateDrops(dt: number): void {
@@ -1720,7 +2024,8 @@ export class SideScrollEngine {
       this.ringBank = shieldHit.remainingRings;
       this.invulnTimer = 0.95;
       this.hurtFlashTimer = 0.14;
-      this.screenShake = 4;
+      this.addTrauma(0.32);
+      this.spawnRing(this.px, this.py - 22, '#fde047');
       this.spawnParticles(this.px, this.py - 22, 16, '#facc15');
       this.callouts.push({
         x: this.px,
@@ -1739,7 +2044,8 @@ export class SideScrollEngine {
     this.hurtFlashTimer = 0.25;
     this.stageTookDamage = true;
     this.combo = 0;
-    this.screenShake = 6;
+    this.addTrauma(0.5);
+    this.hitstopTimer = 0.04;
     this.audio?.playImpact(true, false);
 
     if (this.hp <= 0) {
@@ -1852,6 +2158,43 @@ export class SideScrollEngine {
     this.pushHud();
   }
 
+  private spawnRing(x: number, y: number, color: string): void {
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: 10,
+      color,
+      life: 0.34,
+      maxLife: 0.34,
+      ring: true,
+      gravity: 0,
+    });
+  }
+
+  private spawnShards(x: number, y: number, count: number, color: string): void {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 120 + Math.random() * 260;
+      const life = 0.42 + Math.random() * 0.28;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 140,
+        size: 5 + Math.random() * 5,
+        color,
+        life,
+        maxLife: life,
+        shard: true,
+        rot: Math.random() * Math.PI * 2,
+        rotVel: (Math.random() - 0.5) * 18,
+        gravity: 680,
+      });
+    }
+  }
+
   private spawnParticles(x: number, y: number, count: number, color: string): void {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
@@ -1866,6 +2209,7 @@ export class SideScrollEngine {
         color,
         life,
         maxLife: life,
+        gravity: 420,
       });
     }
   }
@@ -1873,9 +2217,14 @@ export class SideScrollEngine {
   private updateEffects(dt: number): void {
     this.particles = this.particles.filter((p) => {
       p.life -= dt;
+      if (p.ring) {
+        p.size += dt * 260;
+        return p.life > 0;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 420 * dt;
+      p.vy += (p.gravity ?? 420) * dt;
+      if (p.rotVel) p.rot = (p.rot ?? 0) + p.rotVel * dt;
       return p.life > 0;
     });
     this.callouts = this.callouts.filter((c) => {
@@ -1883,12 +2232,19 @@ export class SideScrollEngine {
       c.y += c.vy * dt;
       return c.life > 0;
     });
+    this.afterimages = this.afterimages.filter((ai) => {
+      ai.alpha -= dt * 3.8;
+      return ai.alpha > 0.04;
+    });
   }
 
   private pushHud(): void {
     const recs = loadRecords();
     const wepSpec = getWeaponUpgradeSpec(this.hero.id, this.weaponLevel);
     const tSpec = getTransformSpecByTier(this.transformTier);
+    const stageProgress = this.bossGateLocked
+      ? 1
+      : Math.max(0, Math.min(1, this.px / Math.max(1, this.layout.gateX)));
 
     this.onHudUpdate({
       state: this.state,
@@ -1953,13 +2309,14 @@ export class SideScrollEngine {
       fastestStageSec: recs.megaSonicFastestClearSec ?? 0,
       victory: this.state === 'VICTORY',
       musicTrackTitle: this.audio?.getCurrentTrackTitle() ?? 'Mode OST',
+      stageProgress,
+      propsBroken: this.propsBroken,
+      calmShake: this.calmShake,
     });
   }
 
   private render(): void {
-    const ctx = this.ctx;
     const { w, h } = this.getViewSize();
-    const st = this.currentStage;
     const baseScale = Math.max(0.8, Math.min(1.25, h / 680));
     const arenaCam = computeBossArenaCamera({
       canvasWidth: w,
@@ -1968,396 +2325,59 @@ export class SideScrollEngine {
       arenaRight: this.layout.arenaRight,
     });
     const worldScale = this.bossGateLocked ? arenaCam.worldScale : baseScale;
+    const shakeMag = this.calmShake ? 0 : this.cameraTrauma * this.cameraTrauma * 18;
+    const shakeX = shakeMag * Math.sin(this.shakeTime * 57.3);
+    const shakeY = shakeMag * Math.cos(this.shakeTime * 68.1);
 
-    // 1. Boss-Themed Parallax Sky
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0, st.skyTop);
-    skyGrad.addColorStop(1, st.skyBottom);
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Distant horizon skyline / mountains / gothic towers
-    const paraX = -(this.camX * 0.25) % 240;
-    ctx.fillStyle = st.horizonColor;
-    ctx.globalAlpha = 0.42;
-    for (let x = paraX - 240; x < w + 240; x += 120) {
-      const barH = 120 + (((Math.round(x / 120) + st.stageNumber) * 37) % 110);
-      if (st.motif === 'gothic') {
-        ctx.beginPath();
-        ctx.moveTo(x, h * 0.82);
-        ctx.lineTo(x + 40, h * 0.82 - barH);
-        ctx.lineTo(x + 80, h * 0.82);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.fillRect(x, h * 0.82 - barH, 86, barH);
-      }
-    }
-    ctx.globalAlpha = 1;
-
-    ctx.save();
-    const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    ctx.scale(worldScale, worldScale);
-    const viewW = w / worldScale;
-    const viewH = h / worldScale;
-    const floorOffset = Math.max(0, viewH - 640);
-    ctx.translate(-this.camX + shakeX, floorOffset + shakeY);
-
-    // 2. Ground + Sonic Checkered / Mega Tile Trim
-    ctx.fillStyle = st.groundColor;
-    ctx.fillRect(0, this.layout.floorY, this.layout.stageWidth, 300);
-    ctx.fillStyle = st.accentHex;
-    ctx.fillRect(0, this.layout.floorY, this.layout.stageWidth, 6);
-    for (let tx = 0; tx < this.layout.stageWidth; tx += 48) {
-      if ((tx / 48) % 2 === 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(tx, this.layout.floorY + 6, 48, 28);
-      }
-    }
-
-    // 3. Platforms, Grind Rails, Crumbling Bridges, Springs & Boost Pads
-    for (const plat of this.layout.platforms) {
-      ctx.fillStyle = st.platformColor;
-      ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
-      ctx.fillStyle = st.platformTrim;
-      ctx.fillRect(plat.x, plat.y, plat.w, 4);
-    }
-    for (const rail of this.layout.grindRails) {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(rail.x, rail.y + 3, rail.w, 6);
-      ctx.fillStyle = rail.color;
-      ctx.fillRect(rail.x, rail.y, rail.w, 4);
-      // Support posts
-      ctx.fillStyle = 'rgba(148,163,184,0.35)';
-      ctx.fillRect(rail.x + 8, rail.y + 9, 4, Math.max(0, this.layout.floorY - (rail.y + 9)));
-      ctx.fillRect(rail.x + rail.w - 12, rail.y + 9, 4, Math.max(0, this.layout.floorY - (rail.y + 9)));
-    }
-    for (const cb of this.crumbleStates) {
-      if (cb.state === 'gone') continue;
-      const shakeX = cb.state === 'shaking' ? (Math.random() - 0.5) * 6 : 0;
-      const br = cb.bridge;
-      ctx.fillStyle = cb.state === 'shaking' ? '#f59e0b' : '#78350f';
-      ctx.fillRect(br.x + shakeX, br.y, br.w, br.h);
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(br.x + shakeX, br.y, br.w, br.h);
-      // Crack lines marking crumbling bridge
-      ctx.beginPath();
-      ctx.moveTo(br.x + br.w * 0.32 + shakeX, br.y);
-      ctx.lineTo(br.x + br.w * 0.4 + shakeX, br.y + br.h);
-      ctx.moveTo(br.x + br.w * 0.68 + shakeX, br.y);
-      ctx.lineTo(br.x + br.w * 0.6 + shakeX, br.y + br.h);
-      ctx.stroke();
-    }
-
-    for (const sp of this.layout.springs) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(sp.x - 10, sp.y - 8, 20, 8);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(sp.x - 16, sp.y - 16, 32, 8);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(sp.x - 12, sp.y - 18, 24, 3);
-    }
-
-    for (const pad of this.layout.boostPads) {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(pad.x, pad.y - 6, pad.w, 6);
-      ctx.fillStyle = '#22d3ee';
-      for (let gx = pad.x + 8; gx < pad.x + pad.w - 10; gx += 18) {
-        ctx.beginPath();
-        ctx.moveTo(gx, pad.y - 5);
-        ctx.lineTo(gx + 10, pad.y - 3);
-        ctx.lineTo(gx, pad.y - 1);
-        ctx.fill();
-      }
-    }
-
-    // Boss Arena Framing (Left & Right Mega Man-style Shutters + Cinematic Outer Mask)
-    if (this.bossGateLocked) {
-      const gateProg = Math.max(0.08, this.bossArenaGateProgress);
-      const shutterH = Math.round(480 * gateProg);
-      const shutterTop = this.layout.floorY - shutterH;
-
-      // Subtle outer arena wings so centered Boss Arena pops heroically
-      ctx.fillStyle = 'rgba(4, 7, 15, 0.72)';
-      ctx.fillRect(this.camX - 120, -240, (this.layout.arenaLeft - 18) - (this.camX - 120), 1200);
-      ctx.fillRect(this.layout.arenaRight + 18, -240, (this.camX + viewW + 160) - (this.layout.arenaRight + 18), 1200);
-
-      // Left & Right Arena Shutters
-      for (const barrierX of [this.layout.arenaLeft - 18, this.layout.arenaRight]) {
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(barrierX, shutterTop, 18, shutterH);
-        ctx.fillStyle = st.accentHex;
-        for (let segY = shutterTop + 12; segY < this.layout.floorY - 12; segY += 32) {
-          ctx.fillRect(barrierX + 3, segY, 12, 14);
-        }
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(barrierX, shutterTop, 18, shutterH);
-      }
-
-      // Dramatic Boss Warp Beam during entrance
-      if (this.bossIntroTimer > 0 && this.boss) {
-        ctx.save();
-        ctx.globalAlpha = 0.28 + Math.sin(this.bossIntroTimer * 18) * 0.1;
-        ctx.fillStyle = st.accentHex;
-        ctx.fillRect(this.boss.x - 24, -120, 48, this.layout.floorY + 120);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(this.boss.x - 8, -120, 16, this.layout.floorY + 120);
-        ctx.restore();
-      }
-    } else {
-      // Approach Boss Gate Marker (open upper shutter waiting to slam shut)
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(this.layout.gateX, 180, 18, 120);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(this.layout.gateX, 180, 18, 120);
-    }
-
-    // 4. Collectible Speedrun Rings
-    for (const r of this.rings) {
-      if (r.collected) continue;
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y + Math.sin(this.runElapsedSec * 5 + r.id) * 3, 9, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 5. Weapon / Health Drops
-    for (const d of this.drops) {
-      const bob = Math.sin(d.bobPhase) * 3;
-      const col =
-        d.kind === 'weapon_up'
-          ? '#38bdf8'
-          : d.kind === 'health_pack' || d.kind === 'mega_heal'
-            ? '#4ade80'
-            : '#facc15';
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(d.x, d.y + bob, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.font = 'bold 10px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#09090b';
-      ctx.fillText(d.kind === 'weapon_up' ? 'W+' : d.kind === 'speed_ring' ? '★' : '+', d.x, d.y + bob + 3.5);
-    }
-
-    // 6. Bouncing Slimes (from Vampire Survivors)
-    for (const s of this.slimes) {
-      const squash = Math.sin(s.wobblePhase) * 0.14;
-      const rx = s.radius * (1.08 + squash);
-      const ry = s.radius * (0.94 - squash);
-      ctx.fillStyle = s.hitFlash > 0 ? '#ffffff' : s.color;
-      ctx.beginPath();
-      ctx.moveTo(s.x - rx, s.y);
-      ctx.bezierCurveTo(s.x - rx, s.y - ry * 1.4, s.x + rx, s.y - ry * 1.4, s.x + rx, s.y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Eyes
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.arc(s.x - rx * 0.28, s.y - ry * 0.45, 2.5, 0, Math.PI * 2);
-      ctx.arc(s.x + rx * 0.28, s.y - ry * 0.45, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 7. Boss Rig
-    if (this.boss && this.boss.hp > 0) {
-      const b = this.boss;
-      const bob = Math.sin(b.wobblePhase) * 3;
-      if (b.state === 'dash_windup') {
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y - 34, b.radius + 14, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : b.color;
-      ctx.fillRect(b.x - 20, b.y - 52 + bob, 40, 44);
-      ctx.strokeStyle = b.accentHex;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(b.x - 20, b.y - 52 + bob, 40, 44);
-
-      ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : b.accentHex;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y - 68 + bob, 17, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.arc(b.x + b.facing * 7, b.y - 70 + bob, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 7.5 PB Ghost Replay Silhouette (translucent speedrun ghost)
-    if (this.pbGhost && !this.bossDefeated) {
-      const gf = interpolateGhostAtTime(this.pbGhost.frames, this.stageElapsedSec);
-      if (gf) {
-        ctx.save();
-        ctx.globalAlpha = 0.34;
-        ctx.strokeStyle = '#38bdf8';
-        ctx.fillStyle = '#0ea5e9';
-        ctx.lineWidth = 2;
-        ctx.fillRect(gf.x - 8, gf.y - 32, 16, 20);
-        ctx.beginPath();
-        ctx.arc(gf.x, gf.y - 40, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.globalAlpha = 0.72;
-        ctx.font = 'bold 10px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#bae6fd';
-        ctx.fillText('PB', gf.x, gf.y - 54);
-        ctx.restore();
-      }
-    }
-
-    // 8. Player (Mega Striker or Sonic Dasher) + DBZ Transformations + Ring Shield Halo
-    if (this.ringBank >= RING_SHIELD_MIN) {
-      ctx.save();
-      ctx.strokeStyle = '#fde047';
-      ctx.globalAlpha = 0.55 + Math.sin(this.runElapsedSec * 8) * 0.2;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(this.px, this.py - 24, 28, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-    this.renderPlayer(ctx);
-
-    // 9. Projectiles, Particles & Floating Callouts
-    for (const p of this.projectiles) {
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-    for (const pt of this.particles) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
-    }
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'center';
-    for (const c of this.callouts) {
-      ctx.globalAlpha = Math.max(0, c.life / c.maxLife);
-      ctx.font = 'bold 13px ui-monospace, monospace';
-      ctx.fillStyle = '#000000';
-      ctx.fillText(c.text, c.x + 1, c.y + 1);
-      ctx.fillStyle = c.color;
-      ctx.fillText(c.text, c.x, c.y);
-    }
-    ctx.globalAlpha = 1;
-
-    ctx.restore();
-    void viewW;
-  }
-
-  private renderPlayer(ctx: CanvasRenderingContext2D): void {
-    const tSpec = getTransformSpecByTier(this.transformTier);
-    const tTime = this.runElapsedSec;
-    const auraCol = tSpec.whiteTipHighlight ? '#f8fafc' : this.hero.accentColor;
-
-    if (this.transformBeamTimer > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.65, this.transformBeamTimer);
-      ctx.fillStyle = auraCol;
-      ctx.fillRect(this.px - 18, this.py - 480, 36, 480);
-      ctx.restore();
-    }
-
-    if (tSpec.tier >= 2) {
-      ctx.save();
-      ctx.globalAlpha = 0.35 + Math.sin(tTime * 11) * 0.12;
-      ctx.strokeStyle = auraCol;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(this.px, this.py - 22, 22 + tSpec.tier * 1.4, 30 + tSpec.tier * 1.6, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const blink = this.invulnTimer > 0 && Math.floor(tTime * 18) % 2 === 0;
-    if (blink) ctx.globalAlpha = 0.55;
-
-    // Sonic Spinball visual when spinning
-    if (this.hero.id === 'sonic' && this.spinDashTimer > 0) {
-      ctx.fillStyle = this.hero.primaryColor;
-      ctx.beginPath();
-      ctx.arc(this.px, this.py - 18, 17, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      return;
-    }
-
-    const stride = this.grounded && Math.abs(this.pvx) > 15 ? Math.sin(this.walkCycle) * 5 : 0;
-    // Legs + Mega Boots / Sonic Power Shoes
-    ctx.strokeStyle = this.hero.secondaryColor;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(this.px, this.py - 15);
-    ctx.lineTo(this.px - 6 + stride, this.py - 4);
-    ctx.moveTo(this.px, this.py - 15);
-    ctx.lineTo(this.px + 6 - stride, this.py - 4);
-    ctx.stroke();
-
-    ctx.fillStyle = this.hero.id === 'sonic' ? '#ef4444' : '#38bdf8';
-    ctx.fillRect(this.px - 10 + stride, this.py - 6, 9, 6);
-    ctx.fillRect(this.px + 2 - stride, this.py - 6, 9, 6);
-
-    // Hover / Flight Jet Flame
-    if (this.isFlying) {
-      ctx.fillStyle = this.hero.id === 'mega' ? '#facc15' : '#38bdf8';
-      ctx.beginPath();
-      ctx.moveTo(this.px - 7, this.py - 2);
-      ctx.lineTo(this.px, this.py + 14 + Math.random() * 6);
-      ctx.lineTo(this.px + 7, this.py - 2);
-      ctx.fill();
-    }
-
-    // Torso
-    ctx.fillStyle = this.hurtFlashTimer > 0 ? '#ef4444' : this.hero.primaryColor;
-    ctx.fillRect(this.px - 9, this.py - 32, 18, 18);
-
-    // Mega Arm Buster Cannon
-    if (this.hero.id === 'mega') {
-      ctx.fillStyle = this.chargeTimer >= 0.45 ? '#facc15' : '#38bdf8';
-      ctx.fillRect(this.px + this.facing * 7, this.py - 27, this.facing * 13, 8);
-    }
-
-    // Head + Sonic Quills / Mega Helmet + DBZ Hair Spikes
-    ctx.fillStyle = this.hero.primaryColor;
-    ctx.beginPath();
-    ctx.arc(this.px, this.py - 41, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = this.hero.visorColor;
-    ctx.fillRect(this.px + this.facing * 3, this.py - 44, this.facing * 6, 4);
-
-    if (tSpec.tier >= 2) {
-      ctx.fillStyle = tSpec.whiteTipHighlight ? '#f8fafc' : '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(this.px - 7, this.py - 48);
-      ctx.lineTo(this.px - 2, this.py - 56 - tSpec.tier * 1.4);
-      ctx.lineTo(this.px + 4, this.py - 48);
-      ctx.lineTo(this.px + 8, this.py - 54 - tSpec.tier);
-      ctx.lineTo(this.px + 9, this.py - 44);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    renderSideScrollScene(this.ctx, {
+      w,
+      h,
+      stage: this.currentStage,
+      layout: this.layout,
+      hero: this.hero,
+      worldScale,
+      camX: this.camX,
+      shakeX,
+      shakeY,
+      time: this.runElapsedSec,
+      stageElapsedSec: this.stageElapsedSec,
+      px: this.px,
+      py: this.py,
+      pvx: this.pvx,
+      pvy: this.pvy,
+      facing: this.facing,
+      grounded: this.grounded,
+      isFlying: this.isFlying,
+      walkCycle: this.walkCycle,
+      squashX: this.squashX,
+      squashY: this.squashY,
+      leanAngle: this.leanAngle,
+      invulnTimer: this.invulnTimer,
+      hurtFlashTimer: this.hurtFlashTimer,
+      chargeTimer: this.chargeTimer,
+      spinDashTimer: this.spinDashTimer,
+      speedBoostTimer: this.speedBoostTimer,
+      recoilTimer: this.recoilTimer,
+      transformTier: this.transformTier,
+      transformBeamTimer: this.transformBeamTimer,
+      ringBank: this.ringBank,
+      activeStolenColor:
+        this.activeStolenIdx >= 0 ? this.stolenWeapons[this.activeStolenIdx]?.color ?? null : null,
+      bossGateLocked: this.bossGateLocked,
+      bossIntroTimer: this.bossIntroTimer,
+      bossArenaGateProgress: this.bossArenaGateProgress,
+      bossDefeated: this.bossDefeated,
+      pbGhost: this.pbGhost,
+      crumbleStates: this.crumbleStates,
+      props: this.props,
+      rings: this.rings,
+      drops: this.drops,
+      slimes: this.slimes,
+      boss: this.boss,
+      projectiles: this.projectiles,
+      particles: this.particles,
+      callouts: this.callouts,
+      afterimages: this.afterimages,
+    });
   }
 }

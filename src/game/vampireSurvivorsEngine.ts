@@ -21,6 +21,13 @@ import type {
   VsWebGLHordeLayer,
 } from '../rendering/VsWebGLHordeLayer';
 import { SpatialHashGrid } from './spatialGrid';
+import { FixedTimestepAccumulator } from '../sim/simClock.ts';
+import { sweptSegmentCircleT } from '../sim/spatialHash.ts';
+import {
+  XP_GEM_MERGE_THRESHOLD,
+  computeArmorDamageTaken,
+  mergeExcessXpGems,
+} from '../sim/arenaProgression.ts';
 import {
   VS_PASSIVES,
   VS_WEAPONS,
@@ -371,6 +378,7 @@ export class VampireSurvivorsEngine {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private readonly simClock = new FixedTimestepAccumulator();
   private destroyed = false;
 
   private state: VsPlayState = 'RUNNING';
@@ -402,6 +410,8 @@ export class VampireSurvivorsEngine {
   private bossAvatarId: string | null = null;
   private bossShoutTimer = 0;
   private lastBossShout: string | undefined = undefined;
+  private cpuControl = false;
+  private cpuAutoTimer = 0;
 
   // Equipment & drafts
   private weapons: ActiveWeapon[] = [];
@@ -566,6 +576,7 @@ export class VampireSurvivorsEngine {
     }
 
     this.lastTimestamp = performance.now();
+    this.simClock.reset(true);
     this.rafId = window.requestAnimationFrame(this.loop);
   }
 
@@ -796,6 +807,15 @@ export class VampireSurvivorsEngine {
     this.pointerVecY = 0;
   };
 
+  public setCpuControl(v: boolean): void {
+    this.cpuControl = v;
+    this.cpuAutoTimer = 0;
+  }
+
+  public getCpuControl(): boolean {
+    return this.cpuControl;
+  }
+
   public togglePause(): void {
     if (this.state === 'RUNNING') {
       this.state = 'PAUSED';
@@ -803,6 +823,7 @@ export class VampireSurvivorsEngine {
     } else if (this.state === 'PAUSED') {
       this.state = 'RUNNING';
       this.lastTimestamp = performance.now();
+      this.simClock.reset();
       this.pushHud(true);
     }
   }
@@ -865,6 +886,7 @@ export class VampireSurvivorsEngine {
       this.draftOptions = [];
       this.state = 'RUNNING';
       this.lastTimestamp = performance.now();
+      this.simClock.reset();
       this.pushHud(true);
     }
   }
@@ -889,6 +911,7 @@ export class VampireSurvivorsEngine {
       this.draftOptions = [];
       this.state = 'RUNNING';
       this.lastTimestamp = performance.now();
+      this.simClock.reset();
       this.pushHud(true);
     }
   }
@@ -903,6 +926,7 @@ export class VampireSurvivorsEngine {
     } else {
       this.state = 'RUNNING';
       this.lastTimestamp = performance.now();
+      this.simClock.reset();
     }
     this.pushHud(true);
   }
@@ -1042,14 +1066,37 @@ export class VampireSurvivorsEngine {
     if (this.destroyed) return;
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
-    const dt = Math.min(0.05, Math.max(0, rawDt));
+    const frameDt = Math.min(this.simClock.maxFrameDt, Math.max(0, rawDt));
 
     if (this.state === 'RUNNING') {
-      this.update(dt);
+      const steps = this.simClock.step(rawDt);
+      const fixedDt = this.simClock.fixedDt;
+      for (let i = 0; i < steps; i += 1) {
+        if (this.state !== 'RUNNING') break;
+        this.update(fixedDt);
+      }
+    } else if (this.cpuControl && this.state === 'LEVEL_UP') {
+      this.cpuAutoTimer += frameDt;
+      if (this.cpuAutoTimer >= 0.65 && this.draftOptions.length > 0) {
+        this.cpuAutoTimer = 0;
+        const bestIdx = Math.max(
+          0,
+          this.draftOptions.findIndex(
+            (o) => o.kind === 'weapon_up' || o.kind === 'weapon_new' || (this.hp < this.maxHp * 0.6 && o.kind === 'heal_chicken'),
+          ),
+        );
+        this.pickDraftOption(bestIdx);
+      }
+    } else if (this.cpuControl && this.state === 'CHEST_OPENING') {
+      this.cpuAutoTimer += frameDt;
+      if (this.cpuAutoTimer >= 1.1) {
+        this.cpuAutoTimer = 0;
+        this.closeChestModal();
+      }
     }
     this.render();
 
-    this.hudPushAccum += dt;
+    this.hudPushAccum += frameDt;
     if (this.hudPushAccum >= 0.1) {
       this.hudPushAccum = 0;
       this.pushHud(false);
@@ -1059,6 +1106,9 @@ export class VampireSurvivorsEngine {
   };
 
   private getMovementVector(): { dx: number; dy: number } {
+    if (this.cpuControl) {
+      return this.getCpuMovementVector();
+    }
     const kb = this.keyBindings;
     let dx = 0;
     let dy = 0;
@@ -1104,6 +1154,57 @@ export class VampireSurvivorsEngine {
       dy /= mag;
     }
     return { dx, dy };
+  }
+
+  private getCpuMovementVector(): { dx: number; dy: number } {
+    let fx = 0;
+    let fy = 0;
+    let nearestEnemyDist = Infinity;
+
+    // Repel away from nearby enemies smoothly (strongest when close)
+    const nearby = this.enemyGrid.queryRadius(this.px, this.py, 260, this.gridQueryBuf);
+    for (const e of nearby) {
+      if (e.hp <= 0) continue;
+      const ex = this.px - e.x;
+      const ey = this.py - e.y;
+      const d = Math.hypot(ex, ey) || 1;
+      if (d < nearestEnemyDist) nearestEnemyDist = d;
+      const weight = d < 120 ? 3.2 : d < 190 ? 1.5 : 0.65;
+      fx += (ex / d) * weight;
+      fy += (ey / d) * weight;
+    }
+
+    // Attract toward nearest XP gem / heal / chest when reasonably safe
+    let bestPickup: PickupEntity | null = null;
+    let bestScore = Infinity;
+    for (const p of this.pickups) {
+      const d = Math.hypot(p.x - this.px, p.y - this.py);
+      if (d > 520) continue;
+      const priority = p.kind === 'chest' || p.kind === 'chicken' || p.kind === 'magnet' ? 0.35 : 1.0;
+      const score = d * priority;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPickup = p;
+      }
+    }
+    if (bestPickup && nearestEnemyDist > 75) {
+      const gx = bestPickup.x - this.px;
+      const gy = bestPickup.y - this.py;
+      const gd = Math.hypot(gx, gy) || 1;
+      const pull = nearestEnemyDist > 165 ? 1.8 : 0.75;
+      fx += (gx / gd) * pull;
+      fy += (gy / gd) * pull;
+    }
+
+    // Gentle roaming circle if arena is quiet
+    if (Math.hypot(fx, fy) < 0.08) {
+      const a = this.elapsedSeconds * 0.6;
+      fx = Math.cos(a);
+      fy = Math.sin(a);
+    }
+
+    const mag = Math.hypot(fx, fy) || 1;
+    return { dx: fx / mag, dy: fy / mag };
   }
 
   private update(dt: number): void {
@@ -1951,6 +2052,8 @@ export class VampireSurvivorsEngine {
         p.vy = p.originVy * reverseFactor;
       }
 
+      const prevX = p.x;
+      const prevY = p.y;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.angle += p.spin * dt;
@@ -2009,10 +2112,18 @@ export class VampireSurvivorsEngine {
       const wep = this.weapons.find((wp) => wp.id === p.weaponId);
       this.hitBraziersAt(p.x, p.y, p.radius + 10, p.damage);
 
-      const candidates = this.enemyGrid.queryRadius(p.x, p.y, p.radius + 48, this.gridQueryBuf);
+      const segMidX = (prevX + p.x) * 0.5;
+      const segMidY = (prevY + p.y) * 0.5;
+      const segHalf = Math.hypot(p.x - prevX, p.y - prevY) * 0.5;
+      const candidates = this.enemyGrid.queryRadius(
+        segMidX,
+        segMidY,
+        segHalf + p.radius + 48,
+        this.gridQueryBuf,
+      );
       for (const e of candidates) {
         if (e.hp <= 0 || p.hitSet.has(e.uid)) continue;
-        if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius) {
+        if (sweptSegmentCircleT(prevX, prevY, p.x, p.y, e.x, e.y, e.radius + p.radius) >= 0) {
           p.hitSet.add(e.uid);
           if (p.kind === 'fireball') {
             const blastR = 66 * stats.area * (p.evolved ? 1.35 : 1);
@@ -2388,7 +2499,7 @@ export class VampireSurvivorsEngine {
       return;
     }
 
-    let dmg = Math.max(1, rawDmg - stats.armor);
+    let dmg = computeArmorDamageTaken(rawDmg, stats.armor);
     if (laurel?.evolved) {
       dmg = Math.min(10, dmg);
     }
@@ -2463,6 +2574,9 @@ export class VampireSurvivorsEngine {
       kept.push(p);
     }
     this.pickups = kept;
+    if (this.pickups.length > XP_GEM_MERGE_THRESHOLD) {
+      mergeExcessXpGems(this.pickups, XP_GEM_MERGE_THRESHOLD, this.px, this.py);
+    }
   }
 
   private collectPickup(p: PickupEntity, stats: VsComputedStats): void {

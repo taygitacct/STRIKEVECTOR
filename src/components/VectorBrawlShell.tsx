@@ -15,12 +15,15 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngine } from '../game/audio';
+import { getPlayableBossRoster, type PlayableBossSpec } from '../game/bossPlayLogic';
+import { renderBrawlScene } from '../game/brawlRender';
 import { FIGHTER_COLORS } from '../game/colors';
 import { getActiveGamepadProfile, loadGamepadProfiles } from '../lib/gamepadProfiles';
+import { FixedTimestepAccumulator } from '../sim/simClock';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 import {
   BRAWL_ARCHETYPE_LIST,
   BRAWL_ARCHETYPES,
-  BRAWL_ATTACKS,
   BRAWL_HEIGHT,
   BRAWL_STAGES,
   BRAWL_WIDTH,
@@ -32,7 +35,6 @@ import {
   stepBrawlState,
   type BrawlArchetypeId,
   type BrawlCpuLevel,
-  type BrawlFighter,
   type BrawlInputFrame,
   type BrawlMatchConfig,
   type BrawlRecords,
@@ -46,6 +48,7 @@ interface VectorBrawlShellProps {
   muted: boolean;
   onToggleMute: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 type ShellPhase = 'setup' | 'playing' | 'results';
@@ -54,6 +57,8 @@ interface HudFighterSnap {
   slot: number;
   label: string;
   archetype: BrawlArchetypeId;
+  bossSkinId: string | null;
+  bossName: string | null;
   hex: string;
   percent: number;
   stocks: number;
@@ -61,6 +66,8 @@ interface HudFighterSnap {
   kos: number;
   spikes: number;
   damageDealt: number;
+  propsBroken: number;
+  overcharge: boolean;
   shieldBroken: boolean;
   isCpu: boolean;
 }
@@ -72,213 +79,14 @@ function percentColor(pct: number): string {
   return '#f8fafc';
 }
 
-function drawFighter(ctx: CanvasRenderingContext2D, f: BrawlFighter, time: number): void {
-  if (f.eliminated) return;
-  const blink = f.invulnTimer > 0 && Math.floor(time * 16) % 2 === 0;
-
-  ctx.save();
-  ctx.translate(f.x, f.y);
-
-  // Angel drop-in respawn platform.
-  if (f.respawnPlatformTimer > 0) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
-    ctx.shadowColor = f.hex;
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.moveTo(-28, 2);
-    ctx.lineTo(28, 2);
-    ctx.lineTo(18, 12);
-    ctx.lineTo(-18, 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Player overhead chevron badge.
-  ctx.save();
-  ctx.translate(0, -84);
-  ctx.fillStyle = f.hex;
-  ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(f.label, 0, -6);
-  ctx.beginPath();
-  ctx.moveTo(-6, -2);
-  ctx.lineTo(6, -2);
-  ctx.lineTo(0, 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // Shield bubble.
-  if (f.shielding && f.shieldHp > 0) {
-    const r = 20 + (f.shieldHp / 100) * 26;
-    ctx.save();
-    ctx.globalAlpha = 0.25 + (f.shieldHp / 100) * 0.22;
-    ctx.fillStyle = f.hex;
-    ctx.beginPath();
-    ctx.arc(0, -32, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 0.85;
-    ctx.strokeStyle = f.hex;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Tumble pivot around torso center.
-  ctx.save();
-  if (f.hitstunTimer > 0) {
-    ctx.translate(0, -32);
-    ctx.rotate(f.tumbleAngle);
-    ctx.translate(0, 32);
-  }
-  ctx.scale(f.facing, 1);
-
-  if (blink) ctx.globalAlpha = 0.48;
-  if (f.dodgeTimer > 0) ctx.globalAlpha = 0.35;
-
-  const isMoving = f.grounded && Math.abs(f.vx) > 35;
-  const runCycle = isMoving ? Math.sin(f.animTime * 16) : 0;
-  const idleBob = f.grounded ? Math.sin(f.animTime * 4) * 1.8 : 0;
-  const bodyStroke = f.flashTimer > 0 ? '#ffffff' : f.hex;
-  const coreFill = f.flashTimer > 0 ? '#ffffff' : '#f8fafc';
-  const lineW = f.archetype === 'vanguard' ? 7 : f.archetype === 'cipher' ? 4.5 : 5.5;
-  const scaleMod = f.archetype === 'vanguard' ? 1.1 : f.archetype === 'cipher' ? 0.94 : 1.0;
-  ctx.scale(scaleMod, scaleMod);
-
-  ctx.strokeStyle = bodyStroke;
-  ctx.fillStyle = coreFill;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.shadowColor = f.hex;
-  ctx.shadowBlur = f.flashTimer > 0 ? 22 : f.percent >= 120 ? 16 : 10;
-
-  // Cape / scarf accent for Cipher and Nova.
-  if (f.archetype === 'cipher' || f.archetype === 'nova') {
-    ctx.save();
-    ctx.strokeStyle = f.hex;
-    ctx.globalAlpha *= 0.85;
-    ctx.lineWidth = f.archetype === 'cipher' ? 4 : 5;
-    ctx.beginPath();
-    ctx.moveTo(-2, -46 + idleBob);
-    ctx.quadraticCurveTo(
-      -20,
-      -42 + Math.sin(f.animTime * 11) * 7,
-      -34,
-      -28 + Math.cos(f.animTime * 9) * 8,
-    );
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Legs.
-  ctx.lineWidth = lineW;
-  const legSpread = f.grounded ? runCycle * 15 : 10;
-  ctx.beginPath();
-  ctx.moveTo(0, -24 + idleBob);
-  ctx.lineTo(-legSpread, -2);
-  ctx.moveTo(0, -24 + idleBob);
-  ctx.lineTo(legSpread, -2);
-  ctx.stroke();
-
-  // Torso.
-  ctx.beginPath();
-  ctx.moveTo(0, -24 + idleBob);
-  ctx.lineTo(0, -48 + idleBob);
-  ctx.stroke();
-
-  // Arms.
-  let handX = 16;
-  let handY = -36 + idleBob;
-  if (f.attack) {
-    const spec = BRAWL_ATTACKS[f.attack.kind];
-    const progress = f.attack.timer / Math.max(0.01, spec.startup + spec.active + spec.recovery);
-    if (f.attack.kind === 'smash_side' || f.attack.kind === 'jab') {
-      handX = 24 + Math.sin(Math.min(1, progress * 2) * Math.PI) * 18;
-      handY = -35;
-    } else if (f.attack.kind === 'smash_up' || f.attack.kind === 'special_up') {
-      handX = 10;
-      handY = -74;
-    } else if (f.attack.kind === 'spike_down') {
-      handX = 10;
-      handY = 2;
-    } else if (f.attack.kind === 'special_neutral') {
-      handX = 26;
-      handY = -38;
-    }
-  }
-  ctx.beginPath();
-  ctx.moveTo(0, -44 + idleBob);
-  ctx.lineTo(-13 - runCycle * 6, -30 + idleBob);
-  ctx.moveTo(0, -44 + idleBob);
-  ctx.lineTo(handX, handY);
-  ctx.stroke();
-
-  // Head.
-  ctx.beginPath();
-  ctx.arc(0, -58 + idleBob, f.archetype === 'vanguard' ? 11.5 : 10, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Archetype crest / visor.
-  ctx.fillStyle = f.hex;
-  if (f.archetype === 'vanguard') {
-    ctx.fillRect(-13, -52 + idleBob, 26, 6);
-  } else if (f.archetype === 'nova') {
-    ctx.beginPath();
-    ctx.ellipse(0, -72 + idleBob, 11, 3.2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else {
-    ctx.fillRect(1, -61 + idleBob, 9, 4);
-  }
-
-  // Active melee swoosh arc.
-  if (f.attack) {
-    const spec = BRAWL_ATTACKS[f.attack.kind];
-    if (f.attack.timer >= spec.startup && f.attack.timer <= spec.startup + spec.active && spec.reachX > 0) {
-      ctx.save();
-      ctx.strokeStyle = spec.isSpike ? '#fde047' : f.hex;
-      ctx.shadowColor = spec.isSpike ? '#facc15' : f.hex;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = spec.kind === 'jab' ? 5 : 9;
-      ctx.globalAlpha = 0.9;
-      ctx.beginPath();
-      if (spec.kind === 'smash_up' || spec.kind === 'special_up') {
-        ctx.arc(6, -54, 42, -Math.PI * 0.95, -Math.PI * 0.05);
-      } else if (spec.kind === 'spike_down') {
-        ctx.arc(4, -6, 36, Math.PI * 0.1, Math.PI * 0.9);
-      } else {
-        ctx.arc(16, -34, spec.reachX * 0.6, -Math.PI * 0.45, Math.PI * 0.45);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  ctx.restore();
-
-  // Dizzy stars when Shield Broken.
-  if (f.shieldBreakTimer > 0) {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 5.2 + (i * Math.PI * 2) / 3;
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * 18, -76 + Math.sin(a) * 5, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  ctx.restore();
-}
-
 export function VectorBrawlShell({
   audio,
   muted,
   onToggleMute,
   onExitToMenu,
+  demoMode = false,
 }: VectorBrawlShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [config, setConfig] = useState<BrawlMatchConfig>(() => createDefaultBrawlConfig());
   const [phase, setPhase] = useState<ShellPhase>('setup');
   const [records, setRecords] = useState<BrawlRecords>(() => loadBrawlRecords());
@@ -286,11 +94,19 @@ export function VectorBrawlShell({
   const [timeRemaining, setTimeRemaining] = useState<number>(0);
   const [winnerSlot, setWinnerSlot] = useState<number | null>(null);
   const [showControls, setShowControls] = useState<boolean>(false);
+  const [calmShake, setCalmShake] = useState<boolean>(false);
+
+  const bossRoster = useMemo<PlayableBossSpec[]>(() => getPlayableBossRoster(), [phase]);
+  const bossSkinMap = useMemo<Map<string, PlayableBossSpec>>(
+    () => new Map(bossRoster.map((b) => [b.id, b])),
+    [bossRoster],
+  );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 1280, h: 720 });
   const simRef = useRef<BrawlState | null>(null);
+  const simClockRef = useRef<FixedTimestepAccumulator>(new FixedTimestepAccumulator({ fixedDt: 1 / 60 }));
   const keysRef = useRef<Set<string>>(new Set());
   const queuedRef = useRef<Record<number, Partial<Record<'jump' | 'light' | 'heavy' | 'special' | 'dodge', boolean>>>>({
     0: {},
@@ -301,6 +117,10 @@ export function VectorBrawlShell({
   audioRef.current = audio;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const calmShakeRef = useRef(calmShake);
+  calmShakeRef.current = calmShake;
+  const bossSkinMapRef = useRef(bossSkinMap);
+  bossSkinMapRef.current = bossSkinMap;
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
   const savedMatchRef = useRef(false);
@@ -309,6 +129,31 @@ export function VectorBrawlShell({
     () => config.slots.filter((s) => s.kind !== 'off').length,
     [config.slots],
   );
+
+  const buildHudSnap = useCallback((st: BrawlState): HudFighterSnap[] => {
+    const map = bossSkinMapRef.current;
+    return st.fighters.map((f) => {
+      const bossSpec = f.bossSkinId ? (map.get(f.bossSkinId) ?? null) : null;
+      return {
+        slot: f.slot,
+        label: f.label,
+        archetype: f.archetype,
+        bossSkinId: f.bossSkinId,
+        bossName: bossSpec?.name ?? null,
+        hex: bossSpec?.accentHex ?? f.hex,
+        percent: f.percent,
+        stocks: f.stocks,
+        eliminated: f.eliminated,
+        kos: f.kos,
+        spikes: f.spikes,
+        damageDealt: f.damageDealt,
+        propsBroken: f.propsBroken,
+        overcharge: f.overchargeTimer > 0,
+        shieldBroken: f.shieldBreakTimer > 0,
+        isCpu: f.isCpu,
+      };
+    });
+  }, []);
 
   useEffect(() => {
     document.body.dataset.state = phase === 'playing' ? 'playing' : 'title';
@@ -331,30 +176,94 @@ export function VectorBrawlShell({
       savedMatchRef.current = false;
       const st = createBrawlState(targetCfg);
       simRef.current = st;
+      simClockRef.current.reset();
       queuedRef.current = { 0: {}, 1: {} };
       setWinnerSlot(null);
       setTimeRemaining(st.timeRemaining);
-      setHudFighters(
-        st.fighters.map((f) => ({
-          slot: f.slot,
-          label: f.label,
-          archetype: f.archetype,
-          hex: f.hex,
-          percent: f.percent,
-          stocks: f.stocks,
-          eliminated: f.eliminated,
-          kos: f.kos,
-          spikes: f.spikes,
-          damageDealt: f.damageDealt,
-          shieldBroken: false,
-          isCpu: f.isCpu,
-        })),
-      );
+      setHudFighters(buildHudSnap(st));
       audioRef.current?.unlock();
       setPhase('playing');
     },
-    [config],
+    [config, buildHudSnap],
   );
+
+  const buildDemoConfig = useCallback((): BrawlMatchConfig => {
+    const base = createDefaultBrawlConfig();
+    const stage = BRAWL_STAGES[Math.floor(Math.random() * BRAWL_STAGES.length)] ?? BRAWL_STAGES[0];
+    const skins = bossRoster;
+    const pickSkin = (idx: number) =>
+      skins.length > 0 ? (skins[idx % skins.length]?.id ?? null) : null;
+    const archetypes: BrawlArchetypeId[] = ['brawler', 'blade', 'striker', 'titan'];
+    const nextSlots = base.slots.map((s, idx) => ({
+      ...s,
+      kind: 'cpu' as BrawlSlotKind,
+      cpuLevel: 'hard' as BrawlCpuLevel,
+      archetype: archetypes[(idx + Math.floor(Math.random() * archetypes.length)) % archetypes.length],
+      bossSkinId: idx % 2 === 0 ? pickSkin(idx + Math.floor(Math.random() * Math.max(1, skins.length))) : s.bossSkinId,
+    })) as BrawlMatchConfig['slots'];
+    return {
+      ...base,
+      stageId: stage.id as BrawlStageId,
+      stocks: 3,
+      timeLimitSeconds: 0,
+      slots: nextSlots,
+    };
+  }, [bossRoster]);
+
+  const handleToggleCpuAutoPlay = useCallback(
+    (next: boolean) => {
+      setCpuEnabled(next);
+      setConfig((prev) => {
+        const nextSlots = [...prev.slots] as BrawlMatchConfig['slots'];
+        nextSlots[0] = {
+          ...nextSlots[0],
+          kind: next ? 'cpu' : 'human',
+          cpuLevel: next ? 'hard' : nextSlots[0].cpuLevel,
+        };
+        return { ...prev, slots: nextSlots };
+      });
+      const st = simRef.current;
+      if (st) {
+        const p1 = st.fighters.find((f) => f.slot === 0);
+        if (p1) {
+          p1.isCpu = next;
+          p1.cpuLevel = 'hard';
+        }
+      }
+    },
+    [setCpuEnabled],
+  );
+
+  // Sync P1 CPU state if global toggle is already enabled on mount or demo mode starts.
+  useEffect(() => {
+    if (demoMode) return;
+    if (!cpuEnabled) return;
+    setConfig((prev) => {
+      if (prev.slots[0].kind === 'cpu') return prev;
+      const nextSlots = [...prev.slots] as BrawlMatchConfig['slots'];
+      nextSlots[0] = { ...nextSlots[0], kind: 'cpu', cpuLevel: 'hard' };
+      return { ...prev, slots: nextSlots };
+    });
+  }, [cpuEnabled, demoMode]);
+
+  const demoLaunchedRef = useRef(false);
+  useEffect(() => {
+    if (!demoMode || demoLaunchedRef.current) return;
+    demoLaunchedRef.current = true;
+    const cfg = buildDemoConfig();
+    setConfig(cfg);
+    startMatch(cfg);
+  }, [demoMode, buildDemoConfig, startMatch]);
+
+  useEffect(() => {
+    if (!demoMode || phase !== 'results') return;
+    const id = window.setTimeout(() => {
+      const cfg = buildDemoConfig();
+      setConfig(cfg);
+      startMatch(cfg);
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, [demoMode, phase, buildDemoConfig, startMatch]);
 
   // Keyboard listeners.
   useEffect(() => {
@@ -427,8 +336,10 @@ export function VectorBrawlShell({
   useEffect(() => {
     if (phase !== 'playing') return;
     let rafId = 0;
+    let cancelled = false;
     let lastTs = performance.now();
     let hudTick = 0;
+    const activePad = getActiveGamepadProfile(loadGamepadProfiles());
 
     const readInputs = (): Partial<Record<number, BrawlInputFrame>> => {
       const keys = keysRef.current;
@@ -460,7 +371,6 @@ export function VectorBrawlShell({
       queuedRef.current[1] = {};
 
       // Gamepad API overlay for slots 0–3 (honors saved controller profile).
-      const activePad = getActiveGamepadProfile(loadGamepadProfiles());
       const dz = activePad.deadzone;
       const bm = activePad.buttons;
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -495,29 +405,37 @@ export function VectorBrawlShell({
     };
 
     const frame = (ts: number) => {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      const rawDt = Math.min(0.08, Math.max(0, (ts - lastTs) / 1000));
       lastTs = ts;
       const st = simRef.current;
       const canvas = canvasRef.current;
       if (st && canvas) {
-        stepBrawlState(st, readInputs(), dt);
-
-        // Audio cues.
+        const clock = simClockRef.current;
+        const steps = clock.step(rawDt);
         const a = audioRef.current;
-        if (a && !mutedRef.current && st.events.length > 0) {
-          for (const ev of st.events) {
-            if (ev === 'hit') a.playImpact(false, false);
-            else if (ev === 'heavy_hit') a.playImpact(true, false);
-            else if (ev === 'spike') a.playImpact(true, true);
-            else if (ev === 'jump') a.playJump(false);
-            else if (ev === 'double_jump') a.playJump(true);
-            else if (ev === 'dodge') a.playDash();
-            else if (ev === 'special') a.playSpecial();
-            else if (ev === 'shield_block') a.playShieldDeflect();
-            else if (ev === 'shield_break') a.playParry();
-            else if (ev === 'ko') a.playWaveTransition(true);
-            else if (ev === 'go') a.playWaveTransition(false);
-            else if (ev === 'finish') a.playSymphonicVictory();
+
+        for (let stepIdx = 0; stepIdx < steps; stepIdx++) {
+          stepBrawlState(st, readInputs(), clock.fixedDt);
+
+          if (a && !mutedRef.current && st.events.length > 0) {
+            for (const ev of st.events) {
+              if (ev === 'hit') a.playImpact(false, false);
+              else if (ev === 'heavy_hit') a.playImpact(true, false);
+              else if (ev === 'spike') a.playImpact(true, true);
+              else if (ev === 'jump') a.playJump(false);
+              else if (ev === 'double_jump') a.playJump(true);
+              else if (ev === 'dodge') a.playDash();
+              else if (ev === 'special') a.playSpecial();
+              else if (ev === 'shield_block') a.playShieldDeflect();
+              else if (ev === 'shield_break') a.playParry();
+              else if (ev === 'prop_hit') a.playImpact(false, false);
+              else if (ev === 'prop_break') a.playImpact(true, false);
+              else if (ev === 'barrel_explode') a.playImpact(true, true);
+              else if (ev === 'pickup_collect') a.playPickup('dmg');
+              else if (ev === 'ko') a.playWaveTransition(true);
+              else if (ev === 'go') a.playWaveTransition(false);
+              else if (ev === 'finish') a.playSymphonicVictory();
+            }
           }
         }
 
@@ -542,227 +460,36 @@ export function VectorBrawlShell({
           saveBrawlRecords(nextRec);
           setRecords(nextRec);
           setWinnerSlot(st.winnerSlot);
-          setHudFighters(
-            st.fighters.map((f) => ({
-              slot: f.slot,
-              label: f.label,
-              archetype: f.archetype,
-              hex: f.hex,
-              percent: f.percent,
-              stocks: f.stocks,
-              eliminated: f.eliminated,
-              kos: f.kos,
-              spikes: f.spikes,
-              damageDealt: f.damageDealt,
-              shieldBroken: f.shieldBreakTimer > 0,
-              isCpu: f.isCpu,
-            })),
-          );
+          setHudFighters(buildHudSnap(st));
           setTimeout(() => {
             if (phaseRef.current === 'playing') setPhase('results');
           }, 1250);
         }
 
         // Throttled HUD sync.
-        hudTick += dt;
+        hudTick += rawDt;
         if (hudTick >= 0.06) {
           hudTick = 0;
           setTimeRemaining(st.timeRemaining);
-          setHudFighters(
-            st.fighters.map((f) => ({
-              slot: f.slot,
-              label: f.label,
-              archetype: f.archetype,
-              hex: f.hex,
-              percent: f.percent,
-              stocks: f.stocks,
-              eliminated: f.eliminated,
-              kos: f.kos,
-              spikes: f.spikes,
-              damageDealt: f.damageDealt,
-              shieldBroken: f.shieldBreakTimer > 0,
-              isCpu: f.isCpu,
-            })),
-          );
+          setHudFighters(buildHudSnap(st));
         }
 
-        // Render!
+        // Render scaled 1920x1080 Smash arena with parallax, props, destructibles, articulated animations & boss skins.
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const { w, h } = sizeRef.current;
-          // Backdrop sky.
-          const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-          bgGrad.addColorStop(0, st.stage.skyTop);
-          bgGrad.addColorStop(1, st.stage.skyBottom);
-          ctx.fillStyle = bgGrad;
-          ctx.fillRect(0, 0, w, h);
-
-          // Fit 1280×720 virtual stage cleanly inside viewport.
-          const scale = Math.min(w / BRAWL_WIDTH, h / BRAWL_HEIGHT);
-          const offX = (w - BRAWL_WIDTH * scale) * 0.5;
-          const offY = (h - BRAWL_HEIGHT * scale) * 0.5;
-          const sx = st.shakeAmp > 0 ? (Math.random() - 0.5) * st.shakeAmp * 2 : 0;
-          const sy = st.shakeAmp > 0 ? (Math.random() - 0.5) * st.shakeAmp * 2 : 0;
-
-          ctx.save();
-          ctx.translate(offX + sx, offY + sy);
-          ctx.scale(scale, scale);
-
-          // Background grid.
-          ctx.strokeStyle = st.stage.gridColor;
-          ctx.lineWidth = 1;
-          for (let gx = 0; gx <= BRAWL_WIDTH; gx += 80) {
-            ctx.beginPath();
-            ctx.moveTo(gx, 0);
-            ctx.lineTo(gx, BRAWL_HEIGHT);
-            ctx.stroke();
-          }
-          for (let gy = 0; gy <= BRAWL_HEIGHT; gy += 80) {
-            ctx.beginPath();
-            ctx.moveTo(0, gy);
-            ctx.lineTo(BRAWL_WIDTH, gy);
-            ctx.stroke();
-          }
-
-          // Subtle blast-zone corner danger frame.
-          ctx.strokeStyle = 'rgba(248, 113, 113, 0.22)';
-          ctx.setLineDash([12, 10]);
-          ctx.lineWidth = 2;
-          ctx.strokeRect(18, 18, BRAWL_WIDTH - 36, BRAWL_HEIGHT - 36);
-          ctx.setLineDash([]);
-
-          // Stage platforms.
-          for (const p of st.stage.platforms) {
-            ctx.save();
-            if (p.solid) {
-              const pg = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
-              pg.addColorStop(0, '#1e293b');
-              pg.addColorStop(1, '#090d16');
-              ctx.fillStyle = pg;
-              ctx.fillRect(p.x, p.y, p.w, p.h);
-              // Underside pillar silhouette.
-              ctx.fillStyle = 'rgba(9, 13, 22, 0.65)';
-              ctx.beginPath();
-              ctx.moveTo(p.x + 28, p.y + p.h);
-              ctx.lineTo(p.x + p.w - 28, p.y + p.h);
-              ctx.lineTo(p.x + p.w - 90, p.y + p.h + 190);
-              ctx.lineTo(p.x + 90, p.y + p.h + 190);
-              ctx.closePath();
-              ctx.fill();
-              ctx.strokeStyle = st.stage.accentHex;
-              ctx.lineWidth = 3;
-              ctx.shadowColor = st.stage.accentHex;
-              ctx.shadowBlur = 14;
-              ctx.beginPath();
-              ctx.moveTo(p.x, p.y);
-              ctx.lineTo(p.x + p.w, p.y);
-              ctx.stroke();
-            } else {
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-              ctx.fillRect(p.x, p.y, p.w, p.h);
-              ctx.strokeStyle = st.stage.accentHex;
-              ctx.lineWidth = 2.5;
-              ctx.shadowColor = st.stage.accentHex;
-              ctx.shadowBlur = 10;
-              ctx.beginPath();
-              ctx.moveTo(p.x, p.y);
-              ctx.lineTo(p.x + p.w, p.y);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-
-          // Blast-zone ring-out plasma beams.
-          for (const b of st.blasts) {
-            const t = b.life / b.maxLife;
-            ctx.save();
-            ctx.translate(b.x, b.y);
-            ctx.rotate(b.angle);
-            ctx.globalAlpha = t * 0.85;
-            const bg = ctx.createLinearGradient(0, 0, 520, 0);
-            bg.addColorStop(0, '#ffffff');
-            bg.addColorStop(0.25, b.color);
-            bg.addColorStop(1, 'transparent');
-            ctx.fillStyle = bg;
-            const bw = 20 + t * 88;
-            ctx.fillRect(0, -bw * 0.5, 520, bw);
-            ctx.restore();
-          }
-
-          // Fighters.
-          for (const f of st.fighters) drawFighter(ctx, f, st.elapsed);
-
-          // Projectiles.
-          for (const proj of st.projectiles) {
-            ctx.save();
-            ctx.fillStyle = '#ffffff';
-            ctx.shadowColor = proj.hex;
-            ctx.shadowBlur = 18;
-            ctx.beginPath();
-            ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = proj.hex;
-            ctx.lineWidth = 3.5;
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          // Particles.
-          for (const pt of st.particles) {
-            const alpha = Math.max(0, pt.life / pt.maxLife);
-            ctx.save();
-            ctx.globalAlpha = alpha;
-            if (pt.ring) {
-              ctx.strokeStyle = pt.color;
-              ctx.lineWidth = 4 * alpha;
-              ctx.beginPath();
-              ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-              ctx.stroke();
-            } else {
-              ctx.fillStyle = pt.color;
-              ctx.beginPath();
-              ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            ctx.restore();
-          }
-
-          // Giant callout banners.
-          const topBanner = st.banners[st.banners.length - 1];
-          if (topBanner) {
-            const t = topBanner.life / topBanner.maxLife;
-            ctx.save();
-            ctx.translate(BRAWL_WIDTH * 0.5, 195);
-            const pop = 1 + Math.max(0, (t - 0.72) * 1.1);
-            ctx.scale(pop, pop);
-            ctx.globalAlpha = Math.min(1, t * 2.1);
-            ctx.textAlign = 'center';
-            ctx.font = '900 84px ui-sans-serif, system-ui, sans-serif';
-            ctx.strokeStyle = '#020617';
-            ctx.lineWidth = 14;
-            ctx.strokeText(topBanner.text, 0, 0);
-            ctx.fillStyle = topBanner.color;
-            ctx.shadowColor = topBanner.color;
-            ctx.shadowBlur = 22;
-            ctx.fillText(topBanner.text, 0, 0);
-            if (topBanner.sub) {
-              ctx.shadowBlur = 8;
-              ctx.font = '800 22px ui-sans-serif, system-ui, sans-serif';
-              ctx.fillStyle = '#f8fafc';
-              ctx.fillText(topBanner.sub, 0, 34);
-            }
-            ctx.restore();
-          }
-
-          ctx.restore();
+          renderBrawlScene(ctx, st, w, h, calmShakeRef.current, bossSkinMapRef.current);
         }
       }
-      rafId = requestAnimationFrame(frame);
+      if (!cancelled) rafId = requestAnimationFrame(frame);
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [phase]);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [phase, buildHudSnap]);
 
   const updateSlot = (slotIdx: 0 | 1 | 2 | 3, patch: Partial<BrawlMatchConfig['slots'][number]>) => {
     setConfig((prev) => {
@@ -805,6 +532,25 @@ export function VectorBrawlShell({
               {Math.floor(timeRemaining / 60)}:{String(Math.ceil(timeRemaining % 60)).padStart(2, '0')}
             </span>
           )}
+          <CpuAutoPlayToggle
+            enabled={demoMode ? true : config.slots[0].kind === 'cpu'}
+            onToggle={handleToggleCpuAutoPlay}
+            compact
+            disabled={demoMode}
+            label="P1 CPU"
+          />
+          <button
+            type="button"
+            onClick={() => setCalmShake((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+              calmShake
+                ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
+                : 'border-slate-700 hover:border-slate-500 bg-slate-900 text-slate-300'
+            }`}
+            title="Toggle camera shake intensity"
+          >
+            {calmShake ? 'Shake: Off' : 'Shake: On'}
+          </button>
           <button
             type="button"
             onClick={() => setShowControls((v) => !v)}
@@ -866,17 +612,49 @@ export function VectorBrawlShell({
                             : 'bg-slate-900/75 border-slate-800 hover:border-slate-600'
                         }`}
                       >
-                        <svg viewBox="0 0 1280 720" className="w-full aspect-video rounded-md mb-2 bg-slate-950">
-                          <rect width="1280" height="720" fill={st.skyBottom} />
+                        <svg viewBox={`0 0 ${BRAWL_WIDTH} ${BRAWL_HEIGHT}`} className="w-full aspect-video rounded-md mb-2 bg-slate-950">
+                          <rect width={BRAWL_WIDTH} height={BRAWL_HEIGHT} fill={st.skyBottom} />
+                          {st.decor
+                            .filter((d) => d.kind === 'ring_gate')
+                            .map((d, idx) => (
+                              <circle
+                                key={`dg-${idx}`}
+                                cx={d.x}
+                                cy={d.y}
+                                r={d.w * 0.5}
+                                fill="none"
+                                stroke={d.tint ?? st.accentHex}
+                                strokeWidth="14"
+                                opacity="0.28"
+                              />
+                            ))}
                           {st.platforms.map((pl, idx) => (
                             <rect
                               key={idx}
                               x={pl.x}
                               y={pl.y}
                               width={pl.w}
-                              height={pl.solid ? pl.h + 24 : pl.h + 6}
+                              height={pl.solid ? pl.h + 32 : pl.h + 10}
                               fill={pl.solid ? st.accentHex : '#e2e8f0'}
-                              rx="6"
+                              rx="8"
+                            />
+                          ))}
+                          {st.destructibles.map((pr, idx) => (
+                            <rect
+                              key={`pr-${idx}`}
+                              x={pr.x}
+                              y={pr.y}
+                              width={pr.w}
+                              height={pr.h}
+                              fill={
+                                pr.kind === 'barrel'
+                                  ? '#fb923c'
+                                  : pr.kind === 'crystal'
+                                    ? '#e879f9'
+                                    : '#34d399'
+                              }
+                              opacity="0.85"
+                              rx="4"
                             />
                           ))}
                         </svg>
@@ -1040,6 +818,41 @@ export function VectorBrawlShell({
                             </select>
                           )}
                         </div>
+
+                        {/* Boss Skin Selector (zero-spoiler: prototype + unlocked bosses only) */}
+                        <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            <span className="flex items-center gap-1">
+                              <Crown className="w-3 h-3 text-amber-400" /> Boss Skin
+                            </span>
+                            <span className="text-slate-500">{bossRoster.length} unlocked</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/40"
+                              style={{
+                                backgroundColor:
+                                  (slot.bossSkinId && bossSkinMap.get(slot.bossSkinId)?.accentHex) || colorOpt.hex,
+                              }}
+                            />
+                            <select
+                              value={slot.bossSkinId ?? ''}
+                              onChange={(e) =>
+                                updateSlot(slot.slot, {
+                                  bossSkinId: e.target.value ? e.target.value : null,
+                                })
+                              }
+                              className="w-full bg-slate-900 border border-slate-700 hover:border-amber-400/60 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-100 cursor-pointer"
+                            >
+                              <option value="">Default ({arch.name})</option>
+                              {bossRoster.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}{b.isPrototype ? ' (Proto)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
                       </>
                     )}
                   </div>
@@ -1081,10 +894,13 @@ export function VectorBrawlShell({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-black tracking-wide" style={{ color: f.hex }}>
+                      <span className="text-xs font-black tracking-wide truncate flex items-center gap-1" style={{ color: f.hex }}>
+                        {f.bossSkinId && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
                         {f.label}
                       </span>
-                      <span className="text-[10px] text-slate-400 uppercase">{BRAWL_ARCHETYPES[f.archetype].name}</span>
+                      <span className="text-[10px] text-slate-400 uppercase truncate">
+                        {f.bossName ?? BRAWL_ARCHETYPES[f.archetype].name}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1 mt-1">
                       {Array.from({ length: Math.min(9, f.stocks) }).map((_, i) => (
@@ -1094,7 +910,8 @@ export function VectorBrawlShell({
                           style={{ backgroundColor: f.hex }}
                         />
                       ))}
-                      {f.shieldBroken && <Shield className="w-3 h-3 text-amber-300 ml-1" />}
+                      {f.overcharge && <Zap className="w-3.5 h-3.5 text-amber-300 ml-1" />}
+                      {f.shieldBroken && <Shield className="w-3 h-3 text-rose-400 ml-1" />}
                     </div>
                   </div>
                   <div
@@ -1140,14 +957,19 @@ export function VectorBrawlShell({
                       <span className="text-sm font-black text-slate-400 w-5">#{idx + 1}</span>
                       <span className="w-3 h-3 rounded-full" style={{ backgroundColor: f.hex }} />
                       <div>
-                        <div className="text-sm font-bold text-slate-100">
-                          {f.label} <span className="text-xs font-normal text-slate-400">· {BRAWL_ARCHETYPES[f.archetype].name}</span>
+                        <div className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
+                          {f.bossSkinId && <Crown className="w-3.5 h-3.5 text-amber-400" />}
+                          {f.label}{' '}
+                          <span className="text-xs font-normal text-slate-400">
+                            · {f.bossName ?? BRAWL_ARCHETYPES[f.archetype].name}
+                          </span>
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-4 text-xs tabular-nums">
                       <span className="text-slate-300"><Swords className="w-3 h-3 inline mr-1 text-sky-400" />{f.kos} KOs</span>
                       <span className="text-amber-300"><Trophy className="w-3 h-3 inline mr-1" />{f.spikes} Spikes</span>
+                      <span className="text-emerald-300">{f.propsBroken} Props</span>
                       <span className="text-rose-300 font-bold">{f.damageDealt}% DMG</span>
                     </div>
                   </div>

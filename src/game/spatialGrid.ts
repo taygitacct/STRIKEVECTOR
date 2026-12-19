@@ -1,7 +1,10 @@
 /**
- * Reusable zero-allocation-friendly 2D Spatial Hash Grid for high-density hordes (1,000+ entities).
- * Reuses internal bucket arrays across frames to avoid GC spikes during 60 FPS loops.
+ * Reusable zero-GC 2D Spatial Hash Grid for high-density hordes (1,000+ entities).
+ * Backed by `Int32SpatialHashGrid` (`src/sim/spatialHash.ts`) so rebuilds and
+ * queries avoid `Map` and bucket-array allocations during 60 FPS loops.
  */
+
+import { Int32SpatialHashGrid } from '../sim/spatialHash.ts';
 
 export interface SpatialPoint {
   x: number;
@@ -10,103 +13,81 @@ export interface SpatialPoint {
 
 export class SpatialHashGrid<T extends SpatialPoint> {
   public readonly cellSize: number;
-  private readonly invCellSize: number;
-  private readonly buckets = new Map<number, T[]>();
-  private readonly activeKeys: number[] = [];
+  private grid: Int32SpatialHashGrid;
+  private itemsRef: readonly T[] = [];
+  private xs: Float32Array;
+  private ys: Float32Array;
+  private readonly bucketCount = 2048;
 
-  constructor(cellSize = 96) {
+  constructor(cellSize = 96, initialCapacity = 2048) {
     this.cellSize = Math.max(16, cellSize);
-    this.invCellSize = 1 / this.cellSize;
+    const cap = Math.max(64, Math.floor(initialCapacity));
+    this.xs = new Float32Array(cap);
+    this.ys = new Float32Array(cap);
+    this.grid = new Int32SpatialHashGrid({
+      cellSize: this.cellSize,
+      entityCapacity: cap,
+      bucketCount: this.bucketCount,
+    });
   }
 
-  private hashCell(cx: number, cy: number): number {
-    // Shift signed coordinates into positive 16-bit halves for collision-free integer keys
-    // within [-32768, 32767] cells (at 96px cells, covers +/- 3.1M world pixels).
-    return ((cx + 32768) << 16) ^ (cy + 32768);
+  private ensureCapacity(required: number): void {
+    if (required <= this.xs.length) return;
+    let nextCap = this.xs.length;
+    while (nextCap < required) nextCap *= 2;
+    this.xs = new Float32Array(nextCap);
+    this.ys = new Float32Array(nextCap);
+    this.grid = new Int32SpatialHashGrid({
+      cellSize: this.cellSize,
+      entityCapacity: nextCap,
+      bucketCount: this.bucketCount,
+    });
   }
 
   public clear(): void {
-    for (let i = 0; i < this.activeKeys.length; i += 1) {
-      const bucket = this.buckets.get(this.activeKeys[i]!);
-      if (bucket) bucket.length = 0;
-    }
-    this.activeKeys.length = 0;
+    this.grid.clear();
+    this.itemsRef = [];
   }
 
   public rebuild(items: readonly T[]): void {
-    this.clear();
-    for (let i = 0; i < items.length; i += 1) {
+    const n = items.length;
+    this.ensureCapacity(n);
+    this.itemsRef = items;
+    const xs = this.xs;
+    const ys = this.ys;
+    for (let i = 0; i < n; i += 1) {
       const item = items[i]!;
-      const cx = Math.floor(item.x * this.invCellSize);
-      const cy = Math.floor(item.y * this.invCellSize);
-      const key = this.hashCell(cx, cy);
-      let bucket = this.buckets.get(key);
-      if (!bucket) {
-        bucket = [];
-        this.buckets.set(key, bucket);
-      }
-      if (bucket.length === 0) {
-        this.activeKeys.push(key);
-      }
-      bucket.push(item);
+      xs[i] = item.x;
+      ys[i] = item.y;
     }
+    this.grid.rebuildFromArrays(n, xs, ys);
   }
 
-  /** Invoke callback for every entity in cells overlapping the circle (x, y, radius). */
+  /** Collect every entity in cells overlapping the circle `(x, y, radius)` into `out`. */
   public queryRadius(x: number, y: number, radius: number, out: T[] = []): T[] {
     out.length = 0;
-    const minCx = Math.floor((x - radius) * this.invCellSize);
-    const maxCx = Math.floor((x + radius) * this.invCellSize);
-    const minCy = Math.floor((y - radius) * this.invCellSize);
-    const maxCy = Math.floor((y + radius) * this.invCellSize);
-    const rSq = radius * radius;
-
-    for (let cy = minCy; cy <= maxCy; cy += 1) {
-      for (let cx = minCx; cx <= maxCx; cx += 1) {
-        const bucket = this.buckets.get(this.hashCell(cx, cy));
-        if (!bucket || bucket.length === 0) continue;
-        for (let i = 0; i < bucket.length; i += 1) {
-          const item = bucket[i]!;
-          const dx = item.x - x;
-          const dy = item.y - y;
-          if (dx * dx + dy * dy <= rSq) {
-            out.push(item);
-          }
-        }
-      }
-    }
+    const items = this.itemsRef;
+    if (items.length === 0) return out;
+    this.grid.forEachInRadius(x, y, radius, this.xs, this.ys, (idx) => {
+      out.push(items[idx]!);
+    });
     return out;
   }
 
-  /** Find nearest entity within maxRadius without scanning the full horde array. */
+  /** Find nearest entity within `maxRadius` without scanning the full horde array. */
   public findNearest(x: number, y: number, maxRadius: number): T | null {
-    const minCx = Math.floor((x - maxRadius) * this.invCellSize);
-    const maxCx = Math.floor((x + maxRadius) * this.invCellSize);
-    const minCy = Math.floor((y - maxRadius) * this.invCellSize);
-    const maxCy = Math.floor((y + maxRadius) * this.invCellSize);
-    let best: T | null = null;
-    let bestDistSq = maxRadius * maxRadius;
-
-    for (let cy = minCy; cy <= maxCy; cy += 1) {
-      for (let cx = minCx; cx <= maxCx; cx += 1) {
-        const bucket = this.buckets.get(this.hashCell(cx, cy));
-        if (!bucket || bucket.length === 0) continue;
-        for (let i = 0; i < bucket.length; i += 1) {
-          const item = bucket[i]!;
-          const dx = item.x - x;
-          const dy = item.y - y;
-          const dSq = dx * dx + dy * dy;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            best = item;
-          }
-        }
-      }
-    }
-    return best;
+    const items = this.itemsRef;
+    if (items.length === 0) return null;
+    const idx = this.grid.findNearest(x, y, maxRadius, this.xs, this.ys);
+    return idx >= 0 ? (items[idx] ?? null) : null;
   }
 
   public getActiveBucketCount(): number {
-    return this.activeKeys.length;
+    const heads = this.grid.cellHead;
+    let active = 0;
+    for (let i = 0; i < heads.length; i += 1) {
+      if (heads[i] !== -1) active += 1;
+    }
+    return active;
   }
 }

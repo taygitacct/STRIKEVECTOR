@@ -24,6 +24,7 @@ import {
 } from '../game/sideScrollEngine';
 import { formatSpeedrunTime } from '../game/sideScrollLogic';
 import type { MegaSonicHeroId } from '../game/types';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 
 interface SideScrollShellProps {
   heroId: MegaSonicHeroId;
@@ -31,6 +32,7 @@ interface SideScrollShellProps {
   startStage: number;
   audio: AudioEngine | null;
   muted: boolean;
+  demoMode?: boolean;
   onToggleMute: () => void;
   onNextTrack: () => void;
   onBossCompendiumUpdated?: () => void;
@@ -43,6 +45,7 @@ export function SideScrollShell({
   startStage,
   audio,
   muted,
+  demoMode = false,
   onToggleMute,
   onNextTrack,
   onBossCompendiumUpdated,
@@ -51,6 +54,9 @@ export function SideScrollShell({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<SideScrollEngine | null>(null);
   const [runNonce, setRunNonce] = useState(0);
+  const [activeHeroId, setActiveHeroId] = useState<MegaSonicHeroId>(heroId);
+  const [calmShake, setCalmShake] = useState(false);
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [hud, setHud] = useState<SideScrollHudSnapshot | null>(null);
   const [weaponWheelOpen, setWeaponWheelOpen] = useState(false);
 
@@ -58,6 +64,18 @@ export function SideScrollShell({
   const onBossUpdatedRef = useRef(onBossCompendiumUpdated);
   audioRef.current = audio;
   onBossUpdatedRef.current = onBossCompendiumUpdated;
+
+  useEffect(() => {
+    setActiveHeroId(heroId);
+  }, [heroId]);
+
+  useEffect(() => {
+    engineRef.current?.setCalmShake(calmShake);
+  }, [calmShake]);
+
+  useEffect(() => {
+    engineRef.current?.setCpuControl(cpuEnabled);
+  }, [cpuEnabled]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,7 +95,7 @@ export function SideScrollShell({
 
     const engine = new SideScrollEngine({
       canvas,
-      heroId,
+      heroId: activeHeroId,
       difficulty,
       startStage,
       audio: audioRef.current,
@@ -88,6 +106,8 @@ export function SideScrollShell({
         onBossUpdatedRef.current?.();
       },
     });
+    engine.setCalmShake(calmShake);
+    engine.setCpuControl(cpuEnabled);
     engineRef.current = engine;
     document.body.dataset.state = 'playing';
 
@@ -95,7 +115,8 @@ export function SideScrollShell({
       engine.destroy();
       engineRef.current = null;
     };
-  }, [runNonce, heroId, difficulty, startStage]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runNonce, activeHeroId, difficulty, startStage]);
 
   // Mirror simulation state onto body dataset for state parity
   useEffect(() => {
@@ -286,11 +307,27 @@ export function SideScrollShell({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg bg-[#0b1120]/85 border border-slate-700/80 px-3 py-1.5 text-center shadow-lg">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                <div className="w-64 sm:w-72 rounded-lg bg-[#0b1120]/85 border border-slate-700/80 px-3 py-1.5 text-center shadow-lg space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300 truncate">
                     Act {hud.stageNumber} / {hud.totalStages} · {hud.stageTitle}
                   </div>
                   <div className="text-[11px] text-slate-300 truncate">{hud.stageSubtitle}</div>
+                  <div className="space-y-0.5 pt-0.5">
+                    <div className="h-1.5 w-full rounded bg-slate-950 border border-slate-800 overflow-hidden">
+                      <div
+                        className="h-full transition-[width] duration-100"
+                        style={{
+                          width: `${Math.round(hud.stageProgress * 100)}%`,
+                          backgroundColor: hud.accentHex,
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-400">
+                      <span>START</span>
+                      <span>{Math.round(hud.stageProgress * 100)}% TO BOSS GATE</span>
+                      <span className="text-rose-300">BOSS</span>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -380,6 +417,28 @@ export function SideScrollShell({
                     </span>
                   </button>
                 )}
+                <CpuAutoPlayToggle
+                  enabled={cpuEnabled}
+                  onToggle={setCpuEnabled}
+                  disabled={demoMode}
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setCalmShake((prev) => !prev);
+                  }}
+                  aria-label={calmShake ? 'Enable Screen Shake' : 'Reduce Screen Shake'}
+                  title={calmShake ? 'Screen Shake: Off (Calm)' : 'Screen Shake: On'}
+                  className={`h-8 px-2 flex items-center gap-1 rounded-lg bg-[#0b1120]/90 border text-[11px] font-semibold cursor-pointer ${
+                    calmShake
+                      ? 'border-emerald-500/70 text-emerald-300'
+                      : 'border-slate-700 hover:border-sky-400 text-slate-200'
+                  }`}
+                >
+                  <span>{calmShake ? 'Calm Shake' : 'Shake On'}</span>
+                </button>
                 <button
                   type="button"
                   tabIndex={-1}
@@ -442,6 +501,8 @@ export function SideScrollShell({
               <span>Esc / P Pause</span>
             </div>
             <div className="bg-[#0b1120]/75 border border-slate-800/90 rounded-md px-2.5 py-1 font-mono-num text-amber-200 flex items-center gap-2.5">
+              <span>Props: {hud.propsBroken}</span>
+              <span className="text-slate-600" aria-hidden="true">·</span>
               <span>Coins: {hud.coinsCollected}</span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span>Bosses Slain: {hud.bossesSlain} / {hud.totalStages}</span>
@@ -563,6 +624,27 @@ export function SideScrollShell({
             </div>
 
             <div className="space-y-2">
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center">
+                  Switch Hero (Starts New Run)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['mega', 'sonic'] as MegaSonicHeroId[]).map((hid) => (
+                    <button
+                      key={hid}
+                      type="button"
+                      onClick={() => setActiveHeroId(hid)}
+                      className={`py-1.5 px-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                        activeHeroId === hid
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {hid === 'mega' ? 'Mega Striker' : 'Sonic Dasher'}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => engineRef.current?.togglePause()}
@@ -628,7 +710,7 @@ export function SideScrollShell({
                   }`}
                 >
                   {hud.victory ? <Trophy className="w-3.5 h-3.5" /> : <Flame className="w-3.5 h-3.5" />}
-                  {hud.victory ? 'All 203 Boss Stages Conquered!' : 'Speedrun Terminated'}
+                  {hud.victory ? `All ${hud.totalStages} Boss Stages Conquered!` : 'Speedrun Terminated'}
                 </p>
                 <h2 className="font-display text-3xl font-extrabold text-white mt-0.5">
                   {hud.victory ? 'BOSS RUSH VICTORY' : 'RUN OVER'}
@@ -676,6 +758,26 @@ export function SideScrollShell({
                 Fastest Stage:{' '}
                 {hud.fastestStageSec > 0 ? formatSpeedrunTime(hud.fastestStageSec) : '--'}
               </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(['mega', 'sonic'] as MegaSonicHeroId[]).map((hid) => (
+                <button
+                  key={hid}
+                  type="button"
+                  onClick={() => {
+                    setActiveHeroId(hid);
+                    setRunNonce((n) => n + 1);
+                  }}
+                  className={`py-2 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                    activeHeroId === hid
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {hid === 'mega' ? 'Run as Mega Striker' : 'Run as Sonic Dasher'}
+                </button>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

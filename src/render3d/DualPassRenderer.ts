@@ -18,12 +18,18 @@ import { Container, Graphics, Text, TextureStyle, WebGLRenderer as PixiWebGLRend
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import lightingPresetsRaw from '../data/lighting-presets.json';
+import cameraPresetsRaw from '../data/camera-presets.json';
 import {
-  CANONICAL_CAMERA_PRESETS,
   type AccessibilityLutId,
   type CameraPreset,
   type CameraPresetId,
 } from '../sim/contracts';
+import {
+  CameraChoreographyRig,
+  type CameraArenaBounds,
+  type CameraRigOutput,
+  type HitstopWeight,
+} from '../sim/cameraRig';
 import {
   TOD_BAND_CENTERS_HOURS,
   getHd2dPostFxTierBudget,
@@ -34,9 +40,11 @@ import {
   type ResolvedLightingState,
 } from '../sim/lightingMath';
 import type { TodOverrideId } from '../rendering/renderEdition';
+import { renderLetterboxBars } from '../hud2d/pixelHudPrimitives';
 import { Hd2dPostProcessing } from './Hd2dPostProcessing';
 
 const LIGHTING_LIBRARY = lightingPresetsRaw as unknown as LightingPresetLibrary;
+const CAMERA_PRESETS = (cameraPresetsRaw as unknown as { presets: Record<CameraPresetId, CameraPreset> }).presets;
 
 const MAX_LANTERN_POOL = 8;
 const _tmpSky = new THREE.Color();
@@ -44,6 +52,7 @@ const _tmpGround = new THREE.Color();
 const _tmpSun = new THREE.Color();
 const _tmpFog = new THREE.Color();
 const _tmpLantern = new THREE.Color();
+const _tmpBg = new THREE.Color();
 
 export function detectSoftwareWebGL(): boolean {
   try {
@@ -94,13 +103,17 @@ export class DualPassRenderer {
   private lanternCoords: Array<[number, number, number]> = [];
   private pixiRenderer: PixiWebGLRenderer | null = null;
   private readonly hudStage = new Container();
+  private readonly letterboxGraphics = new Graphics();
   private readonly hudBg = new Graphics();
   private readonly hudTitleText: Text;
   private readonly hudSubText: Text;
   private readonly hudStatsText: Text;
   private readonly envTexture: THREE.Texture | null;
 
-  private activePreset: CameraPreset = CANONICAL_CAMERA_PRESETS.explore_town;
+  private activePreset: CameraPreset = CAMERA_PRESETS.explore_town;
+  private readonly cameraRig = new CameraChoreographyRig(CAMERA_PRESETS.explore_town);
+  private currentRigDofBlurScale = CAMERA_PRESETS.explore_town.dofEnabled ? CAMERA_PRESETS.explore_town.dofBlurScale : 0;
+  private lastLetterboxRatio = -1;
   private tier: Hd2dPostFxTierId = 'balanced';
   private reducedFlashing = false;
   private todOverride: TodOverrideId = 'auto';
@@ -115,18 +128,19 @@ export class DualPassRenderer {
   private currentPracticalMultiplier = 0.0;
   private currentLanternHex = '#ff9e42';
   private currentMinSpriteAmbient = 0.44;
-  private currentExposure = 1.05;
+  private currentExposure = 0.92;
   private currentFogColor = new THREE.Color('#bfd6ea');
-  private currentFogDensity = 0.014;
+  private currentFogDensity = 0.012;
   private currentSunColor = new THREE.Color('#fff6e5');
-  private currentSunIntensity = 2.0;
+  private currentSunIntensity = 1.45;
   private currentHemiSky = new THREE.Color('#99c9ff');
   private currentHemiGround = new THREE.Color('#55624a');
-  private currentHemiIntensity = 1.0;
+  private currentHemiIntensity = 0.62;
   private currentVignetteStrength = 0.24;
-  private currentBloomIntensity = 0.35;
-  private currentContrast = 1.03;
-  private currentSaturation = 1.04;
+  private currentBloomIntensity = 0.16;
+  private currentBloomThreshold = 1.3;
+  private currentContrast = 1.04;
+  private currentSaturation = 1.06;
   private currentShadowTint = '#1d2740';
   private currentHighlightTint = '#fff0d6';
   private currentBand = 'day';
@@ -199,12 +213,14 @@ export class DualPassRenderer {
     this.scene.background = new THREE.Color('#bfd6ea');
     this.scene.fog = new THREE.FogExp2('#bfd6ea', 0.014);
 
-    // Procedural RoomEnvironment reflections for metallic lamp posts & roofs
+    // Subtle procedural RoomEnvironment reflections for metallic lamp posts & water
+    // (kept well below 1.0 so bright studio softboxes never wash out matte walls/paths/sprites)
     let envTex: THREE.Texture | null = null;
     try {
       const pmrem = new THREE.PMREMGenerator(this.threeRenderer);
       envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       this.scene.environment = envTex;
+      this.scene.environmentIntensity = 0.2;
       pmrem.dispose();
     } catch {
       envTex = null;
@@ -283,7 +299,7 @@ export class DualPassRenderer {
       style: { fontFamily: 'monospace', fontSize: 11, fill: 0x7dd3fc },
     });
 
-    this.hudStage.addChild(this.hudBg, this.hudTitleText, this.hudSubText, this.hudStatsText);
+    this.hudStage.addChild(this.letterboxGraphics, this.hudBg, this.hudTitleText, this.hudSubText, this.hudStatsText);
     this.applyResolvedLightingImmediate();
     this.layoutHud();
   }
@@ -316,9 +332,21 @@ export class DualPassRenderer {
   }
 
   public setCameraPreset(presetId: CameraPresetId): void {
-    this.activePreset = CANONICAL_CAMERA_PRESETS[presetId];
-    this.camera.fov = this.activePreset.fovDeg;
-    this.camera.updateProjectionMatrix();
+    const preset = CAMERA_PRESETS[presetId] ?? CAMERA_PRESETS.explore_town;
+    this.activePreset = preset;
+    this.cameraRig.setTargetPreset(preset);
+  }
+
+  public setShakeScale(scale: number): void {
+    this.cameraRig.setShakeScale(scale);
+  }
+
+  public addTrauma(amount: number): void {
+    this.cameraRig.addTrauma(amount);
+  }
+
+  public triggerHitstop(weight: HitstopWeight): void {
+    this.cameraRig.triggerHitstop(weight);
   }
 
   public setTimeOfDayOverride(tod: TodOverrideId): void {
@@ -376,7 +404,8 @@ export class DualPassRenderer {
     this.camPivotX = x;
     this.camPivotY = y;
     this.camPivotZ = z;
-    this.applyCameraTransform();
+    this.cameraRig.snapTo(x, y, z, this.activePreset);
+    this.applyCameraRigOutput(this.cameraRig.output);
   }
 
   private getTargetClockHour(): number {
@@ -416,6 +445,7 @@ export class DualPassRenderer {
     this.currentLanternHex = p.practicalLights.lanternColor;
     this.currentMinSpriteAmbient = p.readabilityFloor.minSpriteAmbient;
     this.currentBloomIntensity = p.bloom.intensity;
+    this.currentBloomThreshold = p.bloom.luminanceThreshold;
     this.currentContrast = p.grading.contrast;
     this.currentSaturation = p.grading.saturation;
     this.currentShadowTint = p.grading.shadowTint;
@@ -459,6 +489,11 @@ export class DualPassRenderer {
       blend,
     );
     this.currentBloomIntensity = THREE.MathUtils.lerp(this.currentBloomIntensity, p.bloom.intensity, blend);
+    this.currentBloomThreshold = THREE.MathUtils.lerp(
+      this.currentBloomThreshold,
+      p.bloom.luminanceThreshold,
+      blend,
+    );
     this.currentContrast = THREE.MathUtils.lerp(this.currentContrast, p.grading.contrast, blend);
     this.currentSaturation = THREE.MathUtils.lerp(this.currentSaturation, p.grading.saturation, blend);
     this.currentShadowTint = p.grading.shadowTint;
@@ -536,19 +571,27 @@ export class DualPassRenderer {
   }
 
   private pushLightingToScene(elapsedSec: number): void {
+    const isIndoor = this.biomeId === 'dungeon';
     this.sunLight.color.copy(this.currentSunColor);
     this.sunLight.intensity = this.currentSunIntensity;
     this.hemiLight.color.copy(this.currentHemiSky);
     this.hemiLight.groundColor.copy(this.currentHemiGround);
     this.hemiLight.intensity = this.currentHemiIntensity;
     this.threeRenderer.toneMappingExposure = this.currentExposure;
+    this.scene.environmentIntensity = isIndoor
+      ? 0.1
+      : Math.min(0.24, Math.max(0.12, this.currentSunIntensity * 0.15));
 
+    _tmpBg.copy(this.currentFogColor);
+    if (isIndoor) {
+      _tmpBg.multiplyScalar(0.24);
+    }
     if (this.scene.background && 'copy' in this.scene.background) {
-      (this.scene.background as THREE.Color).copy(this.currentFogColor);
+      (this.scene.background as THREE.Color).copy(_tmpBg);
     }
     if (this.scene.fog && this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(this.currentFogColor);
-      this.scene.fog.density = this.currentFogDensity;
+      this.scene.fog.color.copy(_tmpBg);
+      this.scene.fog.density = isIndoor ? Math.min(0.006, this.currentFogDensity) : this.currentFogDensity;
     }
 
     // Warm organic flicker on active pooled streetlamp lights (calm under reducedFlashing)
@@ -562,50 +605,60 @@ export class DualPassRenderer {
       light.intensity = 4.6 * this.currentPracticalMultiplier * flicker;
     }
 
-    // Push unified post-FX params (bloom clamped at threshold 1.0, ACES in OutputPass)
+    // Push unified post-FX params (bloom clamped above sunlit surfaces, ACES in OutputPass)
     const lutSpec = LIGHTING_LIBRARY.luts[this.lutId] ?? LIGHTING_LIBRARY.luts.standard_hd2d;
     const stormVig = this.stormActive ? (this.reducedFlashing ? 0.36 : 0.56) : this.currentVignetteStrength;
     this.postFx.applyFrameParams({
       bloomBaseIntensity: this.currentBloomIntensity,
+      bloomThreshold: this.currentBloomThreshold,
       activeHdrEmitters: Math.min(20, this.lanternCoords.length),
       contrast: this.currentContrast,
       saturation: this.currentSaturation,
       shadowTintHex: this.currentShadowTint,
       highlightTintHex: this.currentHighlightTint,
       lutSpec,
-      cameraDofBlurScale: this.activePreset.dofEnabled ? this.activePreset.dofBlurScale : 0,
+      cameraDofBlurScale: this.currentRigDofBlurScale,
       vignetteStrength: stormVig,
       vignetteColorHex: this.stormActive ? '#231338' : '#090d1a',
       dofFocusY: 0.48,
     });
   }
 
-  public updateCamera(targetX: number, targetY: number, targetZ: number, dt: number): void {
-    const k = this.activePreset.springStiffness;
-    this.camPivotX = THREE.MathUtils.damp(this.camPivotX, targetX, k, dt);
-    this.camPivotY = THREE.MathUtils.damp(this.camPivotY, targetY, k, dt);
-    this.camPivotZ = THREE.MathUtils.damp(this.camPivotZ, targetZ, k, dt);
-    this.applyCameraTransform();
+  public updateCamera(
+    targetX: number,
+    targetY: number,
+    targetZ: number,
+    dt: number,
+    bounds?: CameraArenaBounds,
+  ): CameraRigOutput {
+    const out = this.cameraRig.step(targetX, targetY, targetZ, dt, bounds);
+    this.camPivotX = out.pivotX;
+    this.camPivotY = out.pivotY;
+    this.camPivotZ = out.pivotZ;
+    this.currentRigDofBlurScale = out.dofBlurScale;
+    this.applyCameraRigOutput(out);
+    return out;
   }
 
-  private applyCameraTransform(): void {
-    const p = this.activePreset;
-    const pitch = THREE.MathUtils.degToRad(p.pitchDeg);
-    const yaw = THREE.MathUtils.degToRad(p.yawDeg);
-    const horiz = Math.cos(pitch) * p.distance;
-    const lx = this.camPivotX + p.lookOffset[0];
-    const ly = this.camPivotY + p.lookOffset[1];
-    const lz = this.camPivotZ + p.lookOffset[2];
-    this.camera.position.set(
-      lx + Math.sin(yaw) * horiz,
-      ly + Math.sin(pitch) * p.distance,
-      lz + Math.cos(yaw) * horiz,
-    );
-    this.camera.lookAt(lx, ly, lz);
+  private applyCameraRigOutput(out: CameraRigOutput): void {
+    if (Math.abs(this.camera.fov - out.fovDeg) > 0.01) {
+      this.camera.fov = out.fovDeg;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Apply shaken camera position while locking lookAt/DoF focus/sun to unshaken pivot.
+    this.camera.position.set(out.camX, out.camY, out.camZ);
+    this.camera.lookAt(out.pivotX, out.pivotY, out.pivotZ);
+
+    // Draw crisp Pass 2 cinema letterbox bars only when ratio changes.
+    if (Math.abs(out.letterboxRatio - this.lastLetterboxRatio) > 0.001) {
+      this.lastLetterboxRatio = out.letterboxRatio;
+      renderLetterboxBars(this.letterboxGraphics, this.width, this.height, out.letterboxRatio);
+    }
 
     // Position directional sun along resolved elevation/azimuth arc anchored to 0.5-unit grid
-    const sx = Math.round(lx * 2) * 0.5;
-    const sz = Math.round(lz * 2) * 0.5;
+    const sx = Math.round(out.pivotX * 2) * 0.5;
+    const sz = Math.round(out.pivotZ * 2) * 0.5;
     const elevRad = THREE.MathUtils.degToRad(Math.max(12, this.appliedSunElev > -100 ? this.appliedSunElev : 42));
     const azimRad = THREE.MathUtils.degToRad(this.appliedSunAzim > -100 ? this.appliedSunAzim : 135);
     const sunDist = 30;
@@ -669,6 +722,8 @@ export class DualPassRenderer {
     if (this.pixiRenderer) {
       this.pixiRenderer.resize(w, h, dpr);
     }
+    renderLetterboxBars(this.letterboxGraphics, w, h, this.cameraRig.output.letterboxRatio);
+    this.lastLetterboxRatio = this.cameraRig.output.letterboxRatio;
     this.layoutHud();
   }
 

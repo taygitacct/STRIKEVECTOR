@@ -22,15 +22,24 @@ import {
   type PvpTurnAction,
 } from '../game/vectormonPvpLogic';
 
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+
 interface VectormonPvpShellProps {
   audio: AudioEngine | null;
   reducedFlashing?: boolean;
   onExit: () => void;
+  demoMode?: boolean;
 }
 
 type BattleUiStep = 'setup' | 'p1_pick' | 'handoff' | 'p2_pick' | 'resolving' | 'finished';
 
-export function VectormonPvpShell({ audio, reducedFlashing = false, onExit }: VectormonPvpShellProps) {
+export function VectormonPvpShell({
+  audio,
+  reducedFlashing = false,
+  onExit,
+  demoMode = false,
+}: VectormonPvpShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const presets = useMemo(() => buildPvpPresets(), []);
   const savedGame = useMemo(() => loadVectormonSave(), []);
   const savedParty = savedGame?.party ?? [];
@@ -157,6 +166,73 @@ export function VectormonPvpShell({ audio, reducedFlashing = false, onExit }: Ve
     }
   };
 
+  // Auto-start random preset exhibition in Demo Mode
+  const demoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!demoMode || demoStartedRef.current || presets.length < 2) return;
+    demoStartedRef.current = true;
+    const i1 = Math.floor(Math.random() * presets.length);
+    const i2 = (i1 + 1 + Math.floor(Math.random() * (presets.length - 1))) % presets.length;
+    const pr1 = presets[i1]!;
+    const pr2 = presets[i2]!;
+    setP1Source(pr1.id);
+    setP2Source(pr2.id);
+    const next = createPvpBattleState(
+      `AI · ${pr1.trainer}`,
+      instantiatePresetParty(pr1, 'p1'),
+      `AI · ${pr2.trainer}`,
+      instantiatePresetParty(pr2, 'p2'),
+    );
+    setBattle(next);
+    setPendingP1(null);
+    setShowSwitchMenu(false);
+    setStep('p1_pick');
+  }, [demoMode, presets]);
+
+  // CPU Auto-Play: drive both sides smoothly through turns and rematches.
+  useEffect(() => {
+    if (!cpuEnabled || !battle) return;
+    if (step === 'p1_pick') {
+      const id = window.setTimeout(() => {
+        const p1Act = choosePvpAiAction(
+          battle.p1Party,
+          battle.p1ActiveIdx,
+          battle.p2Party[battle.p2ActiveIdx]!,
+        );
+        const p2Act = choosePvpAiAction(
+          battle.p2Party,
+          battle.p2ActiveIdx,
+          battle.p1Party[battle.p1ActiveIdx]!,
+        );
+        executeTurn(p1Act, p2Act);
+      }, 950);
+      return () => window.clearTimeout(id);
+    }
+    if (step === 'finished') {
+      const id = window.setTimeout(() => {
+        if (demoMode && presets.length >= 2) {
+          const i1 = Math.floor(Math.random() * presets.length);
+          const i2 = (i1 + 1 + Math.floor(Math.random() * (presets.length - 1))) % presets.length;
+          const pr1 = presets[i1]!;
+          const pr2 = presets[i2]!;
+          const next = createPvpBattleState(
+            `AI · ${pr1.trainer}`,
+            instantiatePresetParty(pr1, 'p1'),
+            `AI · ${pr2.trainer}`,
+            instantiatePresetParty(pr2, 'p2'),
+          );
+          setBattle(next);
+          setPendingP1(null);
+          setShowSwitchMenu(false);
+          setStep('p1_pick');
+        } else {
+          startBattle();
+        }
+      }, 2100);
+      return () => window.clearTimeout(id);
+    }
+  }, [cpuEnabled, battle, step, demoMode, presets]);
+
   // Crisp pixel-art canvas renderer for active battle matchup
   useEffect(() => {
     if (!battle || step === 'setup') return;
@@ -263,6 +339,12 @@ export function VectormonPvpShell({ audio, reducedFlashing = false, onExit }: Ve
           </h1>
         </div>
         <div className="flex items-center gap-3 text-xs font-mono text-slate-300">
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <Trophy className="w-3.5 h-3.5 text-amber-400" />
           <span>
             P1 {records.p1Wins} — {records.p2Wins} P2/AI ({records.matches})

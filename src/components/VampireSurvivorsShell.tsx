@@ -49,12 +49,14 @@ import {
   type VsRenderMode,
 } from '../game/vsRenderMode';
 import { VsTacticalMap } from './VsTacticalMap';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 
 type VsMenuScreen = 'home' | 'characters' | 'stages' | 'powerups' | 'grimoire';
 
 interface VampireSurvivorsShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  demoMode?: boolean;
   onToggleMute: () => void;
   musicTrackTitle?: string;
   onNextTrack: () => void;
@@ -71,6 +73,7 @@ function formatClock(sec: number): string {
 export function VampireSurvivorsShell({
   audio,
   muted,
+  demoMode = false,
   onToggleMute,
   musicTrackTitle,
   onNextTrack,
@@ -80,7 +83,8 @@ export function VampireSurvivorsShell({
   const [saveState, setSaveState] = useState<VsSaveState>(() => loadVsSave());
   const [compendium, setCompendium] = useState<BossCompendiumState>(() => loadBossCompendium());
   const [menuScreen, setMenuScreen] = useState<VsMenuScreen>('home');
-  const [inRun, setInRun] = useState(false);
+  const [inRun, setInRun] = useState(() => demoMode);
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [runNonce, setRunNonce] = useState(0);
   const [charFilter, setCharFilter] = useState<string>('all');
   const [charQuery, setCharQuery] = useState('');
@@ -205,6 +209,7 @@ export function VampireSurvivorsShell({
         onBossCompendiumUpdatedRef.current?.();
       },
     });
+    engine.setCpuControl(cpuEnabled);
     engineRef.current = engine;
 
     return () => {
@@ -212,7 +217,12 @@ export function VampireSurvivorsShell({
       engineRef.current = null;
       setSaveState(loadVsSave());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inRun, runNonce]);
+
+  useEffect(() => {
+    engineRef.current?.setCpuControl(cpuEnabled);
+  }, [cpuEnabled]);
 
   const menuScreenRef = useRef<VsMenuScreen>(menuScreen);
   menuScreenRef.current = menuScreen;
@@ -473,6 +483,11 @@ export function VampireSurvivorsShell({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <CpuAutoPlayToggle
+                  enabled={cpuEnabled}
+                  onToggle={setCpuEnabled}
+                  disabled={demoMode}
+                />
                 <button
                   type="button"
                   onClick={onNextTrack}

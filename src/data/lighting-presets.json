@@ -7,7 +7,7 @@
       "timeBand": "morning",
       "sun": {
         "color": "#ffd3a8",
-        "intensity": 1.65,
+        "intensity": 1.25,
         "azimuthDeg": 78,
         "elevationDeg": 27,
         "castShadow": true
@@ -15,12 +15,12 @@
       "hemisphere": {
         "skyColor": "#8fb8e6",
         "groundColor": "#4a5240",
-        "intensity": 0.92
+        "intensity": 0.58
       },
       "fog": {
         "type": "FogExp2",
         "color": "#cfd7e3",
-        "density": 0.017
+        "density": 0.015
       },
       "practicalLights": {
         "lanternColor": "#ffb15e",
@@ -30,20 +30,20 @@
         "maxPointLights": 6
       },
       "grading": {
-        "exposure": 1.05,
-        "contrast": 1.03,
-        "saturation": 1.04,
+        "exposure": 0.94,
+        "contrast": 1.04,
+        "saturation": 1.05,
         "lutStrength": 0.35,
         "shadowTint": "#2b3248",
         "highlightTint": "#ffe8cc"
       },
       "bloom": {
-        "luminanceThreshold": 1.0,
-        "intensity": 0.36
+        "luminanceThreshold": 1.25,
+        "intensity": 0.24
       },
       "readabilityFloor": {
         "minSpriteAmbient": 0.44,
-        "playerRimLightIntensity": 0.16
+        "playerRimLightIntensity": 0.14
       }
     },
     "day": {
@@ -52,7 +52,7 @@
       "timeBand": "day",
       "sun": {
         "color": "#fff6e5",
-        "intensity": 2.05,
+        "intensity": 1.45,
         "azimuthDeg": 135,
         "elevationDeg": 55,
         "castShadow": true
@@ -60,12 +60,12 @@
       "hemisphere": {
         "skyColor": "#99c9ff",
         "groundColor": "#55624a",
-        "intensity": 1.02
+        "intensity": 0.62
       },
       "fog": {
         "type": "FogExp2",
         "color": "#bfd6ea",
-        "density": 0.014
+        "density": 0.012
       },
       "practicalLights": {
         "lanternColor": "#ffc266",
@@ -75,20 +75,20 @@
         "maxPointLights": 4
       },
       "grading": {
-        "exposure": 1.02,
-        "contrast": 1.02,
+        "exposure": 0.92,
+        "contrast": 1.04,
         "saturation": 1.06,
         "lutStrength": 0.2,
         "shadowTint": "#253042",
         "highlightTint": "#fff5e0"
       },
       "bloom": {
-        "luminanceThreshold": 1.0,
-        "intensity": 0.28
+        "luminanceThreshold": 1.3,
+        "intensity": 0.16
       },
       "readabilityFloor": {
         "minSpriteAmbient": 0.46,
-        "playerRimLightIntensity": 0.12
+        "playerRimLightIntensity": 0.08
       }
     },
     "dusk": {
@@ -97,7 +97,7 @@
       "timeBand": "dusk",
       "sun": {
         "color": "#ff9452",
-        "intensity": 1.48,
+        "intensity": 1.15,
         "azimuthDeg": 248,
         "elevationDeg": 19,
         "castShadow": true
@@ -105,12 +105,12 @@
       "hemisphere": {
         "skyColor": "#6d5285",
         "groundColor": "#3f2f38",
-        "intensity": 0.88
+        "intensity": 0.55
       },
       "fog": {
         "type": "FogExp2",
         "color": "#5d4661",
-        "density": 0.02
+        "density": 0.018
       },
       "practicalLights": {
         "lanternColor": "#ff9e42",
@@ -120,20 +120,20 @@
         "maxPointLights": 6
       },
       "grading": {
-        "exposure": 1.06,
-        "contrast": 1.05,
-        "saturation": 1.02,
+        "exposure": 0.98,
+        "contrast": 1.06,
+        "saturation": 1.04,
         "lutStrength": 0.45,
         "shadowTint": "#2d1f3e",
         "highlightTint": "#ffd2a3"
       },
       "bloom": {
-        "luminanceThreshold": 1.0,
-        "intensity": 0.46
+        "luminanceThreshold": 1.2,
+        "intensity": 0.34
       },
       "readabilityFloor": {
         "minSpriteAmbient": 0.42,
-        "playerRimLightIntensity": 0.22
+        "playerRimLightIntensity": 0.2
       }
     },
     "night": {
@@ -142,7 +142,7 @@
       "timeBand": "night",
       "sun": {
         "color": "#89a8e8",
-        "intensity": 0.96,
+        "intensity": 0.78,
         "azimuthDeg": 225,
         "elevationDeg": 34,
         "castShadow": true
@@ -150,12 +150,12 @@
       "hemisphere": {
         "skyColor": "#2b416e",
         "groundColor": "#1b212e",
-        "intensity": 0.86
+        "intensity": 0.56
       },
       "fog": {
         "type": "FogExp2",
         "color": "#1a243b",
-        "density": 0.022
+        "density": 0.02
       },
       "practicalLights": {
         "lanternColor": "#ff9e42",
@@ -165,20 +165,20 @@
         "maxPointLights": 8
       },
       "grading": {
-        "exposure": 1.08,
+        "exposure": 1.0,
         "contrast": 1.06,
-        "saturation": 0.94,
+        "saturation": 0.96,
         "lutStrength": 0.65,
         "shadowTint": "#182442",
         "highlightTint": "#ffe3b8"
       },
       "bloom": {
-        "luminanceThreshold": 1.0,
-        "intensity": 0.52
+        "luminanceThreshold": 1.15,
+        "intensity": 0.4
       },
       "readabilityFloor": {
         "minSpriteAmbient": 0.42,
-        "playerRimLightIntensity": 0.28
+        "playerRimLightIntensity": 0.24
       }
     }
   },
@@ -195,23 +195,21 @@
       "saturationMultiplier": 1.02,
       "fogDensityMultiplier": 1.08,
       "sunIntensityMultiplier": 0.96,
-      "ambientLift": 0.02,
-      "tintHex": "#3b6b4a"
+      "ambientLift": 0.0
     },
     "coastal": {
       "id": "coastal",
       "saturationMultiplier": 1.08,
       "fogDensityMultiplier": 0.88,
-      "sunIntensityMultiplier": 1.05,
-      "ambientLift": 0.04,
-      "tintHex": "#66b6e8"
+      "sunIntensityMultiplier": 0.98,
+      "ambientLift": 0.0
     },
     "snow": {
       "id": "snow",
-      "saturationMultiplier": 0.9,
-      "fogDensityMultiplier": 1.15,
-      "sunIntensityMultiplier": 0.95,
-      "ambientLift": 0.14,
+      "saturationMultiplier": 0.92,
+      "fogDensityMultiplier": 1.1,
+      "sunIntensityMultiplier": 0.82,
+      "ambientLift": 0.02,
       "tintHex": "#a9d6f5"
     },
     "swamp": {
@@ -226,8 +224,8 @@
       "id": "desert",
       "saturationMultiplier": 1.06,
       "fogDensityMultiplier": 0.95,
-      "sunIntensityMultiplier": 1.12,
-      "ambientLift": 0.06,
+      "sunIntensityMultiplier": 0.94,
+      "ambientLift": 0.0,
       "tintHex": "#e6b873"
     },
     "volcanic": {
@@ -235,16 +233,16 @@
       "saturationMultiplier": 1.08,
       "fogDensityMultiplier": 1.22,
       "sunIntensityMultiplier": 0.85,
-      "ambientLift": 0.04,
+      "ambientLift": 0.02,
       "tintHex": "#b84f35"
     },
     "dungeon": {
       "id": "dungeon",
-      "saturationMultiplier": 0.92,
-      "fogDensityMultiplier": 1.35,
-      "sunIntensityMultiplier": 0.25,
-      "ambientLift": 0.06,
-      "tintHex": "#42506b"
+      "saturationMultiplier": 0.96,
+      "fogDensityMultiplier": 0.45,
+      "sunIntensityMultiplier": 0.22,
+      "ambientLift": 0.0,
+      "tintHex": "#2d3748"
     }
   },
   "storms": {

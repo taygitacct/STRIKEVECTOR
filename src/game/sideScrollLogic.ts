@@ -7,6 +7,12 @@ import {
 } from './musicTracks';
 import { resolveTransformTierFromPower, type TransformTierSpec } from './transformations';
 import type { MegaSonicHeroId } from './types';
+import {
+  loadSaveWithEnvelope,
+  saveWithEnvelope,
+  type SavePipelineOptions,
+  type StorageLike,
+} from '../sim/saveEnvelope.ts';
 
 export interface MegaSonicHeroSpec {
   id: MegaSonicHeroId;
@@ -121,6 +127,7 @@ export interface MegaSonicStageDef {
   platformColor: string;
   platformTrim: string;
   accentHex: string;
+  secondaryHex: string;
   motif: StageBgMotif;
   musicTheme: ProceduralMusicTheme;
   bossTrack: ArcadeTrackDef;
@@ -258,6 +265,7 @@ export function buildMegaSonicStages(): MegaSonicStageDef[] {
       platformColor,
       platformTrim: accentHex,
       accentHex,
+      secondaryHex: numToHex(boss.glowColor) === accentHex ? '#38bdf8' : numToHex(boss.glowColor),
       motif,
       musicTheme,
       bossTrack,
@@ -325,6 +333,17 @@ export interface CrumbleBridge {
   h: number;
 }
 
+export interface StagePropSpec {
+  id: number;
+  kind: 'crate' | 'barrel';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+}
+
 export interface StageLayout {
   floorY: number;
   stageWidth: number;
@@ -336,6 +355,7 @@ export interface StageLayout {
   boostPads: BoostStrip[];
   grindRails: GrindRail[];
   crumbleBridges: CrumbleBridge[];
+  props: StagePropSpec[];
   rings: CollectibleRing[];
   slimes: SlimeSpawnSpec[];
 }
@@ -373,8 +393,26 @@ export function generateStageLayout(
   const boostPads: BoostStrip[] = [];
   const grindRails: GrindRail[] = [];
   const crumbleBridges: CrumbleBridge[] = [];
+  const props: StagePropSpec[] = [];
   const rings: CollectibleRing[] = [];
   let rid = 1;
+  let propId = 1;
+
+  const pushProp = (kind: 'crate' | 'barrel', x: number, floorTopY: number) => {
+    const w = kind === 'barrel' ? 32 : 38;
+    const h = kind === 'barrel' ? 42 : 38;
+    const maxHp = kind === 'barrel' ? 16 : 26;
+    props.push({
+      id: propId++,
+      kind,
+      x: Math.round(x),
+      y: Math.round(floorTopY - h),
+      w,
+      h,
+      hp: maxHp,
+      maxHp,
+    });
+  };
 
   const pushRing = (x: number, y: number, value = 25) => {
     rings.push({
@@ -452,6 +490,8 @@ export function generateStageLayout(
         w: Math.round(chunkW * 0.52),
         color: '#facc15',
       });
+      pushProp('crate', cursorX + 240, floorY);
+      if (rng() > 0.4) pushProp('barrel', cursorX + Math.round(chunkW * 0.62), floorY);
       cursorX += chunkW;
     } else if (kind === 'staircase_ascent') {
       // Classic Mega Man stepped ascent/descent ledges with peak payoff
@@ -525,6 +565,7 @@ export function generateStageLayout(
       }
       courseSlimeAnchors.push({ x: cursorX + chunkW * 0.44, y: floorY });
       courseSlimeAnchors.push({ x: cursorX + chunkW * 0.82, y: floorY });
+      pushProp('barrel', cursorX + Math.round(chunkW * 0.72), floorY);
       cursorX += chunkW;
     } else if (kind === 'sky_bridges') {
       // Staggered floating catwalks with aerial rings and a lower safety sprint pad
@@ -586,6 +627,13 @@ export function generateStageLayout(
   if (crumbleBridges.length === 0) {
     crumbleBridges.push({ x: 1060, y: 430, w: 120, h: 16 });
   }
+  // Guarantee rich destructibles along course and boss flanks
+  if (props.length < 4) {
+    pushProp('crate', 560, floorY);
+    pushProp('barrel', 1120, floorY);
+    pushProp('crate', 1760, floorY);
+    pushProp('barrel', Math.max(2100, cursorX - 380), floorY);
+  }
 
   // Boss approach runway
   const approachLen = 240 + Math.round(rng() * 60);
@@ -615,6 +663,9 @@ export function generateStageLayout(
     springs.push({ x: Math.round((arenaLeft + arenaRight) * 0.5), y: floorY, vyBoost: -870 });
     boostPads.push({ x: arenaLeft + 215, y: floorY, w: 90, speedBonus: 225 });
   }
+  // Tactical destructible barrel + crate inside boss arena flanks
+  pushProp('crate', arenaLeft + 150, floorY);
+  pushProp('barrel', arenaRight - 220, floorY);
 
   // Bouncing Slimes from Vampire Survivors across the longer procedural course
   const maxCourseSlimes = Math.min(28, 15 + Math.floor(stage.stageNumber / 14));
@@ -655,6 +706,7 @@ export function generateStageLayout(
     boostPads,
     grindRails,
     crumbleBridges,
+    props,
     rings,
     slimes,
   };
@@ -1048,16 +1100,42 @@ export function interpolateGhostAtTime(
   };
 }
 
-function readAllGhosts(): Record<string, StageGhostRecord> {
-  if (typeof localStorage === 'undefined') return {};
+const GHOST_SAVE_OPTS: SavePipelineOptions<Record<string, StageGhostRecord>> = {
+  key: GHOST_STORAGE_KEY,
+  currentSchemaVersion: 2,
+  appVersion: '2.0.0',
+  legacyAdapter: (raw) =>
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { fromVersion: 1, payload: raw }
+      : null,
+  validateAndSanitize: (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+    const out: Record<string, StageGhostRecord> = {};
+    for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        Array.isArray((v as StageGhostRecord).frames) &&
+        Number.isFinite((v as StageGhostRecord).clearTimeSec)
+      ) {
+        out[k] = v as StageGhostRecord;
+      }
+    }
+    return out;
+  },
+};
+
+function getGhostStorage(): StorageLike | null {
   try {
-    const raw = localStorage.getItem(GHOST_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, StageGhostRecord>) : {};
+    return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch {
-    return {};
+    return null;
   }
+}
+
+function readAllGhosts(): Record<string, StageGhostRecord> {
+  const res = loadSaveWithEnvelope(getGhostStorage(), GHOST_SAVE_OPTS);
+  return res.data ?? {};
 }
 
 export function loadStageGhost(stageNumber: number): StageGhostRecord | null {
@@ -1073,7 +1151,8 @@ export function saveStageGhostIfFaster(
   clearTimeSec: number,
   frames: GhostKeyframe[],
 ): boolean {
-  if (typeof localStorage === 'undefined' || frames.length < 2) return false;
+  const store = getGhostStorage();
+  if (!store || frames.length < 2) return false;
   const all = readAllGhosts();
   const key = String(stageNumber);
   const prev = all[key];
@@ -1086,11 +1165,6 @@ export function saveStageGhostIfFaster(
     clearTimeSec: Number(clearTimeSec.toFixed(2)),
     frames: frames.slice(0, MAX_GHOST_FRAMES),
   };
-  try {
-    localStorage.setItem(GHOST_STORAGE_KEY, JSON.stringify(all));
-    return true;
-  } catch {
-    return false;
-  }
+  return saveWithEnvelope(store, GHOST_SAVE_OPTS, all).ok;
 }
 

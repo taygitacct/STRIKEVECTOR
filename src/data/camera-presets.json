@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "presets": {
+    "explore_town": {
+      "id": "explore_town",
+      "pitchDeg": 34,
+      "yawDeg": 0,
+      "fovDeg": 34,
+      "distance": 16,
+      "lookOffset": [0, 0.7, -0.3],
+      "dofEnabled": true,
+      "dofBlurScale": 0.9,
+      "letterboxRatio": 0.0,
+      "springStiffness": 10
+    },
+    "explore_route": {
+      "id": "explore_route",
+      "pitchDeg": 38,
+      "yawDeg": 0,
+      "fovDeg": 36,
+      "distance": 18,
+      "lookOffset": [0, 0.75, 0],
+      "dofEnabled": true,
+      "dofBlurScale": 0.75,
+      "letterboxRatio": 0.0,
+      "springStiffness": 11
+    },
+    "explore_interior": {
+      "id": "explore_interior",
+      "pitchDeg": 42,
+      "yawDeg": 0,
+      "fovDeg": 32,
+      "distance": 14,
+      "lookOffset": [0, 0.6, 0],
+      "dofEnabled": true,
+      "dofBlurScale": 0.5,
+      "letterboxRatio": 0.0,
+      "springStiffness": 12
+    },
+    "swarm_arena": {
+      "id": "swarm_arena",
+      "pitchDeg": 50,
+      "yawDeg": 0,
+      "fovDeg": 40,
+      "distance": 24,
+      "lookOffset": [0, 0.2, 0],
+      "dofEnabled": true,
+      "dofBlurScale": 0.3,
+      "letterboxRatio": 0.0,
+      "springStiffness": 13
+    },
+    "battle_idle": {
+      "id": "battle_idle",
+      "pitchDeg": 22,
+      "yawDeg": -14,
+      "fovDeg": 30,
+      "distance": 11.5,
+      "lookOffset": [0, 0.95, 0],
+      "dofEnabled": true,
+      "dofBlurScale": 0.85,
+      "letterboxRatio": 0.055,
+      "springStiffness": 9
+    },
+    "battle_closeup": {
+      "id": "battle_closeup",
+      "pitchDeg": 16,
+      "yawDeg": -22,
+      "fovDeg": 26,
+      "distance": 7.8,
+      "lookOffset": [0, 1.05, 0],
+      "dofEnabled": true,
+      "dofBlurScale": 1.0,
+      "letterboxRatio": 0.075,
+      "springStiffness": 12
+    }
+  }
+}

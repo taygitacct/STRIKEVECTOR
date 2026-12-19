@@ -16,6 +16,7 @@ import {
   Layers,
   LogIn,
   Monitor,
+  MonitorPlay,
   Music,
   Music2,
   Palette,
@@ -39,7 +40,13 @@ import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { BossAvatarModal } from './components/BossAvatarModal';
 import { BossStatsModal } from './components/BossStatsModal';
 import { ControlsModal } from './components/ControlsModal';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './components/CpuAutoPlayToggle';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
+import {
+  DEMO_PLAYLIST,
+  formatDemoCountdown,
+  getNextDemoIndex,
+} from './game/cpuAutoPlay';
 import type { LeaderboardTabId } from './components/LeaderboardModal';
 import {
   CoreModeStrip,
@@ -985,6 +992,11 @@ export default function App() {
   const [coreSiegeActive, setCoreSiegeActive] = useState<boolean>(false);
   const [draftArenaActive, setDraftArenaActive] = useState<boolean>(false);
   const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
+  const [cpuAutoPlay, setCpuAutoPlay] = useCpuAutoPlay(false);
+  const [demoActive, setDemoActive] = useState<boolean>(false);
+  const [demoIndex, setDemoIndex] = useState<number>(0);
+  const [demoSecondsLeft, setDemoSecondsLeft] = useState<number>(DEMO_PLAYLIST[0]!.durationSec);
+  const demoArmedAtRef = useRef<number>(0);
   const [hubSection, setHubSection] = useState<MenuHubSection>('play');
   const [activeMutators, setActiveMutators] = useState<MutatorId[]>(() => loadActiveMutators());
   const toggleMutator = (id: MutatorId) => {
@@ -2139,6 +2151,237 @@ export default function App() {
     engineRef.current?.returnToTitle();
   };
 
+  // Sync global CPU Auto-Play state to the Core Arena engine whenever it changes.
+  useEffect(() => {
+    engineRef.current?.setCpuAutoPlay(demoActive || cpuAutoPlay);
+  }, [cpuAutoPlay, demoActive, gameState]);
+
+  const clearAllStandaloneModes = useCallback(() => {
+    setMegaSonicActive(false);
+    setVectormonActive(false);
+    setRhythmActive(false);
+    setRhythmInitialBossId(null);
+    setVectorChessActive(false);
+    setBossPlayActive(false);
+    setBossPlayInitialId(null);
+    setArenaForgeActive(false);
+    setVectorBrawlActive(false);
+    setCoreSiegeActive(false);
+    setDraftArenaActive(false);
+    setVectormonPvpActive(false);
+  }, []);
+
+  const exitDemoMode = useCallback(() => {
+    setDemoActive(false);
+    clearAllStandaloneModes();
+    setSummary(null);
+    setSubmissionState('idle');
+    setSubmissionMessage(null);
+    setMenuTab((prev) => (prev === 'vampire_survivors' ? 'survival' : prev));
+    engineRef.current?.setCpuAutoPlay(cpuAutoPlay);
+    engineRef.current?.returnToTitle();
+    engineRef.current?.clearBossThemePreview('survival');
+  }, [clearAllStandaloneModes, cpuAutoPlay]);
+
+  const launchDemoSegment = useCallback(
+    (idx: number) => {
+      const seg = DEMO_PLAYLIST[idx] ?? DEMO_PLAYLIST[0]!;
+      clearAllStandaloneModes();
+      setSummary(null);
+      setDisplayScore(0);
+      setDemoIndex(idx);
+      setDemoSecondsLeft(seg.durationSec);
+      engineRef.current?.audio.unlock();
+      engineRef.current?.setCpuAutoPlay(true);
+
+      const startCoreDemo = (mode: GameMode) => {
+        setMenuTab('survival');
+        engineRef.current?.startRun({
+          mode,
+          playerCount: 1,
+          p1Color: playerColors[0],
+          p2Color: playerColors[1],
+          playerColors: [...playerColors],
+          playerInputs: [...playerInputs],
+          playerMeleeWeapons: [...playerMeleeWeapons],
+          playerRangedWeapons: [...playerRangedWeapons],
+          pvpRoundsToWin,
+          pvpThemeIndex,
+          difficulty,
+          darkSoulsControls,
+          southParkBoy,
+          southParkMelee,
+          southParkRanged,
+          themedUniverseHeroId: undefined,
+          bossAvatarId: bossCompendium.selectedAvatarBossId,
+          musicPreference,
+          musicTrackIndex,
+          mutators: [],
+        });
+      };
+
+      if (seg.id === 'core_survival') {
+        startCoreDemo('survival');
+      } else if (seg.id === 'core_dark_souls') {
+        startCoreDemo('dark_souls');
+      } else if (seg.id === 'core_south_park') {
+        startCoreDemo('south_park');
+      } else {
+        engineRef.current?.returnToTitle();
+        if (seg.id === 'vampire_survivors') {
+          setMenuTab('vampire_survivors');
+        } else if (seg.id === 'mega_sonic') {
+          setMenuTab('survival');
+          setMegaSonicHero(Math.random() < 0.5 ? 'mega' : 'sonic');
+          setMegaSonicStartStage(1 + Math.floor(Math.random() * 2));
+          setMegaSonicActive(true);
+        } else if (seg.id === 'vector_brawl') {
+          setMenuTab('survival');
+          setVectorBrawlActive(true);
+        } else if (seg.id === 'boss_play') {
+          setMenuTab('survival');
+          setBossPlayActive(true);
+        } else if (seg.id === 'core_siege') {
+          setMenuTab('survival');
+          setCoreSiegeActive(true);
+        } else if (seg.id === 'rhythm_boss') {
+          setMenuTab('survival');
+          setRhythmActive(true);
+        } else if (seg.id === 'vector_chess') {
+          setMenuTab('survival');
+          setVectorChessActive(true);
+        } else if (seg.id === 'draft_arena') {
+          setMenuTab('survival');
+          setDraftArenaActive(true);
+        } else if (seg.id === 'vectormon_pvp') {
+          setMenuTab('survival');
+          setVectormonPvpActive(true);
+        } else if (seg.id === 'vectormon') {
+          setMenuTab('survival');
+          setVectormonActive(true);
+        }
+      }
+    },
+    [
+      bossCompendium.selectedAvatarBossId,
+      clearAllStandaloneModes,
+      darkSoulsControls,
+      difficulty,
+      musicPreference,
+      musicTrackIndex,
+      playerColors,
+      playerInputs,
+      playerMeleeWeapons,
+      playerRangedWeapons,
+      pvpRoundsToWin,
+      pvpThemeIndex,
+      southParkBoy,
+      southParkMelee,
+      southParkRanged,
+    ],
+  );
+
+  const startDemoMode = useCallback(() => {
+    demoArmedAtRef.current = performance.now() + 450;
+    setDemoActive(true);
+    launchDemoSegment(0);
+  }, [launchDemoSegment]);
+
+  // Countdown & automatic rotation across DEMO_PLAYLIST (60–120s per game mode).
+  useEffect(() => {
+    if (!demoActive) return;
+    const id = window.setInterval(() => {
+      setDemoSecondsLeft((prev) => {
+        if (prev <= 1) {
+          const nextIdx = getNextDemoIndex(demoIndex, DEMO_PLAYLIST.length);
+          window.setTimeout(() => launchDemoSegment(nextIdx), 0);
+          return DEMO_PLAYLIST[nextIdx]!.durationSec;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [demoActive, demoIndex, launchDemoSegment]);
+
+  // Auto-advance Core Arena demo segment if the CPU finishes a run early.
+  useEffect(() => {
+    if (!demoActive) return;
+    const seg = DEMO_PLAYLIST[demoIndex];
+    const isCoreSeg =
+      seg?.id === 'core_survival' ||
+      seg?.id === 'core_dark_souls' ||
+      seg?.id === 'core_south_park';
+    if (!isCoreSeg) return;
+    if (gameState !== 'GAME_OVER' && gameState !== 'VICTORY') return;
+    const id = window.setTimeout(() => {
+      launchDemoSegment(getNextDemoIndex(demoIndex, DEMO_PLAYLIST.length));
+    }, 2200);
+    return () => window.clearTimeout(id);
+  }, [demoActive, demoIndex, gameState, launchDemoSegment]);
+
+  // Instant exit back to main menu on ANY key press or gamepad interaction during Demo Mode.
+  useEffect(() => {
+    if (!demoActive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (performance.now() < demoArmedAtRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      exitDemoMode();
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+
+    const baselineAxes = new Map<number, number[]>();
+    const baselineBtns = new Map<number, boolean[]>();
+    const initialPads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (let i = 0; i < initialPads.length; i += 1) {
+      const gp = initialPads[i];
+      if (!gp || !gp.connected) continue;
+      baselineAxes.set(i, [...gp.axes]);
+      baselineBtns.set(
+        i,
+        gp.buttons.map((b) => Boolean(b?.pressed)),
+      );
+    }
+
+    let rafId = 0;
+    const pollPads = () => {
+      if (performance.now() >= demoArmedAtRef.current && navigator.getGamepads) {
+        const pads = navigator.getGamepads();
+        for (let i = 0; i < pads.length; i += 1) {
+          const gp = pads[i];
+          if (!gp || !gp.connected) continue;
+          const prevBtns = baselineBtns.get(i) ?? [];
+          for (let b = 0; b < gp.buttons.length; b += 1) {
+            const pressed = Boolean(gp.buttons[b]?.pressed);
+            if (pressed && !prevBtns[b]) {
+              exitDemoMode();
+              return;
+            }
+            if (!pressed && prevBtns[b]) {
+              prevBtns[b] = false;
+            }
+          }
+          const prevAxes = baselineAxes.get(i) ?? [];
+          for (let a = 0; a < gp.axes.length; a += 1) {
+            const val = gp.axes[a] ?? 0;
+            const base = prevAxes[a] ?? 0;
+            if (Math.abs(val - base) > 0.62) {
+              exitDemoMode();
+              return;
+            }
+          }
+        }
+      }
+      rafId = requestAnimationFrame(pollPads);
+    };
+    rafId = requestAnimationFrame(pollPads);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      cancelAnimationFrame(rafId);
+    };
+  }, [demoActive, exitDemoMode]);
+
   const categoryForMode = (mode?: GameMode): LeaderboardTabId => {
     if (mode === 'story' || mode === 'coop_story') return 'story_stage';
     if (mode === 'roguelike' || mode === 'coop_roguelike') return 'roguelike_stage';
@@ -2785,6 +3028,14 @@ export default function App() {
                 >
                   {records.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 </button>
+                <CpuAutoPlayToggle
+                  enabled={demoActive || cpuAutoPlay}
+                  onToggle={setCpuAutoPlay}
+                  compact
+                  disabled={demoActive}
+                  label="CPU"
+                  className="h-9 justify-center px-2"
+                />
                 {!isSouthParkHud && (
                   <>
                     <button
@@ -2937,6 +3188,7 @@ export default function App() {
       {/* Full Layout Swap for True 1:1 Vampire Survivors Mode */}
       {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab === 'vampire_survivors' && (
         <VampireSurvivorsShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
@@ -2944,6 +3196,10 @@ export default function App() {
           onNextTrack={handleNextMusicTrack}
           onBossCompendiumUpdated={() => setBossCompendium(loadBossCompendium())}
           onExitToStickfighter={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setRecords(loadRecords());
             setLocalRuns(loadLocalRuns());
             setBossCompendium(loadBossCompendium());
@@ -2956,6 +3212,7 @@ export default function App() {
       {/* Full Side-Scroller Boss Rush Mode (Mega Man & Sonic) */}
       {!shutdownComplete && megaSonicActive && (
         <SideScrollShell
+          demoMode={demoActive}
           heroId={megaSonicHero}
           difficulty={difficulty}
           startStage={megaSonicStartStage}
@@ -2965,6 +3222,10 @@ export default function App() {
           onNextTrack={handleNextMusicTrack}
           onBossCompendiumUpdated={() => setBossCompendium(loadBossCompendium())}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setMegaSonicActive(false);
             setRecords(loadRecords());
             setLocalRuns(loadLocalRuns());
@@ -2977,6 +3238,7 @@ export default function App() {
       {/* Full Handheld Color RPG Mode (Vectormon) */}
       {!shutdownComplete && vectormonActive && (
         <VectormonShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           graphicsQuality={graphicsQuality}
@@ -2985,6 +3247,10 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setVectormonActive(false);
             setRecords(loadRecords());
             engineRef.current?.setMenuMusicMode('vectormon');
@@ -2995,11 +3261,16 @@ export default function App() {
       {/* Rhythm Boss Duel (4-Lane Beat-Synced Mode) */}
       {!shutdownComplete && rhythmActive && (
         <RhythmBossShell
+          demoMode={demoActive}
           initialBossId={rhythmInitialBossId}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setRhythmActive(false);
             setRhythmInitialBossId(null);
             setRecords(loadRecords());
@@ -3011,10 +3282,15 @@ export default function App() {
       {/* Vector Chess (3v3 / 5v5 324-Boss Auto-Battler) */}
       {!shutdownComplete && vectorChessActive && (
         <VectorChessShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setVectorChessActive(false);
             setRecords(loadRecords());
             engineRef.current?.clearBossThemePreview(menuTab);
@@ -3025,11 +3301,16 @@ export default function App() {
       {/* Boss Play Mode ("Be the Boss") */}
       {!shutdownComplete && bossPlayActive && (
         <BossPlayShell
+          demoMode={demoActive}
           initialBossId={bossPlayInitialId}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setBossPlayActive(false);
             setBossPlayInitialId(null);
             setRecords(loadRecords());
@@ -3088,10 +3369,15 @@ export default function App() {
       {/* Vector Brawl (1–4P Smash-Style Stock Fighter) */}
       {!shutdownComplete && vectorBrawlActive && (
         <VectorBrawlShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setVectorBrawlActive(false);
             engineRef.current?.clearBossThemePreview(menuTab);
           }}
@@ -3100,10 +3386,15 @@ export default function App() {
       {/* Core Siege (Survivors × Tower Defense Hybrid) */}
       {!shutdownComplete && coreSiegeActive && (
         <CoreSiegeShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
           onToggleMute={handleToggleMute}
           onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setCoreSiegeActive(false);
             engineRef.current?.clearBossThemePreview(menuTab);
           }}
@@ -3112,9 +3403,14 @@ export default function App() {
       {/* Ranked 1v1 / 2v2 Draft Arena (Best of 3) */}
       {!shutdownComplete && draftArenaActive && (
         <DraftArenaShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           reducedFlashing={isReducedFlashing}
           onExit={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setDraftArenaActive(false);
             engineRef.current?.clearBossThemePreview(menuTab);
           }}
@@ -3123,15 +3419,42 @@ export default function App() {
       {/* Vectormon PvP Bridge (Hot-Seat 2P / AI / SVTM1 Import) */}
       {!shutdownComplete && vectormonPvpActive && (
         <VectormonPvpShell
+          demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           reducedFlashing={isReducedFlashing}
           onExit={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
             setVectormonPvpActive(false);
             engineRef.current?.clearBossThemePreview(menuTab);
           }}
         />
       )}
       </Suspense>
+
+      {/* Arcade Demo Mode floating banner */}
+      {demoActive && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-2.5 rounded-full border border-emerald-400/50 bg-slate-950/88 px-3.5 py-1.5 text-[11px] font-bold text-slate-100 shadow-xl">
+          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span className="uppercase tracking-wider text-emerald-300">Demo</span>
+          <span className="text-white">{DEMO_PLAYLIST[demoIndex]?.label}</span>
+          <span className="font-mono text-amber-300 tabular-nums">
+            {formatDemoCountdown(demoSecondsLeft)}
+          </span>
+          <span className="hidden sm:inline text-slate-400 font-medium">
+            · Any key or button to exit
+          </span>
+          <button
+            type="button"
+            onClick={exitDemoMode}
+            className="pointer-events-auto ml-1 rounded-full border border-slate-600 bg-slate-800 hover:bg-slate-700 px-2 py-0.5 text-[10px] font-bold text-slate-100 cursor-pointer"
+          >
+            Exit
+          </button>
+        </div>
+      )}
 
       {/* Title Screen & Character Select */}
       {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && (
@@ -3222,6 +3545,16 @@ export default function App() {
 
               {/* Zone 3: Minimal Global Actions */}
               <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3">
+                <button
+                  type="button"
+                  onClick={startDemoMode}
+                  aria-label="Start Demo Mode"
+                  title="Demo Mode — Watch CPU cycle through all game modes (press any key or button to exit)"
+                  className="h-9 px-2.5 flex items-center gap-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 hover:text-emerald-200 text-xs font-semibold text-slate-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <MonitorPlay className="w-3.5 h-3.5 text-emerald-300" />
+                  <span className="hidden sm:inline">Demo</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleToggleMute}

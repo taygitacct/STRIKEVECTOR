@@ -644,6 +644,13 @@ export class StickFighterEngine {
     slashTimer: number;
   } | null = null;
   private gameState: GameState = 'TITLE_MENU';
+  private cpuAutoPlay = false;
+  private cpuAutoDraftTimer = 0;
+  private cpuDesiredInputs = new Map<
+    PlayerSlot,
+    { left: boolean; right: boolean; down: boolean; shoot: boolean }
+  >();
+  private cpuActionTimers = new Map<PlayerSlot, number>();
   private mode: GameMode = 'survival';
   private lastRunOptions: RunOptions = {
     mode: 'survival',
@@ -1640,6 +1647,18 @@ export class StickFighterEngine {
       }
       return pl;
     });
+  }
+
+  public setCpuAutoPlay(enabled: boolean): void {
+    this.cpuAutoPlay = Boolean(enabled);
+    this.cpuAutoDraftTimer = 0;
+    if (!this.cpuAutoPlay) {
+      this.cpuDesiredInputs.clear();
+    }
+  }
+
+  public getCpuAutoPlay(): boolean {
+    return this.cpuAutoPlay;
   }
 
   public startRun(options: RunOptions): void {
@@ -4260,6 +4279,9 @@ export class StickFighterEngine {
   };
 
   private isPlayerShootHeld(p: PlayerEntity): boolean {
+    if (this.cpuAutoPlay && !this.isOnlineMode && (this.mode === 'pvp' || p.slot === 1 || this.players.length > 1)) {
+      return Boolean(this.cpuDesiredInputs.get(p.slot)?.shoot);
+    }
     const kb = this.keyBindings;
     if (this.players.length === 1) {
       const padIdx = this.getEffectivePadIndex(p.inputSource, p.slot);
@@ -4283,6 +4305,10 @@ export class StickFighterEngine {
   }
 
   private getPlayerMoveKeys(slot: PlayerSlot): { left: boolean; right: boolean; down: boolean } {
+    if (this.cpuAutoPlay && !this.isOnlineMode && (this.mode === 'pvp' || slot === 1 || this.players.length > 1)) {
+      const d = this.cpuDesiredInputs.get(slot);
+      if (d) return { left: d.left, right: d.right, down: d.down };
+    }
     const kb = this.keyBindings;
     if (this.isOnlineMode) {
       const padIdx = this.getEffectivePadIndex(this.onlineInputSource, 1);
@@ -4531,6 +4557,16 @@ export class StickFighterEngine {
       this.gameState === 'GAME_OVER' ||
       this.gameState === 'DRAFT_PICK'
     ) {
+      if (this.cpuAutoPlay && !this.isOnlineMode && this.gameState === 'DRAFT_PICK' && this.draftQueue.length > 0) {
+        this.cpuAutoDraftTimer += rawDt;
+        if (this.cpuAutoDraftTimer >= 0.75) {
+          this.cpuAutoDraftTimer = 0;
+          const opts = this.draftQueue[0]?.options ?? [];
+          if (opts.length > 0) {
+            this.selectDraftChoice(Math.floor(Math.random() * opts.length));
+          }
+        }
+      }
       this.renderFrame(0);
       return;
     }
@@ -4673,6 +4709,9 @@ export class StickFighterEngine {
       this.updateSpawning(dt);
     }
     for (const p of this.players) {
+      if (this.cpuAutoPlay && !this.isOnlineMode && (this.mode === 'pvp' || p.slot === 1 || this.players.length > 1)) {
+        this.updateCpuFighterBrain(p, dt);
+      }
       this.updatePlayer(p, dt);
     }
     if (this.players.length > 1 && this.mode !== 'pvp') {
@@ -5021,6 +5060,137 @@ export class StickFighterEngine {
         return;
       }
     }
+  }
+
+  private updateCpuFighterBrain(p: PlayerEntity, dt: number): void {
+    if (p.downed || p.pvpEliminated) return;
+    const prevCd = this.cpuActionTimers.get(p.slot) ?? 0;
+    const nextCd = Math.max(0, prevCd - dt);
+    this.cpuActionTimers.set(p.slot, nextCd);
+
+    // Find best target (opponent in PvP, boss/nearest enemy otherwise)
+    let tx: number | null = null;
+    let ty: number | null = null;
+    let bestDist = Infinity;
+    let threatWindup = false;
+
+    if (this.mode === 'pvp') {
+      for (const other of this.players) {
+        if (other.slot === p.slot || other.pvpEliminated || other.downed) continue;
+        const d = Math.hypot(other.x - p.x, other.y - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          tx = other.x;
+          ty = other.y;
+          threatWindup = isAttackAction(other.action) && d < 160;
+        }
+      }
+    } else {
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        const bias = e.archetype === 'boss' ? 0.72 : 1.0;
+        if (d * bias < bestDist) {
+          bestDist = d * bias;
+          tx = e.x;
+          ty = e.y;
+          threatWindup = (e.action === 'windup' || isAttackAction(e.action)) && d < 175;
+        }
+      }
+      // Go grab nearby pickups if safe
+      if (this.enemies.length === 0 || bestDist > 260) {
+        for (const pk of this.pickups) {
+          const d = Math.hypot(pk.x - p.x, pk.y - p.y);
+          if (d < 260) {
+            tx = pk.x;
+            ty = pk.y;
+            bestDist = d;
+            break;
+          }
+        }
+      }
+    }
+
+    let left = false;
+    let right = false;
+    let down = false;
+    let shoot = false;
+
+    if (tx !== null && ty !== null) {
+      const dx = tx - p.x;
+      const dist = Math.abs(dx);
+      const t = this.worldTime + p.slot * 1.7;
+      p.facing = dx >= 0 ? 1 : -1;
+
+      if (threatWindup && dist < 165) {
+        // Evasive block or roll/dash through incoming attacks
+        if (Math.sin(t * 9) > 0 && p.dashCooldown <= 0) {
+          p.input.dashBuffer = 0.14;
+          left = dx > 0;
+          right = dx < 0;
+        } else {
+          down = true;
+        }
+      } else if (dist > 115) {
+        left = dx < 0;
+        right = dx > 0;
+        if (dist > 260 && p.dashCooldown <= 0 && nextCd <= 0) {
+          p.input.dashBuffer = 0.12;
+          this.cpuActionTimers.set(p.slot, 0.45);
+        }
+      } else if (dist < 48) {
+        left = dx > 0;
+        right = dx < 0;
+      }
+
+      // Hop toward targets on higher platforms or dodge projectiles
+      if (ty < p.y - 85 && p.grounded && Math.sin(t * 4.5) > 0.4) {
+        p.input.jumpBuffer = 0.12;
+      }
+      const projNear = this.enemyProjectiles.some(
+        (pr) => Math.hypot(pr.x - p.x, pr.y - (p.y - 35)) < 120,
+      );
+      if (projNear && p.grounded && nextCd <= 0) {
+        p.input.jumpBuffer = 0.12;
+        this.cpuActionTimers.set(p.slot, 0.35);
+      }
+
+      // Dark Souls Estus healing when low HP
+      if (
+        this.mode === 'dark_souls' &&
+        p.hp < p.stats.getStat('maxHp') * 0.45 &&
+        p.flaskCharges > 0 &&
+        p.action !== 'flask'
+      ) {
+        p.input.flaskBuffer = 0.14;
+      }
+
+      // Lively combat combos, ranged bursts, and specials
+      if (this.mode !== 'dark_souls' && !this.isBroomOnlyAvatar(p) && dist > 150 && dist < 560) {
+        shoot = Math.sin(t * 4.2) > -0.2;
+      }
+      if (dist <= 150 && nextCd <= 0) {
+        if (p.energy >= 80 && Math.random() < 0.35) {
+          p.input.specialBuffer = 0.14;
+          this.cpuActionTimers.set(p.slot, 0.65);
+        } else if (Math.random() < 0.28) {
+          p.input.heavyBuffer = 0.14;
+          this.cpuActionTimers.set(p.slot, 0.38);
+        } else {
+          p.input.lightBuffer = 0.14;
+          this.cpuActionTimers.set(p.slot, 0.22);
+        }
+      }
+    } else {
+      // Gentle center roam while waiting for next spawn
+      const cx = ARENA_WIDTH * 0.5;
+      if (Math.abs(p.x - cx) > 120) {
+        left = p.x > cx;
+        right = p.x < cx;
+      }
+    }
+
+    this.cpuDesiredInputs.set(p.slot, { left, right, down, shoot });
   }
 
   private updatePlayer(p: PlayerEntity, dt: number): void {

@@ -21,6 +21,7 @@ import {
   type RhythmLane,
 } from '../game/rhythmLogic';
 import { loadRhythmScores, saveRhythmScore } from '../lib/crossModeProfile';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 
 interface RhythmBossShellProps {
   initialBossId?: string | null;
@@ -28,6 +29,7 @@ interface RhythmBossShellProps {
   muted: boolean;
   onToggleMute: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 type Phase = 'select' | 'playing' | 'results';
@@ -62,7 +64,11 @@ export function RhythmBossShell({
   muted,
   onToggleMute,
   onExitToMenu,
+  demoMode = false,
 }: RhythmBossShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const cpuEnabledRef = useRef<boolean>(cpuEnabled);
+  cpuEnabledRef.current = cpuEnabled;
   const presets = useMemo(() => getFeaturedRhythmBosses(), []);
   const [phase, setPhase] = useState<Phase>('select');
   const [difficulty, setDifficulty] = useState<RhythmDifficulty>('normal');
@@ -210,35 +216,60 @@ export function RhythmBossShell({
     audio?.playImpact(j === 'PERFECT', j === 'PERFECT');
   }, [audio]);
 
-  const startDuel = useCallback(() => {
-    if (!selectedEntry) return;
-    const chart = buildRhythmChartFromTrack(selectedEntry.boss, selectedEntry.track, difficulty, 2);
-    chartRef.current = chart;
-    const initStats: RunStats = {
-      score: 0,
-      combo: 0,
-      maxCombo: 0,
-      perfects: 0,
-      greats: 0,
-      goods: 0,
-      misses: 0,
-      playerHp: 100,
-      maxPlayerHp: 100,
-      grade: 'C',
-    };
-    statsRef.current = initStats;
-    setStats(initStats);
-    setLastJudgment(null);
-    setElapsedSec(0);
-    laneFlashRef.current = [0, 0, 0, 0];
-    hitBurstsRef.current = [];
-    startTimeRef.current = performance.now();
-    setPhase('playing');
+  const startDuelWithEntry = useCallback(
+    (entry: (typeof presets)[number] | undefined) => {
+      if (!entry) return;
+      const chart = buildRhythmChartFromTrack(entry.boss, entry.track, difficulty, 2);
+      chartRef.current = chart;
+      const initStats: RunStats = {
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        perfects: 0,
+        greats: 0,
+        goods: 0,
+        misses: 0,
+        playerHp: 100,
+        maxPlayerHp: 100,
+        grade: 'C',
+      };
+      statsRef.current = initStats;
+      setStats(initStats);
+      setLastJudgment(null);
+      setElapsedSec(0);
+      laneFlashRef.current = [0, 0, 0, 0];
+      hitBurstsRef.current = [];
+      startTimeRef.current = performance.now();
+      setSelectedBossId(entry.boss.id);
+      setPhase('playing');
 
-    audio?.unlock();
-    audio?.unlockMenuMusic();
-    audio?.setBossThemeOverride(selectedEntry.track);
-  }, [selectedEntry, difficulty, audio]);
+      audio?.unlock();
+      audio?.unlockMenuMusic();
+      audio?.setBossThemeOverride(entry.track);
+    },
+    [difficulty, audio],
+  );
+
+  const startDuel = useCallback(() => {
+    startDuelWithEntry(selectedEntry);
+  }, [selectedEntry, startDuelWithEntry]);
+
+  const demoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!demoMode || demoStartedRef.current || presets.length === 0) return;
+    demoStartedRef.current = true;
+    const pick = presets[Math.floor(Math.random() * presets.length)] ?? presets[0];
+    startDuelWithEntry(pick);
+  }, [demoMode, presets, startDuelWithEntry]);
+
+  useEffect(() => {
+    if (!demoMode || phase !== 'results' || presets.length === 0) return;
+    const id = window.setTimeout(() => {
+      const pick = presets[Math.floor(Math.random() * presets.length)] ?? presets[0];
+      startDuelWithEntry(pick);
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, [demoMode, phase, presets, startDuelWithEntry]);
 
   // Keyboard listener for 4-lane play
   useEffect(() => {
@@ -293,6 +324,15 @@ export function RhythmBossShell({
       const dt = Math.max(0.001, Math.min(0.06, nowSec - lastFrameSec));
       lastFrameSec = nowSec;
       setElapsedSec(nowSec);
+
+      // CPU Auto-Play: hit notes right on the beat window.
+      if (cpuEnabledRef.current) {
+        for (const n of chart.notes) {
+          if (!n.hit && !n.missed && Math.abs(n.timeSec - nowSec) <= 0.042) {
+            triggerLane(n.lane);
+          }
+        }
+      }
 
       // Mark missed notes passing strike window
       let missedNow = false;
@@ -625,7 +665,7 @@ export function RhythmBossShell({
       ro.disconnect();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [phase, difficulty, finishSong]);
+  }, [phase, difficulty, finishSong, triggerLane]);
 
   const filteredPresets =
     categoryFilter === 'All'
@@ -666,14 +706,22 @@ export function RhythmBossShell({
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggleMute}
-          className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-        >
-          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          <span>{muted ? 'Muted' : 'Audio'}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            <span>{muted ? 'Muted' : 'Audio'}</span>
+          </button>
+        </div>
       </div>
 
       {phase === 'select' && (

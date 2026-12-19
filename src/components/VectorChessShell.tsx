@@ -53,11 +53,14 @@ import {
   type VectorChessRecords,
 } from '../game/vectorChessLogic';
 
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+
 interface VectorChessShellProps {
   audio: AudioEngine | null;
   muted: boolean;
   onToggleMute: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 type ChessPhase = 'prep' | 'battle' | 'round_end' | 'game_over' | 'victory';
@@ -190,7 +193,9 @@ export function VectorChessShell({
   muted,
   onToggleMute,
   onExitToMenu,
+  demoMode = false,
 }: VectorChessShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [mode, setMode] = useState<VectorChessMode>('3v3');
   const [phase, setPhase] = useState<ChessPhase>('prep');
   const [round, setRound] = useState(1);
@@ -1010,6 +1015,48 @@ export function VectorChessShell({
     [roster],
   );
 
+  // CPU Auto-Play loop: buy affordable units, auto-fill squad, clash, and advance rounds.
+  useEffect(() => {
+    if (!cpuEnabled) return;
+    if (phase === 'prep') {
+      const id = window.setTimeout(() => {
+        const affordableOffer = shop.find((o) => {
+          if (o.sold) return false;
+          const def = getChessUnitDef(o.bossId);
+          if (!def || gold < def.cost) return false;
+          const copies = roster.filter((u) => u.bossId === o.bossId && u.star === 1).length;
+          const hasBoardSpace = boardUnits.length < teamCap;
+          const hasBenchSpace = findFreeBenchSlot(roster) !== -1;
+          return copies >= 2 || hasBoardSpace || (hasBenchSpace && copies >= 1);
+        });
+        if (affordableOffer) {
+          handleBuyOffer(affordableOffer);
+          return;
+        }
+        if (boardUnits.length < teamCap && benchUnits.length > 0) {
+          handleAutoFill();
+          return;
+        }
+        if (boardUnits.length > 0) {
+          handleStartClash();
+        }
+      }, 650);
+      return () => window.clearTimeout(id);
+    }
+    if (phase === 'round_end') {
+      const id = window.setTimeout(() => handleNextRound(false), 1700);
+      return () => window.clearTimeout(id);
+    }
+    if (phase === 'victory') {
+      const id = window.setTimeout(() => handleNextRound(true), 2200);
+      return () => window.clearTimeout(id);
+    }
+    if (phase === 'game_over') {
+      const id = window.setTimeout(() => resetRun(mode), 2200);
+      return () => window.clearTimeout(id);
+    }
+  });
+
   return (
     <div
       data-sv-menu-overlay="true"
@@ -1103,6 +1150,12 @@ export function VectorChessShell({
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <button
             type="button"
             onClick={onToggleMute}

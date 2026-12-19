@@ -24,10 +24,13 @@ import {
   type DraftTeamSide,
 } from '../game/draftArenaLogic';
 
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+
 interface DraftArenaShellProps {
   audio: AudioEngine | null;
   reducedFlashing?: boolean;
   onExit: () => void;
+  demoMode?: boolean;
 }
 
 interface ArenaFighter {
@@ -93,7 +96,13 @@ const ARENA_H = 520;
 const GROUND_Y = 440;
 const GRAVITY = 1720;
 
-export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: DraftArenaShellProps) {
+export function DraftArenaShell({
+  audio,
+  reducedFlashing = false,
+  onExit,
+  demoMode = false,
+}: DraftArenaShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [format, setFormat] = useState<DraftArenaFormat>('1v1');
   const [localTwoPlayer, setLocalTwoPlayer] = useState(false);
   const [phase, setPhase] = useState<DraftPhase>('setup');
@@ -129,7 +138,33 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
     audioRef.current?.playSlotTick();
   };
 
-  // Auto-run CPU draft turns when Red is AI controlled
+  // Auto-start in Demo Mode
+  const demoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!demoMode || demoStartedRef.current) return;
+    demoStartedRef.current = true;
+    startDraft(Math.random() < 0.5 ? '1v1' : '2v2');
+  }, [demoMode]);
+
+  // Auto-advance round/match overlays when CPU Auto-Play is active
+  useEffect(() => {
+    if (!cpuEnabled) return;
+    if (phase === 'round_over') {
+      const timer = window.setTimeout(() => {
+        setRoundNumber((r) => r + 1);
+        setPhase('fight');
+      }, 1400);
+      return () => window.clearTimeout(timer);
+    }
+    if (phase === 'match_over') {
+      const timer = window.setTimeout(() => {
+        startDraft(format);
+      }, 2000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [cpuEnabled, phase, format]);
+
+  // Auto-run CPU draft turns when Red is AI controlled (or both sides in CPU Auto-Play)
   useEffect(() => {
     if (phase !== 'ban' && phase !== 'pick') return;
     const step = getCurrentDraftStep(board);
@@ -137,8 +172,8 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
       setPhase('fight');
       return;
     }
-    const isRedAi = step.side === 'red' && !localTwoPlayer;
-    if (!isRedAi) {
+    const isAiTurn = cpuEnabled || (step.side === 'red' && !localTwoPlayer);
+    if (!isAiTurn) {
       if (step.phase !== phase) setPhase(step.phase);
       return;
     }
@@ -151,9 +186,9 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
       setBoard(next);
       const upcoming = getCurrentDraftStep(next);
       setPhase(upcoming ? upcoming.phase : 'fight');
-    }, 520);
+    }, cpuEnabled ? 360 : 520);
     return () => window.clearTimeout(timer);
-  }, [board, localTwoPlayer, phase]);
+  }, [board, cpuEnabled, localTwoPlayer, phase]);
 
   const handleSelectPerk = (perkId: DraftPerkId) => {
     const step = getCurrentDraftStep(board);
@@ -194,9 +229,9 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
     const fighters: ArenaFighter[] = [
       {
         id: 'blue_1',
-        label: 'P1',
+        label: cpuEnabled ? 'CPU 1' : 'P1',
         team: 'blue',
-        isHuman: true,
+        isHuman: !cpuEnabled,
         playerSlot: 1,
         x: 220,
         y: GROUND_Y,
@@ -219,10 +254,10 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
       },
       {
         id: 'red_1',
-        label: localTwoPlayer ? 'P2' : 'CPU',
+        label: localTwoPlayer && !cpuEnabled ? 'P2' : 'CPU',
         team: 'red',
-        isHuman: localTwoPlayer,
-        playerSlot: localTwoPlayer ? 2 : 0,
+        isHuman: localTwoPlayer && !cpuEnabled,
+        playerSlot: localTwoPlayer && !cpuEnabled ? 2 : 0,
         x: ARENA_W - 220,
         y: GROUND_Y,
         vx: 0,
@@ -747,7 +782,7 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
       window.removeEventListener('keydown', onKeyDown, { capture: true });
       window.removeEventListener('keyup', onKeyUp, { capture: true });
     };
-  }, [blueWins, board.bluePicks, board.redPicks, format, localTwoPlayer, phase, redWins]);
+  }, [blueWins, board.bluePicks, board.redPicks, cpuEnabled, format, localTwoPlayer, phase, redWins]);
 
   return (
     <div
@@ -799,6 +834,12 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
             </div>
             <span className="text-rose-400">RED</span>
           </div>
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-xs">
             <Trophy className="w-3.5 h-3.5" style={{ color: rankBadge.colorHex }} />
             <span className="font-bold" style={{ color: rankBadge.colorHex }}>

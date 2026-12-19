@@ -19,6 +19,11 @@ import {
   type VoiceArchetype,
 } from './audioDynamic';
 import { getTransformAudioProfile } from './transformAudioProfile';
+import {
+  MusicResumeTracker,
+  PickupPitchChainController,
+  computeEqualPowerCrossfade,
+} from '../sim/audioThrottle.ts';
 import type { PickupType } from './types';
 import type { RangedWeaponId } from './weapons';
 
@@ -50,6 +55,13 @@ export interface AudioTelemetry {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private sfxPickups: GainNode | null = null;
+  private sfxCombat: GainNode | null = null;
+  private sfxSpatial: GainNode | null = null;
+  private uiBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -60,6 +72,9 @@ export class AudioEngine {
   private destroyed = false;
   private visualPulse = 0;
   private lastTelemetryTime = 0;
+  private pausedMuffle = false;
+  private readonly pickupThrottle = new PickupPitchChainController();
+  private readonly musicResume = new MusicResumeTracker();
 
   private bgm: HTMLAudioElement | null = null;
   private bgmGain: GainNode | null = null;
@@ -255,7 +270,7 @@ export class AudioEngine {
   public setAudioStemState(state: AudioStemState): void {
     if (this.stemState === state) return;
     this.stemState = state;
-    if (this.stemFilter && this.ctx && this.ctx.state === 'running') {
+    if (this.stemFilter && this.ctx && this.ctx.state === 'running' && !this.pausedMuffle) {
       const target = getStemMix(state);
       this.stemFilter.frequency.setTargetAtTime(target.lowpassHz, this.ctx.currentTime, 0.18);
     }
@@ -267,6 +282,50 @@ export class AudioEngine {
 
   public getAudioStemState(): AudioStemState {
     return this.stemState;
+  }
+
+  /** Smoothly ramp an individual sub-bus (`sfx`, `sfxPickups`, `sfxCombat`, `sfxSpatial`, `ui`, `music`, `ambience`). */
+  public setBusVolume(
+    bus: 'sfx' | 'sfxPickups' | 'sfxCombat' | 'sfxSpatial' | 'ui' | 'music' | 'ambience',
+    volume01: number,
+    rampSec = 0.03,
+  ): void {
+    const map = {
+      sfx: this.sfxBus,
+      sfxPickups: this.sfxPickups,
+      sfxCombat: this.sfxCombat,
+      sfxSpatial: this.sfxSpatial,
+      ui: this.uiBus,
+      music: this.musicBus,
+      ambience: this.ambienceBus,
+    };
+    const node = map[bus];
+    if (!node || !this.ctx) return;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume01) ? volume01 : 1));
+    const now = this.ctx.currentTime;
+    node.gain.cancelScheduledValues(now);
+    node.gain.setValueAtTime(node.gain.value, now);
+    node.gain.linearRampToValueAtTime(clamped, now + Math.max(0.005, rampSec));
+  }
+
+  /** Muffle the music stem low-pass filter (`20000 Hz` ↔ `1050 Hz`) during pause/dialog menus. */
+  public setPausedMuffle(paused: boolean): void {
+    this.pausedMuffle = paused;
+    if (!this.stemFilter || !this.ctx || this.ctx.state !== 'running') return;
+    const targetHz = paused ? 1050 : Math.max(getStemMix(this.stemState).lowpassHz, 20000);
+    this.stemFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.12);
+  }
+
+  public saveExplorationOffset(trackId: string, offsetSec: number, loopDurationSec?: number): void {
+    this.musicResume.saveOffset(trackId, offsetSec, loopDurationSec);
+  }
+
+  public getExplorationResumeOffset(trackId: string): number {
+    return this.musicResume.getResumeOffset(trackId);
+  }
+
+  public getEqualPowerCrossfadeGains(t: number): { a: number; b: number } {
+    return computeEqualPowerCrossfade(t);
   }
 
   private startOrResumeBgm(): void {
@@ -562,6 +621,21 @@ export class AudioEngine {
         analyser.connect(comp);
         comp.connect(this.ctx.destination);
 
+        // Structured sub-bus topology feeding master → soft-clipper → limiter
+        const makeBus = (gain: number, dest: AudioNode): GainNode => {
+          const g = this.ctx!.createGain();
+          g.gain.value = gain;
+          g.connect(dest);
+          return g;
+        };
+        this.sfxBus = makeBus(1.0, this.master);
+        this.sfxPickups = makeBus(0.92, this.sfxBus);
+        this.sfxCombat = makeBus(1.0, this.sfxBus);
+        this.sfxSpatial = makeBus(0.9, this.sfxBus);
+        this.uiBus = makeBus(0.9, this.master);
+        this.musicBus = makeBus(1.0, this.master);
+        this.ambienceBus = makeBus(0.75, this.master);
+
         // Procedural stereo concert-hall impulse response (decorrelated L/R, HF damped)
         const sampleRate = this.ctx.sampleRate;
         const irDur = 1.85;
@@ -692,6 +766,13 @@ export class AudioEngine {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
       this.master = null;
+      this.sfxBus = null;
+      this.sfxPickups = null;
+      this.sfxCombat = null;
+      this.sfxSpatial = null;
+      this.uiBus = null;
+      this.musicBus = null;
+      this.ambienceBus = null;
       this.reverbSend = null;
       this.reverbNode = null;
       this.analyser = null;
@@ -699,6 +780,7 @@ export class AudioEngine {
       this.stemFilter = null;
       this.bgmGain = null;
       this.bgmSource = null;
+      this.pickupThrottle.reset();
     }
   }
 
@@ -2031,6 +2113,10 @@ export class AudioEngine {
     this.triggerVisualPulse(0.45);
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
+    const decision = this.pickupThrottle.tryTrigger(now * 1000, 160);
+    if (!decision.allowed) return;
+    const dest = this.sfxPickups ?? this.master;
+
     const seqMap: Record<PickupType, number[]> = {
       heal: [523.25, 659.25, 783.99],
       maxhp: [440, 554.37, 659.25, 880],
@@ -2039,19 +2125,20 @@ export class AudioEngine {
       xp: [783.99, 987.77],
     };
     const notes = seqMap[type];
+    const peakGain = Math.max(0.04, 0.18 * decision.gainMultiplier);
     notes.forEach((freq, i) => {
       if (!this.ctx || !this.master) return;
       const osc = this.ctx.createOscillator();
       osc.type = 'triangle';
       const t = now + i * 0.045;
-      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.setValueAtTime(freq * decision.pitchRatio, t);
 
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.18, t);
+      g.gain.setValueAtTime(peakGain, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
 
       osc.connect(g);
-      g.connect(this.master);
+      g.connect(dest);
       osc.start(t);
       osc.stop(t + 0.17);
     });

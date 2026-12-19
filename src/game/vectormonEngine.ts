@@ -11,6 +11,13 @@ import {
 } from './keyBindings';
 import { VectormonGamepadTracker } from './vectormonGamepad';
 import {
+  clearSaveWithEnvelope,
+  loadSaveWithEnvelope,
+  resolveSafeMapId,
+  saveWithEnvelope,
+  type SavePipelineOptions,
+} from '../sim/saveEnvelope';
+import {
   STARTER_SPECIES,
   VECTORMON_DEX,
   VECTORMON_ITEMS,
@@ -267,35 +274,81 @@ class RetroSfx {
   }
 }
 
-export function loadVectormonSave(): VectormonSaveData | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as VectormonSaveData;
-    if (parsed && parsed.version === 1 && parsed.mapId && VECTORMON_MAPS[parsed.mapId]) {
-      return parsed;
+const VECTORMON_SAVE_OPTS: SavePipelineOptions<VectormonSaveData> = {
+  key: SAVE_KEY,
+  currentSchemaVersion: 2,
+  appVersion: '2.0.0',
+  migrations: {
+    // v1 -> v2: redirect deprecated maps & ensure optional collections exist.
+    1: (oldPayload: unknown) => {
+      const rec = (oldPayload ?? {}) as Partial<VectormonSaveData>;
+      return {
+        ...rec,
+        visitedRoutes: Array.isArray(rec.visitedRoutes) ? rec.visitedRoutes : [],
+        pickedItems: Array.isArray(rec.pickedItems) ? rec.pickedItems : [],
+        defeatedTrainers: Array.isArray(rec.defeatedTrainers) ? rec.defeatedTrainers : [],
+        flags: rec.flags && typeof rec.flags === 'object' ? rec.flags : {},
+      };
+    },
+  },
+  legacyAdapter: (raw) => {
+    if (raw && typeof raw === 'object' && (raw as Partial<VectormonSaveData>).version === 1) {
+      return { fromVersion: 1, payload: raw };
     }
+    return null;
+  },
+  validateAndSanitize: (payload) => {
+    const rec = payload as VectormonSaveData;
+    if (!rec || typeof rec !== 'object') {
+      throw new Error('Invalid Vectormon save payload');
+    }
+    const safeMapId = resolveSafeMapId(rec.mapId, VECTORMON_MAPS, 'town_1');
+    const safeCenterMap = resolveSafeMapId(rec.lastCenterMap, VECTORMON_MAPS, 'town_1');
+    const mapDef = VECTORMON_MAPS[safeMapId]!;
+    const playerX = Number.isFinite(rec.playerX)
+      ? Math.max(0, Math.min(mapDef.width - 1, Math.floor(rec.playerX)))
+      : Math.floor(mapDef.width * 0.5);
+    const playerY = Number.isFinite(rec.playerY)
+      ? Math.max(0, Math.min(mapDef.height - 1, Math.floor(rec.playerY)))
+      : Math.floor(mapDef.height * 0.5);
+    return {
+      ...rec,
+      version: 1,
+      mapId: safeMapId,
+      playerX,
+      playerY,
+      lastCenterMap: safeCenterMap,
+      visitedRoutes: Array.isArray(rec.visitedRoutes) ? rec.visitedRoutes : [],
+      pickedItems: Array.isArray(rec.pickedItems) ? rec.pickedItems : [],
+      defeatedTrainers: Array.isArray(rec.defeatedTrainers) ? rec.defeatedTrainers : [],
+      flags: rec.flags && typeof rec.flags === 'object' ? rec.flags : {},
+    };
+  },
+};
+
+function getVectormonStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch {
-    // ignore corrupt save
+    return null;
   }
-  return null;
+}
+
+export function loadVectormonSave(): VectormonSaveData | null {
+  const result = loadSaveWithEnvelope(getVectormonStorage(), VECTORMON_SAVE_OPTS);
+  if (result.warning) {
+    console.warn(`[Vectormon Save] ${result.warning}`);
+  }
+  return result.data;
 }
 
 function writeVectormonSave(save: VectormonSaveData): void {
-  try {
-    save.savedAt = new Date().toISOString();
-    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
-  } catch {
-    // ignore storage quota errors
-  }
+  save.savedAt = new Date().toISOString();
+  saveWithEnvelope(getVectormonStorage(), VECTORMON_SAVE_OPTS, save);
 }
 
 export function clearVectormonSave(): void {
-  try {
-    localStorage.removeItem(SAVE_KEY);
-  } catch {
-    // ignore
-  }
+  clearSaveWithEnvelope(getVectormonStorage(), SAVE_KEY);
 }
 
 const DEFAULT_OPTIONS: VectormonOptions = {

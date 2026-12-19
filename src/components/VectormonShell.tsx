@@ -27,6 +27,7 @@ import { formatDirArrow } from '../game/vectormonLogic';
 import type { FacingDir, VectormonHudSnapshot } from '../game/vectormonTypes';
 import { loadGraphicsQuality, type GraphicsQualityId } from '../rendering/graphicsQuality';
 import { mapGraphicsQualityToPostFxTier, type RenderEditionId } from '../rendering/renderEdition';
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 
 const LazyHd2dDioramaPreview = lazy(() => import('../render3d/Hd2dDioramaPreview'));
 
@@ -76,6 +77,7 @@ interface VectormonShellProps {
   onToggleMute: () => void;
   onNextTrack: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 export function VectormonShell({
@@ -87,13 +89,17 @@ export function VectormonShell({
   onToggleMute,
   onNextTrack,
   onExitToMenu,
+  demoMode = false,
 }: VectormonShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<VectormonEngine | null>(null);
   const audioRef = useRef<AudioEngine | null>(audio);
   audioRef.current = audio;
 
   const [hud, setHud] = useState<VectormonHudSnapshot | null>(null);
+  const hudRef = useRef<VectormonHudSnapshot | null>(null);
+  hudRef.current = hud;
   const [style, setStyle] = useState<HandheldStyle>('gamegear');
   const [shellColor, setShellColor] = useState<ShellColorId>('carbon');
   const [activeNote, setActiveNote] = useState<string>('');
@@ -178,6 +184,65 @@ export function VectormonShell({
   useEffect(() => {
     engineRef.current?.setInputSuspended(hd2dPreviewOpen);
   }, [hd2dPreviewOpen]);
+
+  // CPU Auto-Play autonomous trainer loop
+  useEffect(() => {
+    if (!cpuEnabled || hd2dPreviewOpen) return;
+    let activeDir: FacingDir | null = null;
+    let roamSteps = 0;
+    const allDirs: FacingDir[] = ['down', 'right', 'up', 'left'];
+
+    const releaseDir = () => {
+      if (activeDir) {
+        engineRef.current?.holdDir(activeDir, false);
+        activeDir = null;
+      }
+    };
+
+    const tick = window.setInterval(() => {
+      const eng = engineRef.current;
+      const snap = hudRef.current;
+      if (!eng || !snap) return;
+
+      if (snap.screen === 'title' || snap.screen === 'hall_of_fame') {
+        releaseDir();
+        eng.pressButton('a');
+        return;
+      }
+      if (snap.screen === 'dialog' || snap.screen === 'battle') {
+        releaseDir();
+        eng.pressButton('a');
+        return;
+      }
+      if (snap.screen !== 'overworld') {
+        releaseDir();
+        eng.pressButton('b');
+        return;
+      }
+
+      // Overworld roam: follow waypoint or wander tall grass / town paths
+      roamSteps += 1;
+      const nextDir: FacingDir =
+        roamSteps % 4 === 0
+          ? allDirs[Math.floor(Math.random() * allDirs.length)]!
+          : snap.waypointDir && Math.random() < 0.65
+            ? snap.waypointDir
+            : activeDir ?? allDirs[roamSteps % allDirs.length]!;
+      if (activeDir && activeDir !== nextDir) {
+        eng.holdDir(activeDir, false);
+      }
+      activeDir = nextDir;
+      eng.holdDir(nextDir, true);
+      if (roamSteps % 3 === 0) {
+        eng.pressButton('a');
+      }
+    }, 650);
+
+    return () => {
+      window.clearInterval(tick);
+      releaseDir();
+    };
+  }, [cpuEnabled, hd2dPreviewOpen]);
 
   const handleBtn = (btn: HandheldButton) => {
     engineRef.current?.pressButton(btn);
@@ -421,6 +486,12 @@ export function VectormonShell({
           >
             <SkipForward className="w-4 h-4" />
           </button>
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <button
             type="button"
             onClick={onToggleMute}

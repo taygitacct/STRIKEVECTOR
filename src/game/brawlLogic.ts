@@ -1,11 +1,18 @@
 import type { FighterColorId } from './types';
+import {
+  loadSaveWithEnvelope,
+  saveWithEnvelope,
+  type SavePipelineOptions,
+  type StorageLike,
+} from '../sim/saveEnvelope.ts';
 
-export const BRAWL_WIDTH = 1280;
-export const BRAWL_HEIGHT = 720;
-export const BRAWL_BLAST_LEFT = -250;
-export const BRAWL_BLAST_RIGHT = BRAWL_WIDTH + 250;
-export const BRAWL_BLAST_TOP = -270;
-export const BRAWL_BLAST_BOTTOM = BRAWL_HEIGHT + 240;
+// Scaled-up Smash-style virtual arena (1.5× wider & taller than original 1280×720)
+export const BRAWL_WIDTH = 1920;
+export const BRAWL_HEIGHT = 1080;
+export const BRAWL_BLAST_LEFT = -360;
+export const BRAWL_BLAST_RIGHT = BRAWL_WIDTH + 360;
+export const BRAWL_BLAST_TOP = -380;
+export const BRAWL_BLAST_BOTTOM = BRAWL_HEIGHT + 340;
 export const BRAWL_STORAGE_KEY = 'strikevector_brawl_records_v1';
 
 export type BrawlArchetypeId = 'striker' | 'vanguard' | 'cipher' | 'nova';
@@ -19,6 +26,24 @@ export type BrawlAttackKind =
   | 'spike_down'
   | 'special_neutral'
   | 'special_up';
+
+export type BrawlPropKind = 'crate' | 'barrel' | 'pillar' | 'crystal';
+export type BrawlPickupKind = 'heal' | 'overcharge';
+export type BrawlAnimState =
+  | 'idle'
+  | 'run'
+  | 'jumpsquat'
+  | 'air_rise'
+  | 'air_fall'
+  | 'fast_fall'
+  | 'land'
+  | 'attack'
+  | 'special'
+  | 'shield'
+  | 'dodge'
+  | 'hitstun'
+  | 'dizzy'
+  | 'victory';
 
 export interface BrawlArchetypeDef {
   id: BrawlArchetypeId;
@@ -41,13 +66,13 @@ export const BRAWL_ARCHETYPES: Record<BrawlArchetypeId, BrawlArchetypeDef> = {
     name: 'Striker',
     role: 'All-Rounder',
     weight: 1.0,
-    moveSpeed: 390,
-    jumpVel: 660,
+    moveSpeed: 435,
+    jumpVel: 730,
     airJumps: 1,
-    fallSpeed: 1380,
+    fallSpeed: 1480,
     damageMult: 1.0,
     kbMult: 1.0,
-    recoveryBoost: 690,
+    recoveryBoost: 775,
     summary: 'Balanced speed, crisp forward smash & rising uppercut.',
   },
   vanguard: {
@@ -55,13 +80,13 @@ export const BRAWL_ARCHETYPES: Record<BrawlArchetypeId, BrawlArchetypeDef> = {
     name: 'Vanguard',
     role: 'Heavy Bruiser',
     weight: 1.28,
-    moveSpeed: 335,
-    jumpVel: 625,
+    moveSpeed: 375,
+    jumpVel: 690,
     airJumps: 1,
-    fallSpeed: 1520,
-    damageMult: 1.24,
-    kbMult: 1.22,
-    recoveryBoost: 650,
+    fallSpeed: 1620,
+    damageMult: 1.25,
+    kbMult: 1.24,
+    recoveryBoost: 730,
     summary: 'Hard to ring-out with crushing smash knockback.',
   },
   cipher: {
@@ -69,13 +94,13 @@ export const BRAWL_ARCHETYPES: Record<BrawlArchetypeId, BrawlArchetypeDef> = {
     name: 'Cipher',
     role: 'Rushdown',
     weight: 0.86,
-    moveSpeed: 455,
-    jumpVel: 690,
+    moveSpeed: 505,
+    jumpVel: 760,
     airJumps: 2,
-    fallSpeed: 1320,
-    damageMult: 0.88,
-    kbMult: 0.94,
-    recoveryBoost: 720,
+    fallSpeed: 1420,
+    damageMult: 0.9,
+    kbMult: 0.95,
+    recoveryBoost: 805,
     summary: 'Lightning speed, extra air jump & deadly spikes.',
   },
   nova: {
@@ -83,13 +108,13 @@ export const BRAWL_ARCHETYPES: Record<BrawlArchetypeId, BrawlArchetypeDef> = {
     name: 'Nova',
     role: 'Zoner',
     weight: 0.92,
-    moveSpeed: 375,
-    jumpVel: 675,
+    moveSpeed: 415,
+    jumpVel: 745,
     airJumps: 2,
-    fallSpeed: 1180,
-    damageMult: 0.96,
-    kbMult: 1.04,
-    recoveryBoost: 710,
+    fallSpeed: 1260,
+    damageMult: 0.98,
+    kbMult: 1.05,
+    recoveryBoost: 790,
     summary: 'Floaty air control, charged orbs & wide nova bursts.',
   },
 };
@@ -109,102 +134,210 @@ export interface BrawlPlatform {
   solid: boolean;
 }
 
+export interface BrawlDecorProp {
+  kind: 'pylon' | 'beacon' | 'banner' | 'ring_gate' | 'reactor' | 'cable_post' | 'spire_statue';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tint?: string;
+}
+
+export interface BrawlDestructibleTemplate {
+  kind: BrawlPropKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  maxHp: number;
+  solid: boolean;
+}
+
 export interface BrawlStageDef {
   id: BrawlStageId;
   name: string;
   subtitle: string;
   skyTop: string;
+  skyMid: string;
   skyBottom: string;
   accentHex: string;
+  secondaryHex: string;
   gridColor: string;
+  horizonKind: 'city' | 'orbital' | 'canyon_spires' | 'foundry';
   platforms: BrawlPlatform[];
   spawns: Array<{ x: number; y: number }>;
+  decor: BrawlDecorProp[];
+  destructibles: BrawlDestructibleTemplate[];
 }
 
 export const BRAWL_STAGES: BrawlStageDef[] = [
   {
     id: 'vector_field',
     name: 'Vector Field',
-    subtitle: 'Tri-platform classic',
-    skyTop: '#071124',
-    skyBottom: '#132247',
+    subtitle: 'Grand tri-platform skyline',
+    skyTop: '#040916',
+    skyMid: '#0b1834',
+    skyBottom: '#162c58',
     accentHex: '#38bdf8',
-    gridColor: 'rgba(56, 189, 248, 0.12)',
+    secondaryHex: '#818cf8',
+    gridColor: 'rgba(56, 189, 248, 0.10)',
+    horizonKind: 'city',
     platforms: [
-      { x: 240, y: 500, w: 800, h: 46, solid: true },
-      { x: 320, y: 370, w: 185, h: 16, solid: false },
-      { x: 775, y: 370, w: 185, h: 16, solid: false },
-      { x: 540, y: 255, w: 200, h: 16, solid: false },
+      { x: 320, y: 760, w: 1280, h: 68, solid: true },
+      { x: 430, y: 560, w: 280, h: 22, solid: false },
+      { x: 1210, y: 560, w: 280, h: 22, solid: false },
+      { x: 785, y: 385, w: 350, h: 22, solid: false },
+      { x: 140, y: 615, w: 160, h: 18, solid: false },
+      { x: 1620, y: 615, w: 160, h: 18, solid: false },
     ],
     spawns: [
-      { x: 390, y: 440 },
-      { x: 890, y: 440 },
-      { x: 412, y: 310 },
-      { x: 868, y: 310 },
+      { x: 560, y: 675 },
+      { x: 1360, y: 675 },
+      { x: 570, y: 475 },
+      { x: 1350, y: 475 },
+    ],
+    decor: [
+      { kind: 'reactor', x: 960, y: 828, w: 240, h: 90, tint: '#38bdf8' },
+      { kind: 'pylon', x: 385, y: 642, w: 26, h: 118, tint: '#38bdf8' },
+      { kind: 'pylon', x: 1509, y: 642, w: 26, h: 118, tint: '#38bdf8' },
+      { kind: 'beacon', x: 948, y: 292, w: 24, h: 93, tint: '#818cf8' },
+      { kind: 'banner', x: 690, y: 760, w: 38, h: 120, tint: '#38bdf8' },
+      { kind: 'banner', x: 1192, y: 760, w: 38, h: 120, tint: '#818cf8' },
+      { kind: 'ring_gate', x: 960, y: 540, w: 280, h: 280, tint: '#38bdf8' },
+    ],
+    destructibles: [
+      { kind: 'crate', x: 650, y: 702, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'crate', x: 1212, y: 702, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'barrel', x: 936, y: 694, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'pillar', x: 470, y: 448, w: 34, h: 112, maxHp: 38, solid: false },
+      { kind: 'pillar', x: 1416, y: 448, w: 34, h: 112, maxHp: 38, solid: false },
+      { kind: 'crystal', x: 942, y: 318, w: 36, h: 54, maxHp: 16, solid: false },
     ],
   },
   {
     id: 'final_grid',
     name: 'Final Grid',
-    subtitle: 'No platforms · Pure duel',
-    skyTop: '#160920',
-    skyBottom: '#2d123e',
+    subtitle: 'Colossal orbital duel deck',
+    skyTop: '#0d0418',
+    skyMid: '#1f0b33',
+    skyBottom: '#3b1554',
     accentHex: '#e879f9',
-    gridColor: 'rgba(232, 121, 249, 0.14)',
-    platforms: [{ x: 210, y: 510, w: 860, h: 52, solid: true }],
+    secondaryHex: '#38bdf8',
+    gridColor: 'rgba(232, 121, 249, 0.12)',
+    horizonKind: 'orbital',
+    platforms: [
+      { x: 280, y: 770, w: 1360, h: 74, solid: true },
+    ],
     spawns: [
-      { x: 370, y: 450 },
-      { x: 910, y: 450 },
-      { x: 550, y: 450 },
-      { x: 730, y: 450 },
+      { x: 520, y: 685 },
+      { x: 1400, y: 685 },
+      { x: 800, y: 685 },
+      { x: 1120, y: 685 },
+    ],
+    decor: [
+      { kind: 'ring_gate', x: 960, y: 470, w: 460, h: 460, tint: '#e879f9' },
+      { kind: 'reactor', x: 960, y: 844, w: 320, h: 105, tint: '#e879f9' },
+      { kind: 'cable_post', x: 320, y: 610, w: 22, h: 160, tint: '#e879f9' },
+      { kind: 'cable_post', x: 1578, y: 610, w: 22, h: 160, tint: '#e879f9' },
+      { kind: 'banner', x: 570, y: 770, w: 42, h: 145, tint: '#e879f9' },
+      { kind: 'banner', x: 1308, y: 770, w: 42, h: 145, tint: '#38bdf8' },
+    ],
+    destructibles: [
+      { kind: 'pillar', x: 640, y: 642, w: 38, h: 128, maxHp: 42, solid: false },
+      { kind: 'pillar', x: 1242, y: 642, w: 38, h: 128, maxHp: 42, solid: false },
+      { kind: 'barrel', x: 936, y: 704, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'crate', x: 400, y: 712, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'crate', x: 1462, y: 712, w: 58, h: 58, maxHp: 22, solid: false },
     ],
   },
   {
     id: 'sky_spires',
     name: 'Sky Spires',
-    subtitle: 'High ledges & center void',
-    skyTop: '#061918',
-    skyBottom: '#0e3633',
+    subtitle: 'Floating cliffs & spike abyss',
+    skyTop: '#031214',
+    skyMid: '#072729',
+    skyBottom: '#0f4440',
     accentHex: '#2dd4bf',
-    gridColor: 'rgba(45, 212, 191, 0.12)',
+    secondaryHex: '#67e8f9',
+    gridColor: 'rgba(45, 212, 191, 0.10)',
+    horizonKind: 'canyon_spires',
     platforms: [
-      { x: 180, y: 495, w: 320, h: 40, solid: true },
-      { x: 780, y: 495, w: 320, h: 40, solid: true },
-      { x: 510, y: 420, w: 260, h: 16, solid: false },
-      { x: 220, y: 300, w: 170, h: 16, solid: false },
-      { x: 890, y: 300, w: 170, h: 16, solid: false },
+      { x: 240, y: 750, w: 500, h: 62, solid: true },
+      { x: 1180, y: 750, w: 500, h: 62, solid: true },
+      { x: 765, y: 625, w: 390, h: 22, solid: false },
+      { x: 310, y: 455, w: 260, h: 22, solid: false },
+      { x: 1350, y: 455, w: 260, h: 22, solid: false },
+      { x: 810, y: 310, w: 300, h: 20, solid: false },
     ],
     spawns: [
-      { x: 320, y: 430 },
-      { x: 960, y: 430 },
-      { x: 305, y: 240 },
-      { x: 975, y: 240 },
+      { x: 460, y: 665 },
+      { x: 1460, y: 665 },
+      { x: 440, y: 370 },
+      { x: 1480, y: 370 },
+    ],
+    decor: [
+      { kind: 'spire_statue', x: 290, y: 585, w: 40, h: 165, tint: '#2dd4bf' },
+      { kind: 'spire_statue', x: 1590, y: 585, w: 40, h: 165, tint: '#2dd4bf' },
+      { kind: 'reactor', x: 490, y: 812, w: 140, h: 65, tint: '#2dd4bf' },
+      { kind: 'reactor', x: 1290, y: 812, w: 140, h: 65, tint: '#2dd4bf' },
+      { kind: 'beacon', x: 948, y: 222, w: 24, h: 88, tint: '#67e8f9' },
+      { kind: 'ring_gate', x: 960, y: 510, w: 340, h: 340, tint: '#2dd4bf' },
+    ],
+    destructibles: [
+      { kind: 'crystal', x: 942, y: 558, w: 36, h: 56, maxHp: 16, solid: false },
+      { kind: 'crate', x: 565, y: 692, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'crate', x: 1297, y: 692, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'barrel', x: 418, y: 389, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'barrel', x: 1454, y: 389, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'crystal', x: 942, y: 244, w: 36, h: 54, maxHp: 16, solid: false },
     ],
   },
   {
     id: 'twin_pillars',
     name: 'Twin Pillars',
-    subtitle: 'Spike pit between towers',
-    skyTop: '#1f0d0a',
-    skyBottom: '#3c1812',
+    subtitle: 'Forge towers & molten gap',
+    skyTop: '#160705',
+    skyMid: '#2d100a',
+    skyBottom: '#4f1b10',
     accentHex: '#fb923c',
-    gridColor: 'rgba(251, 146, 60, 0.13)',
+    secondaryHex: '#facc15',
+    gridColor: 'rgba(251, 146, 60, 0.11)',
+    horizonKind: 'foundry',
     platforms: [
-      { x: 195, y: 465, w: 345, h: 52, solid: true },
-      { x: 740, y: 465, w: 345, h: 52, solid: true },
-      { x: 470, y: 295, w: 340, h: 16, solid: false },
+      { x: 250, y: 710, w: 540, h: 74, solid: true },
+      { x: 1130, y: 710, w: 540, h: 74, solid: true },
+      { x: 700, y: 455, w: 520, h: 24, solid: false },
+      { x: 300, y: 525, w: 210, h: 20, solid: false },
+      { x: 1410, y: 525, w: 210, h: 20, solid: false },
     ],
     spawns: [
-      { x: 310, y: 400 },
-      { x: 970, y: 400 },
-      { x: 550, y: 230 },
-      { x: 730, y: 230 },
+      { x: 460, y: 625 },
+      { x: 1460, y: 625 },
+      { x: 830, y: 370 },
+      { x: 1090, y: 370 },
+    ],
+    decor: [
+      { kind: 'pylon', x: 270, y: 550, w: 30, h: 160, tint: '#fb923c' },
+      { kind: 'pylon', x: 1620, y: 550, w: 30, h: 160, tint: '#fb923c' },
+      { kind: 'reactor', x: 520, y: 784, w: 180, h: 80, tint: '#f97316' },
+      { kind: 'reactor', x: 1220, y: 784, w: 180, h: 80, tint: '#f97316' },
+      { kind: 'banner', x: 670, y: 710, w: 40, h: 135, tint: '#fb923c' },
+      { kind: 'banner', x: 1210, y: 710, w: 40, h: 135, tint: '#facc15' },
+    ],
+    destructibles: [
+      { kind: 'barrel', x: 620, y: 644, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'barrel', x: 1252, y: 644, w: 48, h: 66, maxHp: 14, solid: false },
+      { kind: 'pillar', x: 942, y: 328, w: 36, h: 127, maxHp: 38, solid: false },
+      { kind: 'crate', x: 375, y: 652, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'crate', x: 1487, y: 652, w: 58, h: 58, maxHp: 22, solid: false },
+      { kind: 'crystal', x: 388, y: 458, w: 36, h: 54, maxHp: 16, solid: false },
+      { kind: 'crystal', x: 1496, y: 458, w: 36, h: 54, maxHp: 16, solid: false },
     ],
   },
 ];
 
 export function getBrawlStage(id: BrawlStageId): BrawlStageDef {
-  return BRAWL_STAGES.find((s) => s.id === id) ?? BRAWL_STAGES[0];
+  return BRAWL_STAGES.find((s) => s.id === id) ?? BRAWL_STAGES[0]!;
 }
 
 export interface BrawlSlotConfig {
@@ -213,6 +346,8 @@ export interface BrawlSlotConfig {
   archetype: BrawlArchetypeId;
   colorId: FighterColorId;
   cpuLevel: BrawlCpuLevel;
+  /** Optional unlocked boss skin ID (null = classic archetype look). */
+  bossSkinId?: string | null;
 }
 
 export interface BrawlMatchConfig {
@@ -228,10 +363,10 @@ export function createDefaultBrawlConfig(): BrawlMatchConfig {
     stocks: 3,
     timeLimitSeconds: 0,
     slots: [
-      { slot: 0, kind: 'human', archetype: 'striker', colorId: 'cyan', cpuLevel: 'normal' },
-      { slot: 1, kind: 'cpu', archetype: 'vanguard', colorId: 'red', cpuLevel: 'normal' },
-      { slot: 2, kind: 'cpu', archetype: 'cipher', colorId: 'green', cpuLevel: 'normal' },
-      { slot: 3, kind: 'cpu', archetype: 'nova', colorId: 'yellow', cpuLevel: 'normal' },
+      { slot: 0, kind: 'human', archetype: 'striker', colorId: 'cyan', cpuLevel: 'normal', bossSkinId: null },
+      { slot: 1, kind: 'cpu', archetype: 'vanguard', colorId: 'red', cpuLevel: 'normal', bossSkinId: null },
+      { slot: 2, kind: 'cpu', archetype: 'cipher', colorId: 'green', cpuLevel: 'normal', bossSkinId: null },
+      { slot: 3, kind: 'cpu', archetype: 'nova', colorId: 'yellow', cpuLevel: 'normal', bossSkinId: null },
     ],
   };
 }
@@ -278,63 +413,63 @@ export interface BrawlAttackSpec {
 export const BRAWL_ATTACKS: Record<BrawlAttackKind, BrawlAttackSpec> = {
   jab: {
     kind: 'jab',
-    startup: 0.055,
-    active: 0.09,
-    recovery: 0.13,
+    startup: 0.05,
+    active: 0.095,
+    recovery: 0.125,
     damage: 7,
-    baseKb: 195,
-    kbScaling: 2.3,
+    baseKb: 225,
+    kbScaling: 2.5,
     angleDeg: 28,
-    reachX: 54,
-    reachY: 36,
-    offsetX: 34,
-    offsetY: -34,
-    hitstop: 0.035,
+    reachX: 66,
+    reachY: 42,
+    offsetX: 40,
+    offsetY: -38,
+    hitstop: 0.038,
   },
   smash_side: {
     kind: 'smash_side',
     startup: 0.15,
-    active: 0.11,
+    active: 0.115,
     recovery: 0.24,
-    damage: 16,
-    baseKb: 310,
-    kbScaling: 5.4,
+    damage: 17,
+    baseKb: 360,
+    kbScaling: 5.8,
     angleDeg: 32,
-    reachX: 74,
-    reachY: 44,
-    offsetX: 46,
-    offsetY: -34,
-    hitstop: 0.085,
+    reachX: 90,
+    reachY: 52,
+    offsetX: 54,
+    offsetY: -40,
+    hitstop: 0.09,
   },
   smash_up: {
     kind: 'smash_up',
     startup: 0.12,
-    active: 0.12,
+    active: 0.125,
     recovery: 0.23,
-    damage: 14,
-    baseKb: 300,
-    kbScaling: 5.0,
+    damage: 15,
+    baseKb: 345,
+    kbScaling: 5.4,
     angleDeg: 82,
-    reachX: 60,
-    reachY: 72,
-    offsetX: 12,
-    offsetY: -66,
-    hitstop: 0.075,
+    reachX: 72,
+    reachY: 86,
+    offsetX: 14,
+    offsetY: -78,
+    hitstop: 0.08,
   },
   spike_down: {
     kind: 'spike_down',
-    startup: 0.13,
-    active: 0.11,
+    startup: 0.125,
+    active: 0.115,
     recovery: 0.22,
-    damage: 14,
-    baseKb: 270,
-    kbScaling: 4.8,
+    damage: 15,
+    baseKb: 320,
+    kbScaling: 5.2,
     angleDeg: 270,
-    reachX: 58,
-    reachY: 56,
-    offsetX: 10,
-    offsetY: -4,
-    hitstop: 0.095,
+    reachX: 70,
+    reachY: 66,
+    offsetX: 12,
+    offsetY: -2,
+    hitstop: 0.1,
     isSpike: true,
   },
   special_neutral: {
@@ -342,32 +477,43 @@ export const BRAWL_ATTACKS: Record<BrawlAttackKind, BrawlAttackSpec> = {
     startup: 0.16,
     active: 0.08,
     recovery: 0.22,
-    damage: 10,
-    baseKb: 210,
-    kbScaling: 3.1,
+    damage: 11,
+    baseKb: 245,
+    kbScaling: 3.4,
     angleDeg: 24,
     reachX: 0,
     reachY: 0,
-    offsetX: 30,
-    offsetY: -36,
-    hitstop: 0.04,
+    offsetX: 38,
+    offsetY: -42,
+    hitstop: 0.045,
   },
   special_up: {
     kind: 'special_up',
     startup: 0.05,
-    active: 0.22,
+    active: 0.24,
     recovery: 0.25,
-    damage: 11,
-    baseKb: 280,
-    kbScaling: 4.1,
+    damage: 12,
+    baseKb: 320,
+    kbScaling: 4.5,
     angleDeg: 78,
-    reachX: 56,
-    reachY: 68,
-    offsetX: 18,
-    offsetY: -48,
-    hitstop: 0.06,
+    reachX: 68,
+    reachY: 80,
+    offsetX: 20,
+    offsetY: -56,
+    hitstop: 0.065,
   },
 };
+
+export interface BrawlAfterimage {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  alpha: number;
+  color: string;
+  angle: number;
+  scaleX: number;
+  scaleY: number;
+}
 
 export interface BrawlFighter {
   slot: 0 | 1 | 2 | 3;
@@ -375,6 +521,7 @@ export interface BrawlFighter {
   isCpu: boolean;
   cpuLevel: BrawlCpuLevel;
   archetype: BrawlArchetypeId;
+  bossSkinId: string | null;
   colorId: FighterColorId;
   hex: string;
   x: number;
@@ -392,11 +539,13 @@ export interface BrawlFighter {
   kos: number;
   spikes: number;
   damageDealt: number;
+  propsBroken: number;
   lastHitBy: number | null;
   lastHitTimer: number;
   hitstunTimer: number;
   invulnTimer: number;
   respawnPlatformTimer: number;
+  overchargeTimer: number;
   shieldHp: number;
   shielding: boolean;
   shieldBreakTimer: number;
@@ -407,13 +556,48 @@ export interface BrawlFighter {
     kind: BrawlAttackKind;
     timer: number;
     hitSlots: number[];
+    hitPropIds: number[];
     spawnedProj: boolean;
   } | null;
   animTime: number;
+  animState: BrawlAnimState;
+  squashX: number;
+  squashY: number;
+  leanAngle: number;
+  landTimer: number;
+  jumpSquatTimer: number;
+  spinAngle: number;
   tumbleAngle: number;
   flashTimer: number;
+  afterimages: BrawlAfterimage[];
+  afterimageCooldown: number;
   aiDecisionTimer: number;
   aiTargetSlot: number | null;
+}
+
+export interface BrawlDestructible {
+  id: number;
+  kind: BrawlPropKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  broken: boolean;
+  respawnTimer: number;
+  flashTimer: number;
+  shakeTimer: number;
+}
+
+export interface BrawlPickup {
+  id: number;
+  kind: BrawlPickupKind;
+  x: number;
+  y: number;
+  vy: number;
+  life: number;
+  bobPhase: number;
 }
 
 export interface BrawlProjectile {
@@ -441,6 +625,10 @@ export interface BrawlParticle {
   life: number;
   maxLife: number;
   ring?: boolean;
+  shard?: boolean;
+  rot?: number;
+  rotVel?: number;
+  gravity?: number;
 }
 
 export interface BrawlBlastEffect {
@@ -470,20 +658,36 @@ export type BrawlEventKind =
   | 'shield_block'
   | 'shield_break'
   | 'special'
+  | 'prop_hit'
+  | 'prop_break'
+  | 'barrel_explode'
+  | 'pickup_collect'
   | 'ko'
   | 'countdown_tick'
   | 'go'
   | 'finish';
 
+export interface BrawlCameraState {
+  cx: number;
+  cy: number;
+  zoom: number;
+  trauma: number;
+  shakeTime: number;
+}
+
 export interface BrawlState {
   stage: BrawlStageDef;
   config: BrawlMatchConfig;
   fighters: BrawlFighter[];
+  destructibles: BrawlDestructible[];
+  pickups: BrawlPickup[];
   projectiles: BrawlProjectile[];
   particles: BrawlParticle[];
   blasts: BrawlBlastEffect[];
   banners: BrawlBanner[];
+  camera: BrawlCameraState;
   nextProjectileId: number;
+  nextPickupId: number;
   phase: 'countdown' | 'playing' | 'finished';
   countdownTimer: number;
   lastCountdownInt: number;
@@ -506,8 +710,8 @@ export function computeSmashKnockback(
   const safeWeight = Math.max(0.5, targetWeight);
   const raw =
     baseKb +
-    ((safePercent / 10 + (safePercent * kbScaling) / 28) * 18.5 * attackerKbMult) / safeWeight;
-  return Math.min(1850, raw);
+    ((safePercent / 10 + (safePercent * kbScaling) / 28) * 19.5 * attackerKbMult) / safeWeight;
+  return Math.min(2050, raw);
 }
 
 const COLOR_HEX_MAP: Record<FighterColorId, string> = {
@@ -519,11 +723,28 @@ const COLOR_HEX_MAP: Record<FighterColorId, string> = {
   orange: '#f97316',
 };
 
+function spawnStageDestructibles(stage: BrawlStageDef): BrawlDestructible[] {
+  return stage.destructibles.map((tpl, idx) => ({
+    id: idx + 1,
+    kind: tpl.kind,
+    x: tpl.x,
+    y: tpl.y,
+    w: tpl.w,
+    h: tpl.h,
+    hp: tpl.maxHp,
+    maxHp: tpl.maxHp,
+    broken: false,
+    respawnTimer: 0,
+    flashTimer: 0,
+    shakeTimer: 0,
+  }));
+}
+
 export function createBrawlState(config: BrawlMatchConfig): BrawlState {
   const stage = getBrawlStage(config.stageId);
   const activeSlots = config.slots.filter((s) => s.kind !== 'off');
   const fighters: BrawlFighter[] = activeSlots.map((slotCfg, idx) => {
-    const sp = stage.spawns[idx % stage.spawns.length];
+    const sp = stage.spawns[idx % stage.spawns.length]!;
     const arch = BRAWL_ARCHETYPES[slotCfg.archetype];
     return {
       slot: slotCfg.slot,
@@ -531,6 +752,7 @@ export function createBrawlState(config: BrawlMatchConfig): BrawlState {
       isCpu: slotCfg.kind === 'cpu',
       cpuLevel: slotCfg.cpuLevel,
       archetype: slotCfg.archetype,
+      bossSkinId: slotCfg.bossSkinId ?? null,
       colorId: slotCfg.colorId,
       hex: COLOR_HEX_MAP[slotCfg.colorId] ?? '#38bdf8',
       x: sp.x,
@@ -548,11 +770,13 @@ export function createBrawlState(config: BrawlMatchConfig): BrawlState {
       kos: 0,
       spikes: 0,
       damageDealt: 0,
+      propsBroken: 0,
       lastHitBy: null,
       lastHitTimer: 0,
       hitstunTimer: 0,
       invulnTimer: 0.6,
       respawnPlatformTimer: 0,
+      overchargeTimer: 0,
       shieldHp: 100,
       shielding: false,
       shieldBreakTimer: 0,
@@ -561,8 +785,17 @@ export function createBrawlState(config: BrawlMatchConfig): BrawlState {
       upSpecialUsed: false,
       attack: null,
       animTime: idx * 0.7,
+      animState: 'idle',
+      squashX: 1,
+      squashY: 1,
+      leanAngle: 0,
+      landTimer: 0,
+      jumpSquatTimer: 0,
+      spinAngle: 0,
       tumbleAngle: 0,
       flashTimer: 0,
+      afterimages: [],
+      afterimageCooldown: 0,
       aiDecisionTimer: 0.08 * idx,
       aiTargetSlot: null,
     };
@@ -572,11 +805,21 @@ export function createBrawlState(config: BrawlMatchConfig): BrawlState {
     stage,
     config,
     fighters,
+    destructibles: spawnStageDestructibles(stage),
+    pickups: [],
     projectiles: [],
     particles: [],
     blasts: [],
     banners: [{ text: '3', sub: 'READY', color: '#38bdf8', life: 0.8, maxLife: 0.8 }],
+    camera: {
+      cx: BRAWL_WIDTH * 0.5,
+      cy: BRAWL_HEIGHT * 0.54,
+      zoom: 1.0,
+      trauma: 0,
+      shakeTime: 0,
+    },
     nextProjectileId: 1,
+    nextPickupId: 1,
     phase: 'countdown',
     countdownTimer: 2.4,
     lastCountdownInt: 3,
@@ -589,6 +832,11 @@ export function createBrawlState(config: BrawlMatchConfig): BrawlState {
   };
 }
 
+function addCameraTrauma(state: BrawlState, amount: number): void {
+  state.camera.trauma = Math.min(1, state.camera.trauma + amount);
+  state.shakeAmp = Math.max(state.shakeAmp, amount * 20);
+}
+
 function pushParticles(
   state: BrawlState,
   x: number,
@@ -597,6 +845,7 @@ function pushParticles(
   count: number,
   speed: number,
   ring = false,
+  shards = false,
 ): void {
   if (ring) {
     state.particles.push({
@@ -604,35 +853,143 @@ function pushParticles(
       y,
       vx: 0,
       vy: 0,
-      size: 16,
+      size: 20,
       color,
-      life: 0.28,
-      maxLife: 0.28,
+      life: 0.3,
+      maxLife: 0.3,
       ring: true,
     });
   }
   for (let i = 0; i < count; i++) {
-    const a = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.45;
-    const sp = speed * (0.45 + Math.random() * 0.8);
+    const a = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.55;
+    const sp = speed * (0.42 + Math.random() * 0.85);
     state.particles.push({
       x,
       y,
       vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      size: 3 + Math.random() * 4.5,
+      vy: Math.sin(a) * sp - (shards ? 180 + Math.random() * 140 : 0),
+      size: shards ? 6 + Math.random() * 8 : 3.5 + Math.random() * 5,
       color,
-      life: 0.24 + Math.random() * 0.26,
-      maxLife: 0.5,
+      life: shards ? 0.55 + Math.random() * 0.35 : 0.25 + Math.random() * 0.28,
+      maxLife: shards ? 0.9 : 0.53,
+      shard: shards,
+      rot: Math.random() * Math.PI * 2,
+      rotVel: (Math.random() - 0.5) * 14,
+      gravity: shards ? 980 : 0,
     });
   }
-  if (state.particles.length > 260) {
-    state.particles.splice(0, state.particles.length - 260);
+  if (state.particles.length > 360) {
+    state.particles.splice(0, state.particles.length - 360);
   }
 }
 
 function pushBanner(state: BrawlState, text: string, sub: string, color: string, life = 1.0): void {
   state.banners.push({ text, sub, color, life, maxLife: life });
   if (state.banners.length > 4) state.banners.shift();
+}
+
+function destroyProp(state: BrawlState, prop: BrawlDestructible, attacker: BrawlFighter | null): void {
+  if (prop.broken) return;
+  prop.broken = true;
+  prop.hp = 0;
+  prop.respawnTimer = prop.kind === 'barrel' ? 18 : 22;
+  if (attacker) attacker.propsBroken += 1;
+
+  const cx = prop.x + prop.w * 0.5;
+  const cy = prop.y + prop.h * 0.5;
+
+  if (prop.kind === 'barrel') {
+    state.events.push('barrel_explode');
+    addCameraTrauma(state, 0.72);
+    state.hitstopTimer = Math.max(state.hitstopTimer, 0.08);
+    pushParticles(state, cx, cy, '#fb923c', 22, 520, true, true);
+    pushParticles(state, cx, cy, '#fef08a', 14, 340, false, false);
+    pushBanner(state, 'BOOM!', 'BARREL BLAST', '#fb923c', 0.72);
+
+    const blastRadius = 210;
+    for (const f of state.fighters) {
+      if (f.eliminated) continue;
+      const dist = Math.hypot(f.x - cx, f.y - 38 - cy);
+      if (dist <= blastRadius) {
+        const angle = dist < 10 ? 78 : Math.max(25, Math.min(72, Math.abs(Math.atan2(cy - (f.y - 38), f.x - cx) * (180 / Math.PI))));
+        applyHit(state, attacker, f, 20, 420, 6.2, angle, 0.075, '#fb923c', false);
+      }
+    }
+    // Chain-detonate nearby props!
+    for (const other of state.destructibles) {
+      if (other.id === prop.id || other.broken) continue;
+      const ox = other.x + other.w * 0.5;
+      const oy = other.y + other.h * 0.5;
+      if (Math.hypot(ox - cx, oy - cy) <= blastRadius + 30) {
+        damageProp(state, other, 26, attacker);
+      }
+    }
+  } else if (prop.kind === 'crate') {
+    state.events.push('prop_break');
+    addCameraTrauma(state, 0.25);
+    pushParticles(state, cx, cy, '#38bdf8', 14, 290, true, true);
+    pushParticles(state, cx, cy, '#94a3b8', 10, 220, false, true);
+    // Drop heal core or overcharge pickup!
+    const kind: BrawlPickupKind = Math.random() < 0.55 ? 'heal' : 'overcharge';
+    state.pickups.push({
+      id: state.nextPickupId++,
+      kind,
+      x: cx,
+      y: cy - 10,
+      vy: -240,
+      life: 14,
+      bobPhase: Math.random() * Math.PI * 2,
+    });
+  } else if (prop.kind === 'crystal') {
+    state.events.push('prop_break');
+    addCameraTrauma(state, 0.35);
+    pushParticles(state, cx, cy, '#e879f9', 18, 360, true, true);
+    state.pickups.push({
+      id: state.nextPickupId++,
+      kind: 'overcharge',
+      x: cx,
+      y: cy - 14,
+      vy: -220,
+      life: 14,
+      bobPhase: Math.random() * Math.PI * 2,
+    });
+  } else {
+    // Plasma pillar shatter
+    state.events.push('prop_break');
+    addCameraTrauma(state, 0.48);
+    state.hitstopTimer = Math.max(state.hitstopTimer, 0.05);
+    pushParticles(state, cx, cy, state.stage.accentHex, 24, 380, true, true);
+    pushParticles(state, cx, cy, '#cbd5e1', 14, 260, false, true);
+  }
+}
+
+export function damageProp(
+  state: BrawlState,
+  prop: BrawlDestructible,
+  damage: number,
+  attacker: BrawlFighter | null,
+): void {
+  if (prop.broken) return;
+  prop.hp -= Math.max(1, damage);
+  prop.flashTimer = 0.14;
+  prop.shakeTimer = 0.22;
+  const cx = prop.x + prop.w * 0.5;
+  const cy = prop.y + prop.h * 0.5;
+  if (prop.hp <= 0) {
+    destroyProp(state, prop, attacker);
+  } else {
+    state.events.push('prop_hit');
+    pushParticles(
+      state,
+      cx,
+      cy,
+      prop.kind === 'barrel' ? '#fb923c' : prop.kind === 'crystal' ? '#e879f9' : state.stage.accentHex,
+      6,
+      170,
+      false,
+      true,
+    );
+  }
 }
 
 export function computeCpuBrawlInput(state: BrawlState, f: BrawlFighter): BrawlInputFrame {
@@ -647,12 +1004,12 @@ export function computeCpuBrawlInput(state: BrawlState, f: BrawlFighter): BrawlI
       const dBest = Math.abs(best.x + best.w * 0.5 - f.x);
       const dCurr = Math.abs(p.x + p.w * 0.5 - f.x);
       return dCurr < dBest ? p : best;
-    }, null) ?? state.stage.platforms[0];
+    }, null) ?? state.stage.platforms[0]!;
 
   const deckCenterX = nearestDeck.x + nearestDeck.w * 0.5;
-  const offLeft = f.x < nearestDeck.x + 28;
-  const offRight = f.x > nearestDeck.x + nearestDeck.w - 28;
-  const belowDeck = f.y > nearestDeck.y + 18;
+  const offLeft = f.x < nearestDeck.x + 36;
+  const offRight = f.x > nearestDeck.x + nearestDeck.w - 36;
+  const belowDeck = f.y > nearestDeck.y + 20;
 
   if (!f.grounded && (belowDeck || (offLeft && f.x < nearestDeck.x - 40) || (offRight && f.x > nearestDeck.x + nearestDeck.w + 40))) {
     input.moveX = f.x < deckCenterX ? 1 : -1;
@@ -684,26 +1041,26 @@ export function computeCpuBrawlInput(state: BrawlState, f: BrawlFighter): BrawlI
   const absY = Math.abs(dy);
   const aggr = f.cpuLevel === 'hard' ? 0.92 : f.cpuLevel === 'normal' ? 0.65 : 0.35;
 
-  if (absX > 66) {
+  if (absX > 78) {
     input.moveX = dx > 0 ? 1 : -1;
   } else {
     input.moveX = dx >= 0 ? 0.35 : -0.35;
   }
 
   // Navigate vertically.
-  if (dy < -85 && f.grounded && Math.random() < 0.14 + aggr * 0.12) {
+  if (dy < -110 && f.grounded && Math.random() < 0.14 + aggr * 0.12) {
     input.jumpPressed = true;
-  } else if (dy > 75 && f.grounded && Math.random() < 0.08) {
+  } else if (dy > 95 && f.grounded && Math.random() < 0.08) {
     input.moveY = 1;
   }
 
   // Defensive shield/dodge when enemy attacks nearby.
   if (
     target.attack &&
-    absX < 105 &&
-    absY < 75 &&
+    absX < 130 &&
+    absY < 90 &&
     f.hitstunTimer <= 0 &&
-    Math.random() < (f.cpuLevel === 'hard' ? 0.45 : f.cpuLevel === 'normal' ? 0.22 : 0.08)
+    Math.random() < (f.cpuLevel === 'hard' ? 0.48 : f.cpuLevel === 'normal' ? 0.24 : 0.09)
   ) {
     if (f.grounded) input.shieldHeld = true;
     else input.dodgePressed = true;
@@ -711,17 +1068,17 @@ export function computeCpuBrawlInput(state: BrawlState, f: BrawlFighter): BrawlI
   }
 
   // Attacks.
-  if (absX < 84 && absY < 72 && Math.random() < 0.12 + aggr * 0.16) {
-    if (!f.grounded && dy > 25 && f.cpuLevel !== 'easy' && Math.random() < 0.38) {
+  if (absX < 102 && absY < 86 && Math.random() < 0.12 + aggr * 0.16) {
+    if (!f.grounded && dy > 28 && f.cpuLevel !== 'easy' && Math.random() < 0.38) {
       input.moveY = 1;
       input.heavyPressed = true;
     } else if (target.percent >= 72 && Math.random() < 0.45 + aggr * 0.2) {
-      if (dy < -36) input.moveY = -1;
+      if (dy < -42) input.moveY = -1;
       input.heavyPressed = true;
     } else {
       input.lightPressed = true;
     }
-  } else if (absX > 180 && absX < 460 && absY < 80 && f.grounded && Math.random() < 0.015 + aggr * 0.025) {
+  } else if (absX > 220 && absX < 620 && absY < 95 && f.grounded && Math.random() < 0.015 + aggr * 0.025) {
     input.moveY = 0;
     input.specialPressed = true;
   }
@@ -737,8 +1094,8 @@ function getActiveHitbox(f: BrawlFighter): { x: number; y: number; rx: number; r
   return {
     x: f.x + f.facing * spec.offsetX,
     y: f.y + spec.offsetY,
-    rx: spec.reachX * 0.55,
-    ry: spec.reachY * 0.55,
+    rx: spec.reachX * 0.56,
+    ry: spec.reachY * 0.56,
     spec,
   };
 }
@@ -761,26 +1118,27 @@ function applyHit(
   if (target.shielding && target.grounded) {
     target.shieldHp -= damage * 2.4;
     state.events.push('shield_block');
-    pushParticles(state, target.x, target.y - 34, target.hex, 5, 160);
+    pushParticles(state, target.x, target.y - 40, target.hex, 6, 180);
     if (target.shieldHp <= 0) {
       target.shieldHp = 0;
       target.shielding = false;
       target.shieldBreakTimer = 2.6;
       state.hitstopTimer = Math.max(state.hitstopTimer, 0.14);
-      state.shakeAmp = Math.max(state.shakeAmp, 14);
+      addCameraTrauma(state, 0.65);
       state.events.push('shield_break');
-      pushBanner(state, 'SHIELD BREAK!', target.label, '#facc15', 1.1);
-      pushParticles(state, target.x, target.y - 34, '#facc15', 16, 360, true);
+      pushBanner(state, 'SHIELD BREAK!', target.label, '#facc15', 1.15);
+      pushParticles(state, target.x, target.y - 40, '#facc15', 20, 400, true);
     }
     return;
   }
 
   const archAtt = attacker ? BRAWL_ARCHETYPES[attacker.archetype] : BRAWL_ARCHETYPES.striker;
   const archTgt = BRAWL_ARCHETYPES[target.archetype];
-  const dmg = Math.max(1, Math.round(damage * (attacker ? archAtt.damageMult : 1)));
+  const overchargeMult = attacker && attacker.overchargeTimer > 0 ? 1.28 : 1.0;
+  const dmg = Math.max(1, Math.round(damage * (attacker ? archAtt.damageMult : 1) * overchargeMult));
   target.percent = Math.min(999, target.percent + dmg);
   target.lastHitBy = attacker ? attacker.slot : target.lastHitBy;
-  target.lastHitTimer = 6.0;
+  target.lastHitTimer = 6.5;
   if (attacker) {
     attacker.damageDealt += dmg;
   }
@@ -789,7 +1147,7 @@ function applyHit(
     target.percent,
     baseKb,
     kbScaling,
-    attacker ? archAtt.kbMult : 1,
+    (attacker ? archAtt.kbMult : 1) * overchargeMult,
     archTgt.weight,
   );
   const rad = (angleDeg * Math.PI) / 180;
@@ -803,41 +1161,43 @@ function applyHit(
   target.attack = null;
   target.shielding = false;
   target.respawnPlatformTimer = 0;
-  target.hitstunTimer = Math.min(1.05, 0.16 + kb / 1450);
-  target.flashTimer = 0.18;
+  target.hitstunTimer = Math.min(1.1, 0.16 + kb / 1550);
+  target.flashTimer = 0.2;
+  target.squashX = 0.72;
+  target.squashY = 1.32;
 
   state.hitstopTimer = Math.max(state.hitstopTimer, hitstop + (isSpike ? 0.04 : 0));
-  state.shakeAmp = Math.max(state.shakeAmp, isSpike ? 16 : kb > 720 ? 13 : kb > 420 ? 8 : 4);
+  addCameraTrauma(state, isSpike ? 0.8 : kb > 820 ? 0.65 : kb > 480 ? 0.42 : 0.22);
 
   if (isSpike && attacker) {
     attacker.spikes += 1;
     state.events.push('spike');
-    pushBanner(state, 'SPIKE!', `${attacker.label} METEOR`, '#facc15', 0.85);
-    pushParticles(state, target.x, target.y - 30, '#facc15', 18, 420, true);
-  } else if (dmg >= 13 || kb >= 620) {
+    pushBanner(state, 'SPIKE!', `${attacker.label} METEOR`, '#facc15', 0.9);
+    pushParticles(state, target.x, target.y - 36, '#facc15', 22, 460, true);
+  } else if (dmg >= 14 || kb >= 720) {
     state.events.push('heavy_hit');
-    pushParticles(state, target.x, target.y - 32, color, 14, 340, true);
+    pushParticles(state, target.x, target.y - 38, color, 16, 390, true);
   } else {
     state.events.push('hit');
-    pushParticles(state, target.x, target.y - 32, '#f8fafc', 7, 220);
+    pushParticles(state, target.x, target.y - 38, '#f8fafc', 8, 250);
   }
 }
 
 function handleRingOut(state: BrawlState, f: BrawlFighter): void {
   const angle = Math.atan2(BRAWL_HEIGHT * 0.5 - f.y, BRAWL_WIDTH * 0.5 - f.x);
-  const clampX = Math.max(40, Math.min(BRAWL_WIDTH - 40, f.x));
-  const clampY = Math.max(40, Math.min(BRAWL_HEIGHT - 40, f.y));
+  const clampX = Math.max(48, Math.min(BRAWL_WIDTH - 48, f.x));
+  const clampY = Math.max(48, Math.min(BRAWL_HEIGHT - 48, f.y));
   state.blasts.push({
     x: clampX,
     y: clampY,
     angle,
     color: f.hex,
-    life: 0.55,
-    maxLife: 0.55,
+    life: 0.62,
+    maxLife: 0.62,
   });
-  pushParticles(state, clampX, clampY, f.hex, 24, 520, true);
-  state.hitstopTimer = Math.max(state.hitstopTimer, 0.12);
-  state.shakeAmp = Math.max(state.shakeAmp, 18);
+  pushParticles(state, clampX, clampY, f.hex, 28, 620, true, true);
+  state.hitstopTimer = Math.max(state.hitstopTimer, 0.13);
+  addCameraTrauma(state, 0.88);
   state.events.push('ko');
 
   if (f.lastHitBy !== null && f.lastHitTimer > 0) {
@@ -855,19 +1215,21 @@ function handleRingOut(state: BrawlState, f: BrawlFighter): void {
   f.shieldHp = 100;
   f.shieldBreakTimer = 0;
   f.upSpecialUsed = false;
+  f.overchargeTimer = 0;
   f.lastHitBy = null;
   f.lastHitTimer = 0;
+  f.afterimages = [];
 
   if (f.stocks <= 0) {
     f.eliminated = true;
-    pushBanner(state, 'OUT!', f.label, f.hex, 1.0);
+    pushBanner(state, 'OUT!', f.label, f.hex, 1.05);
   } else {
-    f.x = BRAWL_WIDTH * 0.5 + (f.slot - 1.5) * 60;
-    f.y = 140;
+    f.x = BRAWL_WIDTH * 0.5 + (f.slot - 1.5) * 90;
+    f.y = 220;
     f.invulnTimer = 2.4;
     f.respawnPlatformTimer = 2.4;
     f.airJumpsLeft = BRAWL_ARCHETYPES[f.archetype].airJumps;
-    pushBanner(state, 'KO!', `${f.stocks} ${f.stocks === 1 ? 'STOCK' : 'STOCKS'}`, f.hex, 0.9);
+    pushBanner(state, 'KO!', `${f.stocks} ${f.stocks === 1 ? 'STOCK' : 'STOCKS'}`, f.hex, 0.95);
   }
 
   checkMatchWinner(state);
@@ -879,6 +1241,7 @@ function checkMatchWinner(state: BrawlState): void {
   if (alive.length <= 1) {
     state.phase = 'finished';
     state.winnerSlot = alive[0]?.slot ?? null;
+    if (alive[0]) alive[0].animState = 'victory';
     state.events.push('finish');
     pushBanner(
       state,
@@ -890,6 +1253,37 @@ function checkMatchWinner(state: BrawlState): void {
   }
 }
 
+function updateDynamicCamera(state: BrawlState, dt: number): void {
+  const living = state.fighters.filter((f) => !f.eliminated);
+  if (living.length === 0) return;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const f of living) {
+    const fx = Math.max(-140, Math.min(BRAWL_WIDTH + 140, f.x));
+    const fy = Math.max(-140, Math.min(BRAWL_HEIGHT + 120, f.y - 40));
+    if (fx < minX) minX = fx;
+    if (fx > maxX) maxX = fx;
+    if (fy < minY) minY = fy;
+    if (fy > maxY) maxY = fy;
+  }
+
+  const targetCx = Math.max(BRAWL_WIDTH * 0.28, Math.min(BRAWL_WIDTH * 0.72, (minX + maxX) * 0.5));
+  const targetCy = Math.max(BRAWL_HEIGHT * 0.34, Math.min(BRAWL_HEIGHT * 0.62, (minY + maxY) * 0.5));
+  const spanX = Math.max(520, maxX - minX + 460);
+  const spanY = Math.max(320, maxY - minY + 340);
+  const zoomX = BRAWL_WIDTH / spanX;
+  const zoomY = BRAWL_HEIGHT / spanY;
+  const targetZoom = Math.max(0.86, Math.min(1.42, Math.min(zoomX, zoomY)));
+
+  const blend = 1 - Math.exp(-5.8 * dt);
+  state.camera.cx += (targetCx - state.camera.cx) * blend;
+  state.camera.cy += (targetCy - state.camera.cy) * blend;
+  state.camera.zoom += (targetZoom - state.camera.zoom) * blend;
+}
+
 export function stepBrawlState(
   state: BrawlState,
   inputsBySlot: Partial<Record<number, BrawlInputFrame>>,
@@ -898,29 +1292,39 @@ export function stepBrawlState(
   state.events = [];
   const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
-  // Visual decay always runs.
+  // Visual decay always runs (including during hitstop freeze!)
+  state.camera.shakeTime += dt;
+  state.camera.trauma = Math.max(0, state.camera.trauma - dt * 2.15);
   state.shakeAmp = Math.max(0, state.shakeAmp - dt * 44);
   for (let i = state.particles.length - 1; i >= 0; i--) {
-    const p = state.particles[i];
+    const p = state.particles[i]!;
     p.life -= dt;
     if (p.ring) {
-      p.size += dt * 290;
+      p.size += dt * 360;
     } else {
+      if (p.gravity) p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.94;
-      p.vy *= 0.94;
+      p.vx *= p.shard ? 0.985 : 0.94;
+      p.vy *= p.shard ? 0.99 : 0.94;
+      if (p.rot !== undefined && p.rotVel !== undefined) p.rot += p.rotVel * dt;
     }
     if (p.life <= 0) state.particles.splice(i, 1);
   }
   for (let i = state.blasts.length - 1; i >= 0; i--) {
-    state.blasts[i].life -= dt;
-    if (state.blasts[i].life <= 0) state.blasts.splice(i, 1);
+    state.blasts[i]!.life -= dt;
+    if (state.blasts[i]!.life <= 0) state.blasts.splice(i, 1);
   }
   for (let i = state.banners.length - 1; i >= 0; i--) {
-    state.banners[i].life -= dt;
-    if (state.banners[i].life <= 0) state.banners.splice(i, 1);
+    state.banners[i]!.life -= dt;
+    if (state.banners[i]!.life <= 0) state.banners.splice(i, 1);
   }
+  for (const prop of state.destructibles) {
+    prop.flashTimer = Math.max(0, prop.flashTimer - dt);
+    prop.shakeTimer = Math.max(0, prop.shakeTimer - dt);
+  }
+
+  updateDynamicCamera(state, dt);
 
   if (state.hitstopTimer > 0) {
     state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
@@ -959,6 +1363,18 @@ export function stepBrawlState(
     }
   }
 
+  // Destructible respawn timers.
+  for (const prop of state.destructibles) {
+    if (!prop.broken) continue;
+    prop.respawnTimer -= dt;
+    if (prop.respawnTimer <= 0) {
+      prop.broken = false;
+      prop.hp = prop.maxHp;
+      prop.flashTimer = 0.25;
+      pushParticles(state, prop.x + prop.w * 0.5, prop.y + prop.h * 0.5, state.stage.accentHex, 8, 130, true);
+    }
+  }
+
   // Fighter step.
   for (const f of state.fighters) {
     if (f.eliminated) continue;
@@ -973,6 +1389,21 @@ export function stepBrawlState(
     f.dropThroughTimer = Math.max(0, f.dropThroughTimer - dt);
     f.flashTimer = Math.max(0, f.flashTimer - dt);
     f.lastHitTimer = Math.max(0, f.lastHitTimer - dt);
+    f.overchargeTimer = Math.max(0, f.overchargeTimer - dt);
+    f.landTimer = Math.max(0, f.landTimer - dt);
+    f.jumpSquatTimer = Math.max(0, f.jumpSquatTimer - dt);
+    f.afterimageCooldown = Math.max(0, f.afterimageCooldown - dt);
+
+    // Smooth squash & stretch return to (1, 1)
+    const sqBlend = 1 - Math.exp(-14 * dt);
+    f.squashX += (1 - f.squashX) * sqBlend;
+    f.squashY += (1 - f.squashY) * sqBlend;
+
+    // Fade afterimages
+    for (let ai = f.afterimages.length - 1; ai >= 0; ai--) {
+      f.afterimages[ai]!.alpha -= dt * 4.5;
+      if (f.afterimages[ai]!.alpha <= 0) f.afterimages.splice(ai, 1);
+    }
 
     if (f.respawnPlatformTimer > 0) {
       f.respawnPlatformTimer = Math.max(0, f.respawnPlatformTimer - dt);
@@ -987,6 +1418,7 @@ export function stepBrawlState(
       ) {
         f.respawnPlatformTimer = 0;
       } else {
+        f.animState = 'idle';
         continue;
       }
     }
@@ -1007,14 +1439,18 @@ export function stepBrawlState(
     // Shield / air-dodge.
     if (canAct && !f.attack && input.dodgePressed && f.dodgeCooldown <= 0) {
       f.dodgeTimer = 0.22;
-      f.dodgeCooldown = 0.62;
+      f.dodgeCooldown = 0.6;
       f.invulnTimer = Math.max(f.invulnTimer, 0.2);
+      f.squashX = 1.24;
+      f.squashY = 0.8;
       if (!f.grounded) {
-        f.vx = input.moveX * 420;
-        f.vy = input.moveY * 260;
+        f.vx = input.moveX * 480;
+        f.vy = input.moveY * 290;
+      } else if (Math.abs(input.moveX) > 0.2) {
+        f.vx = Math.sign(input.moveX) * 520;
       }
       state.events.push('dodge');
-      pushParticles(state, f.x, f.y - 30, f.hex, 5, 130);
+      pushParticles(state, f.x, f.y - 36, f.hex, 6, 150);
     }
     f.shielding = canAct && !f.attack && f.grounded && input.shieldHeld && f.shieldHp > 8;
     if (f.shielding) {
@@ -1028,15 +1464,19 @@ export function stepBrawlState(
     if (canAct && !f.attack && !f.shielding) {
       if (input.specialPressed) {
         if (input.moveY < -0.35 && !f.upSpecialUsed) {
-          f.attack = { kind: 'special_up', timer: 0, hitSlots: [], spawnedProj: false };
+          f.attack = { kind: 'special_up', timer: 0, hitSlots: [], hitPropIds: [], spawnedProj: false };
           f.upSpecialUsed = true;
           f.vy = -arch.recoveryBoost;
-          f.vx = input.moveX * 260;
+          f.vx = input.moveX * 290;
           f.grounded = false;
+          f.squashX = 0.72;
+          f.squashY = 1.38;
           state.events.push('special');
-          pushParticles(state, f.x, f.y - 20, f.hex, 10, 260);
+          pushParticles(state, f.x, f.y - 24, f.hex, 12, 290, true);
         } else {
-          f.attack = { kind: 'special_neutral', timer: 0, hitSlots: [], spawnedProj: false };
+          f.attack = { kind: 'special_neutral', timer: 0, hitSlots: [], hitPropIds: [], spawnedProj: false };
+          f.squashX = 1.18;
+          f.squashY = 0.86;
           state.events.push('special');
         }
       } else if (input.heavyPressed) {
@@ -1046,9 +1486,17 @@ export function stepBrawlState(
             : input.moveY < -0.35
               ? 'smash_up'
               : 'smash_side';
-        f.attack = { kind, timer: 0, hitSlots: [], spawnedProj: false };
+        f.attack = { kind, timer: 0, hitSlots: [], hitPropIds: [], spawnedProj: false };
         if (kind === 'smash_side' && f.grounded) {
-          f.vx += f.facing * 120;
+          f.vx += f.facing * 165;
+          f.squashX = 0.84;
+          f.squashY = 1.18;
+        } else if (kind === 'smash_up') {
+          f.squashX = 1.24;
+          f.squashY = 0.78;
+        } else if (kind === 'spike_down') {
+          f.squashX = 0.85;
+          f.squashY = 1.22;
         }
       } else if (input.lightPressed) {
         const kind: BrawlAttackKind =
@@ -1057,7 +1505,7 @@ export function stepBrawlState(
             : input.moveY < -0.35
               ? 'smash_up'
               : 'jab';
-        f.attack = { kind, timer: 0, hitSlots: [], spawnedProj: false };
+        f.attack = { kind, timer: 0, hitSlots: [], hitPropIds: [], spawnedProj: false };
       }
     }
 
@@ -1073,15 +1521,15 @@ export function stepBrawlState(
           hex: f.hex,
           x: f.x + f.facing * spec.offsetX,
           y: f.y + spec.offsetY,
-          vx: f.facing * (f.archetype === 'nova' ? 680 : 590),
+          vx: f.facing * (f.archetype === 'nova' ? 760 : 660),
           vy: 0,
-          radius: f.archetype === 'nova' ? 16 : 12,
+          radius: f.archetype === 'nova' ? 19 : 14,
           damage: spec.damage,
           baseKb: spec.baseKb,
           kbScaling: spec.kbScaling,
-          life: 1.5,
+          life: 1.7,
         });
-        pushParticles(state, f.x + f.facing * 28, f.y - 34, f.hex, 7, 190);
+        pushParticles(state, f.x + f.facing * 36, f.y - 40, f.hex, 9, 220);
       }
       if (f.attack.timer >= spec.startup + spec.active + spec.recovery) {
         f.attack = null;
@@ -1092,12 +1540,12 @@ export function stepBrawlState(
     if (canAct && !f.shielding) {
       const moveFactor = f.attack ? (f.grounded ? 0.25 : 0.6) : 1.0;
       const targetVx = input.moveX * arch.moveSpeed * moveFactor;
-      const accel = f.grounded ? 2700 : 1650;
+      const accel = f.grounded ? 3100 : 1850;
       if (Math.abs(targetVx - f.vx) <= accel * dt) f.vx = targetVx;
       else f.vx += Math.sign(targetVx - f.vx) * accel * dt;
 
       if (input.moveY > 0.6 && f.grounded) {
-        f.dropThroughTimer = 0.22;
+        f.dropThroughTimer = 0.24;
       }
 
       if (input.jumpPressed) {
@@ -1105,25 +1553,31 @@ export function stepBrawlState(
           f.vy = -arch.jumpVel;
           f.grounded = false;
           f.coyoteTimer = 0;
+          f.jumpSquatTimer = 0.09;
+          f.squashX = 0.72;
+          f.squashY = 1.32;
           state.events.push('jump');
-          pushParticles(state, f.x, f.y, '#e2e8f0', 5, 110);
+          pushParticles(state, f.x, f.y, '#e2e8f0', 6, 130);
         } else if (f.airJumpsLeft > 0) {
           f.airJumpsLeft -= 1;
           f.vy = -arch.jumpVel * 0.94;
-          f.vx = Math.abs(input.moveX) > 0.15 ? input.moveX * arch.moveSpeed * 0.9 : f.vx;
+          f.vx = Math.abs(input.moveX) > 0.15 ? input.moveX * arch.moveSpeed * 0.92 : f.vx;
+          f.spinAngle = 0;
+          f.squashX = 0.78;
+          f.squashY = 1.24;
           state.events.push('double_jump');
-          pushParticles(state, f.x, f.y, f.hex, 7, 150, true);
+          pushParticles(state, f.x, f.y, f.hex, 8, 175, true);
         }
       }
     } else if (f.hitstunTimer > 0) {
       f.vx *= 0.985;
-      f.tumbleAngle += dt * (f.vx >= 0 ? 12 : -12);
+      f.tumbleAngle += dt * (f.vx >= 0 ? 13 : -13);
     }
 
     // Gravity & fast-fall.
     const fastFall = !f.grounded && input.moveY > 0.6 && f.vy > 0 && f.hitstunTimer <= 0;
     f.vy += arch.fallSpeed * (fastFall ? 1.55 : 1.0) * dt;
-    f.vy = Math.min(fastFall ? 960 : 760, f.vy);
+    f.vy = Math.min(fastFall ? 1080 : 840, f.vy);
 
     const prevY = f.y;
     f.x += f.vx * dt;
@@ -1135,36 +1589,107 @@ export function stepBrawlState(
     if (f.vy >= 0) {
       for (const p of state.stage.platforms) {
         if (!p.solid && f.dropThroughTimer > 0) continue;
-        if (f.x >= p.x - 16 && f.x <= p.x + p.w + 16 && prevY <= p.y + 14 && f.y >= p.y) {
+        if (f.x >= p.x - 18 && f.x <= p.x + p.w + 18 && prevY <= p.y + 16 && f.y >= p.y) {
           f.y = p.y;
+          if (!wasGrounded) {
+            f.landTimer = 0.1;
+            f.squashX = 1.28;
+            f.squashY = 0.74;
+            pushParticles(state, f.x, f.y, '#cbd5e1', 5, 110);
+          }
           f.vy = 0;
           f.grounded = true;
           f.airJumpsLeft = arch.airJumps;
           f.upSpecialUsed = false;
           f.tumbleAngle = 0;
+          f.spinAngle = 0;
           break;
         }
       }
     }
     if (wasGrounded && !f.grounded && f.vy >= 0) {
-      f.coyoteTimer = 0.09;
+      f.coyoteTimer = 0.095;
     } else if (f.grounded) {
-      f.coyoteTimer = 0.09;
+      f.coyoteTimer = 0.095;
     } else {
       f.coyoteTimer = Math.max(0, f.coyoteTimer - dt);
     }
 
-    // High-percent launch smoke trails.
-    if (f.hitstunTimer > 0 && Math.hypot(f.vx, f.vy) > 360 && Math.random() < 0.7) {
+    // Dynamic lean & spin angle
+    const targetLean = f.grounded ? (f.vx / arch.moveSpeed) * 0.24 : Math.max(-0.22, Math.min(0.22, f.vx / 680));
+    f.leanAngle += (targetLean - f.leanAngle) * (1 - Math.exp(-12 * dt));
+    if (!f.grounded && f.airJumpsLeft < arch.airJumps && f.vy < 0 && f.hitstunTimer <= 0 && !f.attack) {
+      f.spinAngle += dt * 16 * f.facing;
+    } else {
+      f.spinAngle *= 0.78;
+    }
+
+    // Compute Smash animation state label
+    if (f.shieldBreakTimer > 0) f.animState = 'dizzy';
+    else if (f.hitstunTimer > 0) f.animState = 'hitstun';
+    else if (f.dodgeTimer > 0) f.animState = 'dodge';
+    else if (f.shielding) f.animState = 'shield';
+    else if (f.attack) f.animState = f.attack.kind.startsWith('special') ? 'special' : 'attack';
+    else if (f.landTimer > 0) f.animState = 'land';
+    else if (f.jumpSquatTimer > 0) f.animState = 'jumpsquat';
+    else if (!f.grounded) f.animState = fastFall ? 'fast_fall' : f.vy < 0 ? 'air_rise' : 'air_fall';
+    else if (Math.abs(f.vx) > 40) f.animState = 'run';
+    else f.animState = 'idle';
+
+    // Run dust & afterimages for snappy Smash feel
+    if (f.grounded && Math.abs(f.vx) > arch.moveSpeed * 0.72 && Math.random() < 0.28) {
       state.particles.push({
-        x: f.x,
-        y: f.y - 30,
-        vx: -f.vx * 0.08,
-        vy: -f.vy * 0.08,
-        size: f.percent >= 100 ? 7 : 5,
-        color: f.percent >= 120 ? '#fb7185' : '#e2e8f0',
+        x: f.x - f.facing * 12,
+        y: f.y - 2,
+        vx: -f.facing * (45 + Math.random() * 55),
+        vy: -25 - Math.random() * 35,
+        size: 3 + Math.random() * 3.5,
+        color: '#cbd5e1',
         life: 0.24,
         maxLife: 0.24,
+      });
+    }
+    const fastAction =
+      f.dodgeTimer > 0 ||
+      f.overchargeTimer > 0 ||
+      (f.attack?.kind === 'special_up') ||
+      (f.hitstunTimer > 0 && Math.hypot(f.vx, f.vy) > 540);
+    if (fastAction && f.afterimageCooldown <= 0) {
+      f.afterimageCooldown = 0.036;
+      f.afterimages.push({
+        x: f.x,
+        y: f.y,
+        facing: f.facing,
+        alpha: 0.42,
+        color: f.overchargeTimer > 0 ? '#facc15' : f.hex,
+        angle: f.hitstunTimer > 0 ? f.tumbleAngle : f.spinAngle,
+        scaleX: f.squashX,
+        scaleY: f.squashY,
+      });
+      if (f.afterimages.length > 6) f.afterimages.shift();
+    }
+
+    // High-speed hitstun bodies smash through destructible props!
+    if (f.hitstunTimer > 0 && Math.hypot(f.vx, f.vy) > 420) {
+      for (const prop of state.destructibles) {
+        if (prop.broken) continue;
+        if (f.x + 22 > prop.x && f.x - 22 < prop.x + prop.w && f.y > prop.y && f.y - 68 < prop.y + prop.h) {
+          damageProp(state, prop, 16, state.fighters.find((o) => o.slot === f.lastHitBy) ?? null);
+        }
+      }
+    }
+
+    // High-percent launch smoke trails.
+    if (f.hitstunTimer > 0 && Math.hypot(f.vx, f.vy) > 380 && Math.random() < 0.72) {
+      state.particles.push({
+        x: f.x,
+        y: f.y - 36,
+        vx: -f.vx * 0.08,
+        vy: -f.vy * 0.08,
+        size: f.percent >= 100 ? 8.5 : 6,
+        color: f.percent >= 130 ? '#fb7185' : f.percent >= 80 ? '#fb923c' : '#e2e8f0',
+        life: 0.28,
+        maxLife: 0.28,
       });
     }
 
@@ -1179,17 +1704,59 @@ export function stepBrawlState(
     }
   }
 
-  // Melee hit resolution.
+  // Pickups physics & collection.
+  for (let i = state.pickups.length - 1; i >= 0; i--) {
+    const pk = state.pickups[i]!;
+    pk.life -= dt;
+    pk.bobPhase += dt * 4.5;
+    pk.vy += 900 * dt;
+    const prevY = pk.y;
+    pk.y += pk.vy * dt;
+    if (pk.vy >= 0) {
+      for (const p of state.stage.platforms) {
+        if (pk.x >= p.x && pk.x <= p.x + p.w && prevY <= p.y + 8 && pk.y >= p.y - 16) {
+          pk.y = p.y - 16;
+          pk.vy = 0;
+          break;
+        }
+      }
+    }
+    let collected = false;
+    for (const f of state.fighters) {
+      if (f.eliminated) continue;
+      if (Math.hypot(f.x - pk.x, f.y - 34 - pk.y) <= 44) {
+        collected = true;
+        state.events.push('pickup_collect');
+        if (pk.kind === 'heal') {
+          f.percent = Math.max(0, f.percent - 20);
+          pushParticles(state, f.x, f.y - 36, '#34d399', 12, 220, true);
+          pushBanner(state, '-20%', `${f.label} HEAL`, '#34d399', 0.65);
+        } else {
+          f.overchargeTimer = 6.5;
+          pushParticles(state, f.x, f.y - 36, '#facc15', 14, 240, true);
+          pushBanner(state, 'OVERCHARGE!', f.label, '#facc15', 0.72);
+        }
+        break;
+      }
+    }
+    if (collected || pk.life <= 0 || pk.y > BRAWL_BLAST_BOTTOM) {
+      state.pickups.splice(i, 1);
+    }
+  }
+
+  // Melee hit resolution (fighters + destructibles).
   for (const attacker of state.fighters) {
     if (attacker.eliminated || !attacker.attack) continue;
     const hb = getActiveHitbox(attacker);
     if (!hb) continue;
+
     for (const target of state.fighters) {
+      if (!attacker.attack) break;
       if (target.slot === attacker.slot || target.eliminated) continue;
       if (attacker.attack.hitSlots.includes(target.slot)) continue;
       const dx = Math.abs(target.x - hb.x);
-      const dy = Math.abs(target.y - 32 - hb.y);
-      if (dx <= hb.rx + 20 && dy <= hb.ry + 32) {
+      const dy = Math.abs(target.y - 38 - hb.y);
+      if (dx <= hb.rx + 24 && dy <= hb.ry + 38) {
         attacker.attack.hitSlots.push(target.slot);
         applyHit(
           state,
@@ -1205,11 +1772,22 @@ export function stepBrawlState(
         );
       }
     }
+
+    for (const prop of state.destructibles) {
+      if (!attacker.attack) break;
+      if (prop.broken || attacker.attack.hitPropIds.includes(prop.id)) continue;
+      const px = prop.x + prop.w * 0.5;
+      const py = prop.y + prop.h * 0.5;
+      if (Math.abs(px - hb.x) <= hb.rx + prop.w * 0.5 && Math.abs(py - hb.y) <= hb.ry + prop.h * 0.5) {
+        attacker.attack.hitPropIds.push(prop.id);
+        damageProp(state, prop, hb.spec.damage, attacker);
+      }
+    }
   }
 
-  // Projectile step & collision.
+  // Projectile step & collision (fighters + destructibles).
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const proj = state.projectiles[i];
+    const proj = state.projectiles[i]!;
     proj.x += proj.vx * dt;
     proj.y += proj.vy * dt;
     proj.life -= dt;
@@ -1218,10 +1796,25 @@ export function stepBrawlState(
       const owner = state.fighters.find((f) => f.slot === proj.ownerSlot) ?? null;
       for (const target of state.fighters) {
         if (target.slot === proj.ownerSlot || target.eliminated) continue;
-        if (Math.hypot(target.x - proj.x, target.y - 32 - proj.y) <= proj.radius + 24) {
-          applyHit(state, owner, target, proj.damage, proj.baseKb, proj.kbScaling, 26, 0.045, proj.hex);
+        if (Math.hypot(target.x - proj.x, target.y - 38 - proj.y) <= proj.radius + 28) {
+          applyHit(state, owner, target, proj.damage, proj.baseKb, proj.kbScaling, 26, 0.048, proj.hex);
           remove = true;
           break;
+        }
+      }
+      if (!remove) {
+        for (const prop of state.destructibles) {
+          if (prop.broken) continue;
+          if (
+            proj.x + proj.radius > prop.x &&
+            proj.x - proj.radius < prop.x + prop.w &&
+            proj.y + proj.radius > prop.y &&
+            proj.y - proj.radius < prop.y + prop.h
+          ) {
+            damageProp(state, prop, proj.damage, owner);
+            remove = true;
+            break;
+          }
         }
       }
     }
@@ -1237,19 +1830,24 @@ export interface BrawlRecords {
   highestDamageDealt: number;
 }
 
-export function loadBrawlRecords(): BrawlRecords {
-  const empty: BrawlRecords = {
-    matchesPlayed: 0,
-    p1Wins: 0,
-    totalKos: 0,
-    totalSpikes: 0,
-    highestDamageDealt: 0,
-  };
-  if (typeof localStorage === 'undefined') return empty;
-  try {
-    const raw = localStorage.getItem(BRAWL_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<BrawlRecords>;
+const DEFAULT_BRAWL_RECORDS: BrawlRecords = {
+  matchesPlayed: 0,
+  p1Wins: 0,
+  totalKos: 0,
+  totalSpikes: 0,
+  highestDamageDealt: 0,
+};
+
+const BRAWL_SAVE_OPTS: SavePipelineOptions<BrawlRecords> = {
+  key: BRAWL_STORAGE_KEY,
+  currentSchemaVersion: 2,
+  appVersion: '2.0.0',
+  legacyAdapter: (raw) =>
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { fromVersion: 1, payload: raw }
+      : null,
+  validateAndSanitize: (payload) => {
+    const parsed = (payload && typeof payload === 'object' ? payload : {}) as Partial<BrawlRecords>;
     return {
       matchesPlayed: Number.isFinite(parsed.matchesPlayed) ? Number(parsed.matchesPlayed) : 0,
       p1Wins: Number.isFinite(parsed.p1Wins) ? Number(parsed.p1Wins) : 0,
@@ -1259,16 +1857,22 @@ export function loadBrawlRecords(): BrawlRecords {
         ? Number(parsed.highestDamageDealt)
         : 0,
     };
+  },
+};
+
+function getBrawlStorage(): StorageLike | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch {
-    return empty;
+    return null;
   }
 }
 
+export function loadBrawlRecords(): BrawlRecords {
+  const res = loadSaveWithEnvelope(getBrawlStorage(), BRAWL_SAVE_OPTS);
+  return res.data ?? { ...DEFAULT_BRAWL_RECORDS };
+}
+
 export function saveBrawlRecords(records: BrawlRecords): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(BRAWL_STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // ignore storage errors
-  }
+  saveWithEnvelope(getBrawlStorage(), BRAWL_SAVE_OPTS, records);
 }

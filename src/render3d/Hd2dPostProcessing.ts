@@ -156,6 +156,7 @@ function supportsHalfFloatRenderTargets(gl: WebGLRenderingContext | WebGL2Render
 
 export interface Hd2dPostFxUpdateParams {
   bloomBaseIntensity: number;
+  bloomThreshold?: number;
   activeHdrEmitters: number;
   contrast: number;
   saturation: number;
@@ -247,7 +248,7 @@ export class Hd2dPostProcessing {
 
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(rtW * 0.5)), Math.max(1, Math.floor(rtH * 0.5))),
-      0.35,
+      0.24,
       this.budget.bloomRadius,
       Math.max(1.0, this.budget.bloomThreshold),
     );
@@ -273,7 +274,7 @@ export class Hd2dPostProcessing {
       this.bloomPass.enabled = b.enableBloom && this.halfFloatSupported;
       const atten = computeDynamicBloomAttenuation(params.activeHdrEmitters);
       this.bloomPass.strength = params.bloomBaseIntensity * b.bloomStrengthMultiplier * atten;
-      this.bloomPass.threshold = Math.max(1.0, b.bloomThreshold);
+      this.bloomPass.threshold = Math.max(1.0, params.bloomThreshold ?? b.bloomThreshold);
       this.bloomPass.radius = b.bloomRadius;
     }
 

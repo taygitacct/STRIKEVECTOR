@@ -53,6 +53,7 @@ const CAMERA_OPTIONS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'explore_town', label: 'Town' },
   { id: 'explore_route', label: 'Route' },
   { id: 'swarm_arena', label: 'Arena' },
+  { id: 'battle_idle', label: 'Battle' },
 ];
 
 const TIER_ORDER: Hd2dPostFxTierId[] = ['cinematic', 'balanced', 'performance'];
@@ -84,6 +85,7 @@ export function Hd2dDioramaPreview({
   const [lutId, setLutId] = useState<AccessibilityLutId>(() => loadHd2dLut());
   const [tier, setTier] = useState<Hd2dPostFxTierId>(initialTier);
   const [reducedFlashing, setReducedFlashing] = useState<boolean>(initialReducedFlashing);
+  const [calmShake, setCalmShake] = useState<boolean>(false);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -94,10 +96,12 @@ export function Hd2dDioramaPreview({
   const lutRef = useRef<AccessibilityLutId>(lutId);
   const tierRef = useRef<Hd2dPostFxTierId>(tier);
   const flashRef = useRef<boolean>(reducedFlashing);
+  const calmShakeRef = useRef<boolean>(calmShake);
 
   const rebuildMapRef = useRef<((id: string) => void) | null>(null);
   const setCamRef = useRef<((id: CameraPresetId) => void) | null>(null);
   const syncLightingRef = useRef<(() => void) | null>(null);
+  const triggerImpactRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     mapIdRef.current = mapId;
@@ -135,6 +139,11 @@ export function Hd2dDioramaPreview({
     flashRef.current = reducedFlashing;
     syncLightingRef.current?.();
   }, [reducedFlashing]);
+
+  useEffect(() => {
+    calmShakeRef.current = calmShake;
+    syncLightingRef.current?.();
+  }, [calmShake]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -201,9 +210,11 @@ export function Hd2dDioramaPreview({
       renderer.setStormActive(stormRef.current);
       renderer.setLut(lutRef.current);
       renderer.setReducedFlashing(flashRef.current);
+      renderer.setShakeScale(calmShakeRef.current ? 0 : 1);
       renderer.setQualityTier(tierRef.current);
     };
     syncLightingRef.current = syncLighting;
+    triggerImpactRef.current = () => renderer.triggerHitstop('break');
 
     const loadMap = (nextId: string) => {
       const def = VECTORMON_MAPS[nextId] ?? VECTORMON_MAPS.town_1!;
@@ -343,7 +354,16 @@ export function Hd2dDioramaPreview({
       renderer.updateCamera(playerPos.x, 0, playerPos.z, dt);
 
       if (billboards) {
-        billboards.setAmbientFloor(lightStatus.minSpriteAmbient, lightStatus.lanternColorHex);
+        const spriteDarkness = stormRef.current
+          ? 0.55
+          : lightStatus.band === 'night'
+            ? 0.78
+            : lightStatus.band === 'dusk'
+              ? 0.38
+              : Math.min(0.35, lightStatus.practicalMultiplier * 0.35);
+        const spriteLiftTint =
+          lightStatus.band === 'dusk' || lightStatus.band === 'night' ? '#b8cceb' : '#d8e2f0';
+        billboards.setAmbientFloor(lightStatus.minSpriteAmbient, spriteLiftTint, spriteDarkness);
         actorBuf.length = 0;
         actorBuf.push({
           x: playerPos.x,
@@ -366,8 +386,8 @@ export function Hd2dDioramaPreview({
         const stormTag = stormRef.current ? ' · STORM' : '';
         renderer.updateHud({
           mapTitle: activeMapData.name,
-          subtitle: `HD-2D Phase 2 · ${renderer.activeClockDisplay} ${bandLabel}${stormTag} · ${npcActors.length + 1} Actors`,
-          cameraLabel: camPresetRef.current.replace('explore_', '').toUpperCase(),
+          subtitle: `HD-2D · ${renderer.activeClockDisplay} ${bandLabel}${stormTag} · ${npcActors.length + 1} Actors`,
+          cameraLabel: camPresetRef.current.replace(/^explore_|^battle_/, '').toUpperCase(),
           statusTag: `${bandLabel} · ${lightStatus.tierLabel.toUpperCase()}`,
           fps: fpsSmooth,
           chunks: builtMap.chunkCount,
@@ -398,6 +418,7 @@ export function Hd2dDioramaPreview({
       rebuildMapRef.current = null;
       setCamRef.current = null;
       syncLightingRef.current = null;
+      triggerImpactRef.current = null;
       if (builtMap) builtMap.dispose();
       if (billboards) billboards.dispose();
       renderer.dispose();
@@ -565,6 +586,28 @@ export function Hd2dDioramaPreview({
               >
                 <EyeOff className="w-3 h-3" />
                 {reducedFlashing ? 'Calm FX' : 'Full FX'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCalmShake((v) => !v)}
+                className={`rounded-md border px-2 py-1 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                  calmShake
+                    ? 'border-emerald-400/80 bg-emerald-500/20 text-emerald-100'
+                    : 'border-slate-700 bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                }`}
+                title="Camera Shake Accessibility (0% vs 100%)"
+              >
+                {calmShake ? 'Shake Off' : 'Shake On'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerImpactRef.current?.()}
+                className="rounded-md border border-slate-700 bg-slate-800/90 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                title="Preview hitstop freeze and trauma² shake"
+              >
+                Impact Test
               </button>
             </div>
           </div>

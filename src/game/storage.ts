@@ -22,6 +22,11 @@ import type {
   SouthParkMeleeId,
   SouthParkRangedId,
 } from './weapons';
+import {
+  loadSaveWithEnvelope,
+  saveWithEnvelope,
+  type SavePipelineOptions,
+} from '../sim/saveEnvelope';
 
 const STORAGE_KEY = 'strikevector_records_v1';
 const LOCAL_RUNS_KEY = 'strikevector_local_runs_v1';
@@ -83,61 +88,85 @@ const DEFAULT_RECORDS: LocalRecords = {
   playerRangedWeapons: [...DEFAULT_RANGED_WEAPONS],
 };
 
-export function loadRecords(): LocalRecords {
+function sanitizeLocalRecords(payload: unknown): LocalRecords {
+  const parsed = (payload && typeof payload === 'object' ? payload : {}) as Partial<LocalRecords>;
+  const playerColors = Array.isArray(parsed.playerColors) && parsed.playerColors.length >= 4
+    ? parsed.playerColors.slice(0, 4)
+    : [
+        parsed.p1Color ?? 'cyan',
+        parsed.p2Color && parsed.p2Color !== parsed.p1Color ? parsed.p2Color : 'red',
+        'green' as FighterColorId,
+        'yellow' as FighterColorId,
+      ];
+  const playerInputs = Array.isArray(parsed.playerInputs) && parsed.playerInputs.length >= 4
+    ? parsed.playerInputs.slice(0, 4)
+    : [...DEFAULT_PLAYER_INPUTS];
+  const playerMeleeWeapons =
+    Array.isArray(parsed.playerMeleeWeapons) && parsed.playerMeleeWeapons.length >= 4
+      ? parsed.playerMeleeWeapons.slice(0, 4)
+      : [...DEFAULT_MELEE_WEAPONS];
+  const playerRangedWeapons =
+    Array.isArray(parsed.playerRangedWeapons) && parsed.playerRangedWeapons.length >= 4
+      ? parsed.playerRangedWeapons.slice(0, 4)
+      : [...DEFAULT_RANGED_WEAPONS];
+  return {
+    ...DEFAULT_RECORDS,
+    ...parsed,
+    musicPreference:
+      typeof parsed.musicPreference === 'string' && isValidMusicPreference(parsed.musicPreference)
+        ? parsed.musicPreference
+        : DEFAULT_RECORDS.musicPreference,
+    darkSoulsControls: {
+      ...DEFAULT_DARK_SOULS_CONTROLS,
+      ...(parsed.darkSoulsControls ?? {}),
+    },
+    themedBestStages: { ...(parsed.themedBestStages ?? {}) },
+    themedBestScores: { ...(parsed.themedBestScores ?? {}) },
+    themedBestKills: { ...(parsed.themedBestKills ?? {}) },
+    themedHeroSelections: { ...(parsed.themedHeroSelections ?? {}) },
+    playerColors,
+    playerInputs,
+    playerMeleeWeapons,
+    playerRangedWeapons,
+  };
+}
+
+const RECORDS_SAVE_OPTS: SavePipelineOptions<LocalRecords> = {
+  key: STORAGE_KEY,
+  currentSchemaVersion: 2,
+  appVersion: '2.0.0',
+  legacyAdapter: (raw) =>
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { fromVersion: 1, payload: raw }
+      : null,
+  validateAndSanitize: sanitizeLocalRecords,
+};
+
+const LOCAL_RUNS_SAVE_OPTS: SavePipelineOptions<LocalRunEntry[]> = {
+  key: LOCAL_RUNS_KEY,
+  currentSchemaVersion: 2,
+  appVersion: '2.0.0',
+  legacyAdapter: (raw) =>
+    Array.isArray(raw) ? { fromVersion: 1, payload: raw } : null,
+  validateAndSanitize: (payload) =>
+    Array.isArray(payload) ? (payload as LocalRunEntry[]).slice(0, MAX_LOCAL_RUNS) : [],
+};
+
+function getBrowserStorage(): Storage | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_RECORDS };
-    const parsed = JSON.parse(raw) as Partial<LocalRecords>;
-    const playerColors = Array.isArray(parsed.playerColors) && parsed.playerColors.length >= 4
-      ? parsed.playerColors.slice(0, 4)
-      : [
-          parsed.p1Color ?? 'cyan',
-          parsed.p2Color && parsed.p2Color !== parsed.p1Color ? parsed.p2Color : 'red',
-          'green' as FighterColorId,
-          'yellow' as FighterColorId,
-        ];
-    const playerInputs = Array.isArray(parsed.playerInputs) && parsed.playerInputs.length >= 4
-      ? parsed.playerInputs.slice(0, 4)
-      : [...DEFAULT_PLAYER_INPUTS];
-    const playerMeleeWeapons =
-      Array.isArray(parsed.playerMeleeWeapons) && parsed.playerMeleeWeapons.length >= 4
-        ? parsed.playerMeleeWeapons.slice(0, 4)
-        : [...DEFAULT_MELEE_WEAPONS];
-    const playerRangedWeapons =
-      Array.isArray(parsed.playerRangedWeapons) && parsed.playerRangedWeapons.length >= 4
-        ? parsed.playerRangedWeapons.slice(0, 4)
-        : [...DEFAULT_RANGED_WEAPONS];
-    return {
-      ...DEFAULT_RECORDS,
-      ...parsed,
-      musicPreference:
-        typeof parsed.musicPreference === 'string' && isValidMusicPreference(parsed.musicPreference)
-          ? parsed.musicPreference
-          : DEFAULT_RECORDS.musicPreference,
-      darkSoulsControls: {
-        ...DEFAULT_DARK_SOULS_CONTROLS,
-        ...(parsed.darkSoulsControls ?? {}),
-      },
-      themedBestStages: { ...(parsed.themedBestStages ?? {}) },
-      themedBestScores: { ...(parsed.themedBestScores ?? {}) },
-      themedBestKills: { ...(parsed.themedBestKills ?? {}) },
-      themedHeroSelections: { ...(parsed.themedHeroSelections ?? {}) },
-      playerColors,
-      playerInputs,
-      playerMeleeWeapons,
-      playerRangedWeapons,
-    };
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
   } catch {
-    return { ...DEFAULT_RECORDS };
+    return null;
   }
 }
 
+export function loadRecords(): LocalRecords {
+  const result = loadSaveWithEnvelope(getBrowserStorage(), RECORDS_SAVE_OPTS);
+  return result.data ?? { ...DEFAULT_RECORDS };
+}
+
 export function saveRecords(records: LocalRecords): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage quota / private mode restrictions
-  }
+  saveWithEnvelope(getBrowserStorage(), RECORDS_SAVE_OPTS, records);
 }
 
 export function commitRunRecords(
@@ -414,23 +443,12 @@ export function setPlayerWeaponsPreference(
 }
 
 export function loadLocalRuns(): LocalRunEntry[] {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_RUNS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed as LocalRunEntry[];
-  } catch {
-    return [];
-  }
+  const result = loadSaveWithEnvelope(getBrowserStorage(), LOCAL_RUNS_SAVE_OPTS);
+  return result.data ?? [];
 }
 
 function saveLocalRuns(runs: LocalRunEntry[]): void {
-  try {
-    window.localStorage.setItem(LOCAL_RUNS_KEY, JSON.stringify(runs.slice(0, MAX_LOCAL_RUNS)));
-  } catch {
-    // Ignore quota errors
-  }
+  saveWithEnvelope(getBrowserStorage(), LOCAL_RUNS_SAVE_OPTS, runs.slice(0, MAX_LOCAL_RUNS));
 }
 
 export function recordLocalRun(

@@ -34,12 +34,15 @@ import {
   type PlayableBossSpec,
 } from '../game/bossPlayLogic';
 
+import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+
 interface BossPlayShellProps {
   initialBossId?: string | null;
   audio: AudioEngine | null;
   muted: boolean;
   onToggleMute: () => void;
   onExitToMenu: () => void;
+  demoMode?: boolean;
 }
 
 type ShellPhase = 'select' | 'playing' | 'game_over';
@@ -79,7 +82,9 @@ export function BossPlayShell({
   muted,
   onToggleMute,
   onExitToMenu,
+  demoMode = false,
 }: BossPlayShellProps) {
+  const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const roster = useMemo(() => getPlayableBossRoster(), []);
   const unlockedCount = Math.max(0, roster.length - 1);
   const [selectedBossId, setSelectedBossId] = useState<string>(
@@ -125,6 +130,9 @@ export function BossPlayShell({
   phaseRef.current = phase;
   const recordsRef = useRef<BossPlayRecords>(records);
   recordsRef.current = records;
+  const cpuEnabledRef = useRef<boolean>(cpuEnabled);
+  cpuEnabledRef.current = cpuEnabled;
+  const cpuTimerRef = useRef<number>(0);
 
   const startRun = useCallback((boss: PlayableBossSpec) => {
     const { w, h } = sizeRef.current;
@@ -153,12 +161,27 @@ export function BossPlayShell({
     }
   }, []);
 
-  // Auto-start if launched straight from Boss Vault
+  // Auto-start if launched straight from Boss Vault or Demo Mode
   useEffect(() => {
     if (initialBossId) {
       startRun(resolvePlayableBossById(initialBossId));
+      return;
     }
-  }, [initialBossId, startRun]);
+    if (demoMode && roster.length > 0) {
+      const pick = roster[Math.floor(Math.random() * roster.length)] ?? roster[0];
+      startRun(pick);
+    }
+  }, [initialBossId, demoMode, roster, startRun]);
+
+  // Auto-restart in Demo Mode after defeat
+  useEffect(() => {
+    if (!demoMode || phase !== 'game_over' || roster.length === 0) return;
+    const id = window.setTimeout(() => {
+      const pick = roster[Math.floor(Math.random() * roster.length)] ?? roster[0];
+      startRun(pick);
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, [demoMode, phase, roster, startRun]);
 
   // Capture-phase keyboard controls
   useEffect(() => {
@@ -250,7 +273,7 @@ export function BossPlayShell({
 
       if (phaseRef.current === 'playing' && !sim.gameOver) {
         const keys = keysRef.current;
-        const input: BossPlayInput = {
+        let input: BossPlayInput = {
           left: keys.has('KeyA') || keys.has('ArrowLeft'),
           right: keys.has('KeyD') || keys.has('ArrowRight'),
           jumpPressed: queuedRef.current.jump,
@@ -264,6 +287,31 @@ export function BossPlayShell({
         queuedRef.current.special = false;
         queuedRef.current.dash = false;
         queuedRef.current.phase2 = false;
+
+        if (cpuEnabledRef.current) {
+          cpuTimerRef.current += dt;
+          let nearest: (typeof sim.heroes)[number] | null = null;
+          let bestDist = Number.POSITIVE_INFINITY;
+          for (const hr of sim.heroes) {
+            const d = Math.abs(hr.x - sim.x);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = hr;
+            }
+          }
+          const dx = nearest ? nearest.x - sim.x : 0;
+          const absDx = Math.abs(dx);
+          const nearCount = sim.heroes.filter((h) => Math.abs(h.x - sim.x) < 170).length;
+          input = {
+            left: nearest ? dx < -48 : Math.sin(cpuTimerRef.current * 0.9) < -0.3,
+            right: nearest ? dx > 48 : Math.sin(cpuTimerRef.current * 0.9) > 0.3,
+            jumpPressed: Boolean(sim.grounded && ((absDx > 210 && Math.random() < dt * 0.9) || (nearCount >= 3 && Math.random() < dt * 1.1))),
+            primaryPressed: Boolean(nearest && absDx < 138),
+            specialPressed: Boolean(sim.specialCd <= 0 && nearest && absDx < 270),
+            dashPressed: Boolean(sim.dashCd <= 0 && ((nearest && absDx > 250) || nearCount >= 3)),
+            phase2Pressed: Boolean(sim.rage >= 100 && sim.phase2Timer <= 0),
+          };
+        }
 
         const ev = stepBossPlay(sim, input, dt);
         if (!mutedRef.current) {
@@ -638,6 +686,12 @@ export function BossPlayShell({
             <Trophy className="w-3.5 h-3.5 text-amber-300" />
             <span>Best W{records.bestWave}</span>
           </div>
+          <CpuAutoPlayToggle
+            enabled={cpuEnabled}
+            onToggle={setCpuEnabled}
+            compact
+            disabled={demoMode}
+          />
           <button
             type="button"
             onClick={onToggleMute}
