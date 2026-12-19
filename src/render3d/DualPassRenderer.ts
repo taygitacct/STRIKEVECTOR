@@ -1,23 +1,49 @@
 /**
  * Shared-context dual-pass WebGL2 renderer (`src/render3d/DualPassRenderer.ts`):
  * - **Pass 1:** Three.js 3D diorama world (`ACESFilmicToneMapping`, `SRGBColorSpace`,
- *   procedural `RoomEnvironment` PMREM reflections, warm/cool lighting rig + fog).
+ *   procedural `RoomEnvironment` PMREM reflections, data-driven linear-space TOD +
+ *   biome/storm lighting rig, pooled practical lantern `PointLight`s, and tiered
+ *   `Hd2dPostProcessing` with selective HDR bloom, tilt-shift DoF, LUTs & vignette).
  * - **Pass 2:** PixiJS v8 crisp pixel HUD/overlay sharing the exact same WebGL2
  *   context with `clear: false`, `roundPixels: true`, and `scaleMode = 'nearest'`.
  *
- * Enforces Verified Gotcha #3:
+ * Enforces Verified Gotchas #3 & #5:
  * - Calls `threeRenderer.resetState()` before Pass 1.
  * - Calls `pixiRenderer.resetState()` before Pass 2.
- *
- * Detects software WebGL (SwiftShader/llvmpipe/WARP) to reduce only GPU cost
- * (pixel ratio, antialiasing, shadow maps, and `afterDraw` pacing) while keeping
- * identical scene content.
+ * - Interpolates ALL Time-of-Day / biome / storm RGB colors in **linear space**.
+ * - Updates sun shadow camera angle only when delta `>= 0.5°` (Guide 08 §3).
  */
 
 import { Container, Graphics, Text, TextureStyle, WebGLRenderer as PixiWebGLRenderer } from 'pixi.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CANONICAL_CAMERA_PRESETS, type CameraPreset, type CameraPresetId } from '../sim/contracts';
+import lightingPresetsRaw from '../data/lighting-presets.json';
+import {
+  CANONICAL_CAMERA_PRESETS,
+  type AccessibilityLutId,
+  type CameraPreset,
+  type CameraPresetId,
+} from '../sim/contracts';
+import {
+  TOD_BAND_CENTERS_HOURS,
+  getHd2dPostFxTierBudget,
+  resolveLightingForClock,
+  shouldUpdateShadowDirection,
+  type Hd2dPostFxTierId,
+  type LightingPresetLibrary,
+  type ResolvedLightingState,
+} from '../sim/lightingMath';
+import type { TodOverrideId } from '../rendering/renderEdition';
+import { Hd2dPostProcessing } from './Hd2dPostProcessing';
+
+const LIGHTING_LIBRARY = lightingPresetsRaw as unknown as LightingPresetLibrary;
+
+const MAX_LANTERN_POOL = 8;
+const _tmpSky = new THREE.Color();
+const _tmpGround = new THREE.Color();
+const _tmpSun = new THREE.Color();
+const _tmpFog = new THREE.Color();
+const _tmpLantern = new THREE.Color();
 
 export function detectSoftwareWebGL(): boolean {
   try {
@@ -38,8 +64,18 @@ export interface DualPassHudInfo {
   mapTitle: string;
   subtitle: string;
   cameraLabel: string;
+  statusTag?: string;
   fps: number;
   chunks: number;
+}
+
+export interface DualPassLightingStatus {
+  band: string;
+  windMultiplier: number;
+  practicalMultiplier: number;
+  lanternColorHex: string;
+  minSpriteAmbient: number;
+  tierLabel: string;
 }
 
 export class DualPassRenderer {
@@ -50,8 +86,12 @@ export class DualPassRenderer {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
+  public readonly playerRimLight: THREE.PointLight;
   public readonly isSoftwareGl: boolean;
 
+  private readonly postFx: Hd2dPostProcessing;
+  private readonly lanternPool: THREE.PointLight[] = [];
+  private lanternCoords: Array<[number, number, number]> = [];
   private pixiRenderer: PixiWebGLRenderer | null = null;
   private readonly hudStage = new Container();
   private readonly hudBg = new Graphics();
@@ -59,7 +99,40 @@ export class DualPassRenderer {
   private readonly hudSubText: Text;
   private readonly hudStatsText: Text;
   private readonly envTexture: THREE.Texture | null;
+
   private activePreset: CameraPreset = CANONICAL_CAMERA_PRESETS.explore_town;
+  private tier: Hd2dPostFxTierId = 'balanced';
+  private reducedFlashing = false;
+  private todOverride: TodOverrideId = 'auto';
+  private biomeId = 'default';
+  private stormActive = false;
+  private lutId: AccessibilityLutId = 'standard_hd2d';
+  private activeClockHour = 13.5;
+
+  private appliedSunElev = -999;
+  private appliedSunAzim = -999;
+  private currentWindMultiplier = 1.0;
+  private currentPracticalMultiplier = 0.0;
+  private currentLanternHex = '#ff9e42';
+  private currentMinSpriteAmbient = 0.44;
+  private currentExposure = 1.05;
+  private currentFogColor = new THREE.Color('#bfd6ea');
+  private currentFogDensity = 0.014;
+  private currentSunColor = new THREE.Color('#fff6e5');
+  private currentSunIntensity = 2.0;
+  private currentHemiSky = new THREE.Color('#99c9ff');
+  private currentHemiGround = new THREE.Color('#55624a');
+  private currentHemiIntensity = 1.0;
+  private currentVignetteStrength = 0.24;
+  private currentBloomIntensity = 0.35;
+  private currentContrast = 1.03;
+  private currentSaturation = 1.04;
+  private currentShadowTint = '#1d2740';
+  private currentHighlightTint = '#fff0d6';
+  private currentBand = 'day';
+  private currentShadowSize = 1024;
+  private activeLampReorderTimer = 0;
+
   private width = 1;
   private height = 1;
   private disposed = false;
@@ -76,13 +149,27 @@ export class DualPassRenderer {
     this.contextLost = false;
   };
 
-  constructor(host: HTMLElement) {
+  constructor(
+    host: HTMLElement,
+    options?: {
+      tier?: Hd2dPostFxTierId;
+      reducedFlashing?: boolean;
+      todOverride?: TodOverrideId;
+      lutId?: AccessibilityLutId;
+    },
+  ) {
     this.host = host;
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.tier = options?.tier ?? 'balanced';
+    this.reducedFlashing = Boolean(options?.reducedFlashing);
+    this.todOverride = options?.todOverride ?? 'auto';
+    this.lutId = options?.lutId ?? 'standard_hd2d';
     TextureStyle.defaultOptions.scaleMode = 'nearest';
 
     this.width = Math.max(1, host.clientWidth || 960);
     this.height = Math.max(1, host.clientHeight || 540);
+
+    const budget = getHd2dPostFxTierBudget(this.tier, this.isSoftwareGl, this.reducedFlashing);
 
     // Create ONE shared WebGL2 canvas owned by Three.js Pass 1
     this.threeRenderer = new THREE.WebGLRenderer({
@@ -93,11 +180,11 @@ export class DualPassRenderer {
     });
     this.threeRenderer.outputColorSpace = THREE.SRGBColorSpace;
     this.threeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.threeRenderer.toneMappingExposure = 1.08;
-    const dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.threeRenderer.toneMappingExposure = this.currentExposure;
+    const dpr = Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap);
     this.threeRenderer.setPixelRatio(dpr);
     this.threeRenderer.setSize(this.width, this.height, false);
-    this.threeRenderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.threeRenderer.shadowMap.enabled = !this.isSoftwareGl && budget.shadowMapSize > 0;
     this.threeRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.canvas = this.threeRenderer.domElement;
@@ -109,8 +196,8 @@ export class DualPassRenderer {
     host.appendChild(this.canvas);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9bc1e6);
-    this.scene.fog = new THREE.FogExp2(0xb7d0e8, 0.018);
+    this.scene.background = new THREE.Color('#bfd6ea');
+    this.scene.fog = new THREE.FogExp2('#bfd6ea', 0.014);
 
     // Procedural RoomEnvironment reflections for metallic lamp posts & roofs
     let envTex: THREE.Texture | null = null;
@@ -131,16 +218,17 @@ export class DualPassRenderer {
       160,
     );
 
-    // Balanced warm/cool 3-point outdoor diorama lighting rig
-    this.hemiLight = new THREE.HemisphereLight(0x9fd0ff, 0x4b5c46, 0.95);
+    // Balanced warm/cool outdoor diorama lighting rig driven by lighting-presets.json
+    this.hemiLight = new THREE.HemisphereLight('#99c9ff', '#55624a', 1.0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
+    this.sunLight = new THREE.DirectionalLight('#fff6e5', 2.0);
     this.sunLight.position.set(16, 26, 18);
-    this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.castShadow = !this.isSoftwareGl && budget.shadowMapSize > 0;
+    this.currentShadowSize = budget.shadowMapSize || 1024;
+    this.sunLight.shadow.mapSize.set(this.currentShadowSize, this.currentShadowSize);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 70;
+    this.sunLight.shadow.camera.far = 75;
     const sBound = 18;
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
@@ -150,6 +238,32 @@ export class DualPassRenderer {
     this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    // Subtle player readability rim/fill light (never lets night swallow the hero)
+    this.playerRimLight = new THREE.PointLight('#dceaff', 0.25, 6.5, 1.8);
+    this.playerRimLight.castShadow = false;
+    this.scene.add(this.playerRimLight);
+
+    // Pooled practical streetlamp point lights (Guide 08 §5 budget: <= 2 shadow, <= 6-8 total)
+    for (let i = 0; i < MAX_LANTERN_POOL; i += 1) {
+      const pl = new THREE.PointLight('#ff9e42', 0, 9.5, 1.7);
+      pl.visible = false;
+      pl.castShadow = false;
+      this.scene.add(pl);
+      this.lanternPool.push(pl);
+    }
+
+    // Tiered EffectComposer post-FX stack (strictly before PixiJS Pass 2!)
+    this.postFx = new Hd2dPostProcessing(
+      this.threeRenderer,
+      this.scene,
+      this.camera,
+      this.width,
+      this.height,
+      this.tier,
+      this.isSoftwareGl,
+      this.reducedFlashing,
+    );
 
     // Crisp PixiJS v8 Pass 2 HUD objects (integer-snapped typography)
     this.hudTitleText = new Text({
@@ -170,17 +284,14 @@ export class DualPassRenderer {
     });
 
     this.hudStage.addChild(this.hudBg, this.hudTitleText, this.hudSubText, this.hudStatsText);
+    this.applyResolvedLightingImmediate();
     this.layoutHud();
   }
 
-  /**
-   * Async initializer binding PixiJS v8 onto the exact same WebGL2 context
-   * owned by Three.js so both passes share one `<canvas>` with zero extra contexts.
-   */
   public async initPixiPass(): Promise<void> {
     if (this.disposed || this.pixiRenderer) return;
     const gl = this.threeRenderer.getContext() as WebGL2RenderingContext;
-    const dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.postFx.activeBudget.pixelRatioCap);
 
     const pixi = new PixiWebGLRenderer();
     await pixi.init({
@@ -210,11 +321,263 @@ export class DualPassRenderer {
     this.camera.updateProjectionMatrix();
   }
 
+  public setTimeOfDayOverride(tod: TodOverrideId): void {
+    this.todOverride = tod;
+  }
+
+  public setBiome(biomeId: string): void {
+    this.biomeId = biomeId;
+  }
+
+  public setStormActive(active: boolean): void {
+    this.stormActive = active;
+  }
+
+  public setLut(lutId: AccessibilityLutId): void {
+    this.lutId = lutId;
+  }
+
+  public setReducedFlashing(enabled: boolean): void {
+    this.reducedFlashing = enabled;
+    this.postFx.setTier(this.tier, this.reducedFlashing);
+  }
+
+  public setQualityTier(tier: Hd2dPostFxTierId): void {
+    this.tier = tier;
+    this.postFx.setTier(tier, this.reducedFlashing);
+    const budget = this.postFx.activeBudget;
+    const nextPr = Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap);
+    this.threeRenderer.setPixelRatio(nextPr);
+    this.threeRenderer.setSize(this.width, this.height, false);
+    this.postFx.resize(this.width, this.height);
+    if (this.pixiRenderer) {
+      this.pixiRenderer.resize(this.width, this.height, nextPr);
+    }
+
+    const wantShadow = !this.isSoftwareGl && budget.shadowMapSize > 0;
+    this.threeRenderer.shadowMap.enabled = wantShadow;
+    this.sunLight.castShadow = wantShadow;
+    if (wantShadow && budget.shadowMapSize !== this.currentShadowSize) {
+      this.currentShadowSize = budget.shadowMapSize;
+      this.sunLight.shadow.mapSize.set(budget.shadowMapSize, budget.shadowMapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.reassignLanternPool();
+  }
+
+  public setLanternPositions(coords: Array<[number, number, number]>): void {
+    this.lanternCoords = coords;
+    this.activeLampReorderTimer = 0;
+    this.reassignLanternPool();
+  }
+
   public snapCameraTarget(x: number, y: number, z: number): void {
     this.camPivotX = x;
     this.camPivotY = y;
     this.camPivotZ = z;
     this.applyCameraTransform();
+  }
+
+  private getTargetClockHour(): number {
+    if (this.todOverride !== 'auto') {
+      return TOD_BAND_CENTERS_HOURS[this.todOverride];
+    }
+    const now = new Date();
+    return now.getHours() + now.getMinutes() / 60;
+  }
+
+  private resolveTargetLighting(): ResolvedLightingState {
+    const hour = this.getTargetClockHour();
+    this.activeClockHour = hour;
+    return resolveLightingForClock(
+      hour,
+      LIGHTING_LIBRARY,
+      this.biomeId,
+      this.stormActive ? 'storm_default' : null,
+    );
+  }
+
+  private applyResolvedLightingImmediate(): void {
+    const resolved = this.resolveTargetLighting();
+    const p = resolved.preset;
+    this.currentBand = resolved.band;
+    this.currentSunColor.set(p.sun.color);
+    this.currentSunIntensity = p.sun.intensity;
+    this.currentHemiSky.set(p.hemisphere.skyColor);
+    this.currentHemiGround.set(p.hemisphere.groundColor);
+    this.currentHemiIntensity = p.hemisphere.intensity;
+    this.currentFogColor.set(p.fog.color);
+    this.currentFogDensity = p.fog.density;
+    this.currentExposure = p.grading.exposure;
+    this.currentWindMultiplier = resolved.windSwayMultiplier;
+    this.currentVignetteStrength = resolved.vignetteStrength;
+    this.currentPracticalMultiplier = p.practicalLights.lanternIntensityMultiplier;
+    this.currentLanternHex = p.practicalLights.lanternColor;
+    this.currentMinSpriteAmbient = p.readabilityFloor.minSpriteAmbient;
+    this.currentBloomIntensity = p.bloom.intensity;
+    this.currentContrast = p.grading.contrast;
+    this.currentSaturation = p.grading.saturation;
+    this.currentShadowTint = p.grading.shadowTint;
+    this.currentHighlightTint = p.grading.highlightTint;
+    this.appliedSunElev = p.sun.elevationDeg;
+    this.appliedSunAzim = p.sun.azimuthDeg;
+    this.pushLightingToScene(0);
+  }
+
+  public updateLighting(
+    dt: number,
+    elapsedSec: number,
+    playerX: number,
+    playerZ: number,
+  ): DualPassLightingStatus {
+    const resolved = this.resolveTargetLighting();
+    const p = resolved.preset;
+    const blend = 1 - Math.exp(-3.2 * dt);
+
+    // Smoothly blend ALL colors in linear space (Verified Gotcha #5)
+    this.currentBand = resolved.band;
+    this.currentSunColor.lerp(_tmpSun.set(p.sun.color), blend);
+    this.currentSunIntensity = THREE.MathUtils.lerp(this.currentSunIntensity, p.sun.intensity, blend);
+    this.currentHemiSky.lerp(_tmpSky.set(p.hemisphere.skyColor), blend);
+    this.currentHemiGround.lerp(_tmpGround.set(p.hemisphere.groundColor), blend);
+    this.currentHemiIntensity = THREE.MathUtils.lerp(this.currentHemiIntensity, p.hemisphere.intensity, blend);
+    this.currentFogColor.lerp(_tmpFog.set(p.fog.color), blend);
+    this.currentFogDensity = THREE.MathUtils.lerp(this.currentFogDensity, p.fog.density, blend);
+    this.currentExposure = THREE.MathUtils.lerp(this.currentExposure, p.grading.exposure, blend);
+    this.currentWindMultiplier = THREE.MathUtils.lerp(this.currentWindMultiplier, resolved.windSwayMultiplier, blend);
+    this.currentVignetteStrength = THREE.MathUtils.lerp(this.currentVignetteStrength, resolved.vignetteStrength, blend);
+    this.currentPracticalMultiplier = THREE.MathUtils.lerp(
+      this.currentPracticalMultiplier,
+      p.practicalLights.lanternIntensityMultiplier,
+      blend,
+    );
+    this.currentLanternHex = p.practicalLights.lanternColor;
+    this.currentMinSpriteAmbient = THREE.MathUtils.lerp(
+      this.currentMinSpriteAmbient,
+      p.readabilityFloor.minSpriteAmbient,
+      blend,
+    );
+    this.currentBloomIntensity = THREE.MathUtils.lerp(this.currentBloomIntensity, p.bloom.intensity, blend);
+    this.currentContrast = THREE.MathUtils.lerp(this.currentContrast, p.grading.contrast, blend);
+    this.currentSaturation = THREE.MathUtils.lerp(this.currentSaturation, p.grading.saturation, blend);
+    this.currentShadowTint = p.grading.shadowTint;
+    this.currentHighlightTint = p.grading.highlightTint;
+
+    // Shadow-map shimmer guard: update sun direction only when delta >= 0.5° (Guide 08 §3)
+    if (
+      shouldUpdateShadowDirection(
+        this.appliedSunElev,
+        this.appliedSunAzim,
+        p.sun.elevationDeg,
+        p.sun.azimuthDeg,
+        0.5,
+      )
+    ) {
+      this.appliedSunElev = p.sun.elevationDeg;
+      this.appliedSunAzim = p.sun.azimuthDeg;
+    }
+
+    this.playerRimLight.position.set(playerX, 2.2, playerZ + 1.4);
+    this.playerRimLight.intensity = p.readabilityFloor.playerRimLightIntensity * (this.stormActive ? 1.5 : 1.0);
+
+    // Re-sort pooled practical lanterns toward camera pivot twice per second
+    this.activeLampReorderTimer -= dt;
+    if (this.activeLampReorderTimer <= 0) {
+      this.activeLampReorderTimer = 0.5;
+      this.reassignLanternPool();
+    }
+
+    this.pushLightingToScene(elapsedSec);
+
+    return {
+      band: this.currentBand,
+      windMultiplier: this.currentWindMultiplier,
+      practicalMultiplier: this.currentPracticalMultiplier,
+      lanternColorHex: this.currentLanternHex,
+      minSpriteAmbient: this.currentMinSpriteAmbient,
+      tierLabel: this.postFx.activeBudget.label,
+    };
+  }
+
+  private reassignLanternPool(): void {
+    const budget = this.postFx.activeBudget;
+    const maxActive = Math.min(MAX_LANTERN_POOL, budget.maxPointLights);
+    const maxShadow = this.isSoftwareGl ? 0 : Math.min(2, budget.maxShadowPointLights);
+
+    if (this.lanternCoords.length === 0 || maxActive <= 0) {
+      for (let i = 0; i < this.lanternPool.length; i += 1) {
+        this.lanternPool[i]!.visible = false;
+      }
+      return;
+    }
+
+    // Distance-sort nearest lamps to camera pivot without allocating per frame
+    const ranked = this.lanternCoords
+      .map((pos) => {
+        const dx = pos[0] - this.camPivotX;
+        const dz = pos[2] - this.camPivotZ;
+        return { pos, d2: dx * dx + dz * dz };
+      })
+      .sort((a, b) => a.d2 - b.d2);
+
+    for (let i = 0; i < this.lanternPool.length; i += 1) {
+      const light = this.lanternPool[i]!;
+      const item = i < maxActive ? ranked[i] : undefined;
+      if (!item) {
+        light.visible = false;
+        light.castShadow = false;
+        continue;
+      }
+      light.visible = this.currentPracticalMultiplier > 0.04;
+      light.position.set(item.pos[0], item.pos[1] + 0.12, item.pos[2]);
+      light.castShadow = i < maxShadow && this.currentPracticalMultiplier > 0.45 && this.sunLight.castShadow;
+    }
+  }
+
+  private pushLightingToScene(elapsedSec: number): void {
+    this.sunLight.color.copy(this.currentSunColor);
+    this.sunLight.intensity = this.currentSunIntensity;
+    this.hemiLight.color.copy(this.currentHemiSky);
+    this.hemiLight.groundColor.copy(this.currentHemiGround);
+    this.hemiLight.intensity = this.currentHemiIntensity;
+    this.threeRenderer.toneMappingExposure = this.currentExposure;
+
+    if (this.scene.background && 'copy' in this.scene.background) {
+      (this.scene.background as THREE.Color).copy(this.currentFogColor);
+    }
+    if (this.scene.fog && this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(this.currentFogColor);
+      this.scene.fog.density = this.currentFogDensity;
+    }
+
+    // Warm organic flicker on active pooled streetlamp lights (calm under reducedFlashing)
+    _tmpLantern.set(this.currentLanternHex);
+    const flickerAmp = this.reducedFlashing ? 0.0 : 0.16;
+    for (let i = 0; i < this.lanternPool.length; i += 1) {
+      const light = this.lanternPool[i]!;
+      if (!light.visible) continue;
+      const flicker = 1.0 + Math.sin(elapsedSec * 7.3 + i * 2.1) * flickerAmp;
+      light.color.copy(_tmpLantern);
+      light.intensity = 4.6 * this.currentPracticalMultiplier * flicker;
+    }
+
+    // Push unified post-FX params (bloom clamped at threshold 1.0, ACES in OutputPass)
+    const lutSpec = LIGHTING_LIBRARY.luts[this.lutId] ?? LIGHTING_LIBRARY.luts.standard_hd2d;
+    const stormVig = this.stormActive ? (this.reducedFlashing ? 0.36 : 0.56) : this.currentVignetteStrength;
+    this.postFx.applyFrameParams({
+      bloomBaseIntensity: this.currentBloomIntensity,
+      activeHdrEmitters: Math.min(20, this.lanternCoords.length),
+      contrast: this.currentContrast,
+      saturation: this.currentSaturation,
+      shadowTintHex: this.currentShadowTint,
+      highlightTintHex: this.currentHighlightTint,
+      lutSpec,
+      cameraDofBlurScale: this.activePreset.dofEnabled ? this.activePreset.dofBlurScale : 0,
+      vignetteStrength: stormVig,
+      vignetteColorHex: this.stormActive ? '#231338' : '#090d1a',
+      dofFocusY: 0.48,
+    });
   }
 
   public updateCamera(targetX: number, targetY: number, targetZ: number, dt: number): void {
@@ -240,36 +603,53 @@ export class DualPassRenderer {
     );
     this.camera.lookAt(lx, ly, lz);
 
-    // Anchor shadow frustum near player snapped to 0.5-unit texel grid to reduce shimmer
+    // Position directional sun along resolved elevation/azimuth arc anchored to 0.5-unit grid
     const sx = Math.round(lx * 2) * 0.5;
     const sz = Math.round(lz * 2) * 0.5;
+    const elevRad = THREE.MathUtils.degToRad(Math.max(12, this.appliedSunElev > -100 ? this.appliedSunElev : 42));
+    const azimRad = THREE.MathUtils.degToRad(this.appliedSunAzim > -100 ? this.appliedSunAzim : 135);
+    const sunDist = 30;
     this.sunLight.target.position.set(sx, 0, sz);
-    this.sunLight.position.set(sx + 14, 24, sz + 16);
+    this.sunLight.position.set(
+      sx + Math.cos(elevRad) * Math.sin(azimRad) * sunDist,
+      Math.sin(elevRad) * sunDist,
+      sz + Math.cos(elevRad) * Math.cos(azimRad) * sunDist,
+    );
+  }
+
+  public get activeTimeBand(): string {
+    return this.currentBand;
+  }
+
+  public get activeClockDisplay(): string {
+    const h = Math.floor(((this.activeClockHour % 24) + 24) % 24);
+    const m = Math.floor((this.activeClockHour % 1) * 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   }
 
   public updateHud(info: DualPassHudInfo): void {
-    const key = `${info.mapTitle}|${info.subtitle}|${info.cameraLabel}|${Math.round(info.fps)}|${info.chunks}`;
+    const key = `${info.mapTitle}|${info.subtitle}|${info.cameraLabel}|${info.statusTag ?? ''}|${Math.round(info.fps)}|${info.chunks}`;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
     this.hudTitleText.text = info.mapTitle;
     this.hudSubText.text = info.subtitle;
-    this.hudStatsText.text = `${info.cameraLabel} · ${info.chunks} chunks · ${Math.round(info.fps)} FPS`;
+    this.hudStatsText.text = info.statusTag
+      ? `${info.statusTag} · ${info.chunks}ch · ${Math.round(info.fps)} FPS`
+      : `${info.cameraLabel} · ${info.chunks} chunks · ${Math.round(info.fps)} FPS`;
     this.layoutHud();
   }
 
   private layoutHud(): void {
     this.hudBg.clear();
-    // Top-left minimal spec card (solid rgba, zero backdrop-filter per Three.js skill)
-    const leftW = Math.max(210, Math.round(Math.max(this.hudTitleText.width, this.hudSubText.width)) + 26);
-    this.hudBg.roundRect(12, 10, leftW, 48, 8).fill({ color: 0x090f1d, alpha: 0.78 });
+    const leftW = Math.max(220, Math.round(Math.max(this.hudTitleText.width, this.hudSubText.width)) + 26);
+    this.hudBg.roundRect(12, 10, leftW, 48, 8).fill({ color: 0x090f1d, alpha: 0.8 });
     this.hudBg.roundRect(12, 10, leftW, 48, 8).stroke({ color: 0x38bdf8, alpha: 0.45, width: 1 });
 
-    // Top-right static stats badge (no pulsating dots!)
     if (this.hudStatsText.text) {
       const rightW = Math.round(this.hudStatsText.width) + 22;
       const rx = Math.max(12, this.width - rightW - 12);
-      this.hudBg.roundRect(rx, 10, rightW, 28, 8).fill({ color: 0x090f1d, alpha: 0.78 });
-      this.hudBg.roundRect(rx, 10, rightW, 28, 8).stroke({ color: 0x334155, alpha: 0.8, width: 1 });
+      this.hudBg.roundRect(rx, 10, rightW, 28, 8).fill({ color: 0x090f1d, alpha: 0.8 });
+      this.hudBg.roundRect(rx, 10, rightW, 28, 8).stroke({ color: 0x334155, alpha: 0.85, width: 1 });
       this.hudStatsText.position.set(rx + 11, 17);
     }
   }
@@ -280,11 +660,12 @@ export class DualPassRenderer {
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
-    const dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.postFx.activeBudget.pixelRatioCap);
     this.threeRenderer.setPixelRatio(dpr);
     this.threeRenderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.postFx.resize(w, h);
     if (this.pixiRenderer) {
       this.pixiRenderer.resize(w, h, dpr);
     }
@@ -294,21 +675,17 @@ export class DualPassRenderer {
   public renderFrame(): void {
     if (this.disposed || this.contextLost) return;
 
-    // Pass 1: Three.js 3D diorama world
+    // Pass 1: Three.js 3D diorama world + tiered EffectComposer post-FX
     this.threeRenderer.resetState();
-    this.threeRenderer.render(this.scene, this.camera);
+    this.postFx.render();
 
-    // Pass 2: PixiJS v8 crisp pixel HUD overlay (clear: false preserves Pass 1)
+    // Pass 2: PixiJS v8 crisp pixel HUD overlay (clear: false preserves Pass 1, immune to DoF!)
     if (this.pixiRenderer) {
       this.pixiRenderer.resetState();
       this.pixiRenderer.render({ container: this.hudStage, clear: false });
     }
   }
 
-  /**
-   * Software-WebGL-friendly frame scheduler (`afterDraw` waits for GPU fence
-   * completion before pausing 80 ms so CPU software rendering never starves UI).
-   */
   public scheduleNextFrame(
     cb: () => void,
     setTimeoutRef: (id: number) => void,
@@ -341,6 +718,7 @@ export class DualPassRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 
+    this.postFx.dispose();
     if (this.pixiRenderer) {
       this.pixiRenderer.destroy();
       this.pixiRenderer = null;

@@ -263,6 +263,18 @@ All outputs land inside `release/` (gitignored):
 - Keep the targeted `overrides` block in `package.json` (`electron-builder-squirrel-windows`, `global-agent`, `@electron/asar`, `tar`, and scoped `app-builder-lib`/`@electron/universal` `minimatch` + `semver`) intact unless upgrading `electron-builder` itself—they eliminate deprecated/vulnerable transitive dependencies and the blocked `electron-winstaller` install script while keeping `portable` and `nsis` builds clean.
 - Windows desktop icon assets live in **`electron/`** (not `build/`, which is in `.gitignore`): `electron/icon.ico` (multi-size `256`→`16`px) and `electron/icon.png` (`256×256` runtime window icon).
 
+### I. Visual Lighting Shaders, Asset Fallback & Completed GI Milestones
+Follow `docs/completed/visual-lighting-spec/` when modifying the PixiJS v8 three-channel rendering, 2D Radiance Cascades GI, or sprite atlas pipeline:
+- **Shader & Uniform Compliance**: Every `.frag` shader must use `#version 300 es` and declare matching PixiJS v8 uniform blocks (`jfaUniforms`, `sdfUniforms`, `cascadeUniforms`, `compositeUniforms`, `bevelUniforms`) per `02-RADIANCE-CASCADES-SHADERS.md` and `03-LIGHTING-PIPELINE-TS.md`.
+- **Half-Resolution Offscreen Passes**: Keep offscreen JFA, SDF, and Radiance Cascade passes at half resolution (`resolutionScale: 0.5`) to preserve 60+ FPS.
+- **Asset Fallback Safety**: Ensure `SyncedAnimatedSprite.ts` falls back cleanly to a black-tinted occluder silhouette and `createVectorBevelFilter()` whenever an entity lacks `normal.json` or `emissive.json`.
+- **Execution Order & Completed Milestones** (from `00-OVERVIEW-AND-ROADMAP.md`, merged from the retired `GEMINI-HYDROGEN.md` handoff):
+  - [x] **PR 1:** `RenderLayers` (`albedoContainer`, `normalContainer`, `emissiveOccluderContainer`, `postEffectsContainer`), Tier 1/2 stylized 2.5D vector upgrades (`vector25d.ts`), `MeshRope` trails (`MeshRopeTrails.ts`), `StageRenderer` parallax biomes & light anchors, and `F1–F3` debug toggles.
+  - [x] **PR 2:** `LightingPipeline.ts` half-res `RenderTexture` ping-pong targets (`rgba16float` + packed `rgba8unorm` fallback), `fullscreenQuad.vert`, `jfaSeed.frag`, `jfaStep.frag`, `sdfGenerate.frag`, `sdfDebug.frag`, and `F4` SDF debug toggle.
+  - [x] **PR 3:** `radianceCascade.frag` with `Yaazarai/GMShaders-Radiance-Cascades` bilinear fix & SDF midpoint visibility gating, `irradianceResolve.frag`, `giDebug.frag`, `lightComposite.frag`, `AdvancedBloomFilter` (`pixi-filters` v6.x), `graphicsQuality.ts` (`Classic / High · GI / Ultra` cycler), and `F5` GI debug toggle.
+  - [x] **PR 4:** `SyncedAnimatedSprite.ts` multi-atlas loader (`./assets/entities/<id>/`), `entityAtlasRegistry.ts`, hardened Blender 4.x/5.x exporter (`tools/render_spritesheet_passes.py` + `tools/README.md`), and `vectorBevel.frag` procedural normal filter fallback.
+  - [x] **PR 5 (Phase 6):** `CombatJuice.ts` (`ShockwaveFilter` / `RGBSplitFilter`), lit emissive sparks & rings casting real GI bounce light, validated JSON stage loader (`src/game/stageLoader.ts`), full beveled glass UI overhaul + South Park matte paper mode + Reduced Flashing compliance (`src/index.css`, `src/App.tsx`), and mode/fandom-themed zero-text graffiti (`src/rendering/graffitiArt.ts`).
+
 ---
 
 ## 5. Design Notes & Extension Playbooks

@@ -1,23 +1,34 @@
 /**
- * Phase 1 Opt-In HD-2D Diorama Preview (`src/render3d/Hd2dDioramaPreview.tsx`).
+ * Phase 1 + Phase 2 Opt-In HD-2D Diorama Preview (`src/render3d/Hd2dDioramaPreview.tsx`).
  *
- * Mounts the shared-context DualPassRenderer (Three.js Pass 1 + PixiJS v8 Pass 2)
- * inside an isolated `<div ref={mountRef} />` outside sibling UI overlays.
- * Uses a single collapsible bottom control dock (per `threejs/SKILL.md` §5):
- * - No floating left/right side cards covering the 3D scene
- * - No `backdrop-filter` / `backdrop-blur` over WebGL
- * - No pulsating indicator dots
- *
- * Controls: WASD / Arrow Keys move the hero billboard with real X-then-Z
- * collision sliding (`resolveAabbMovement`), map selector swaps live Vectormon
- * towns/routes, and camera preset pills switch `explore_town` / `explore_route` /
- * `swarm_arena`.
+ * Mounts the shared-context DualPassRenderer (Three.js Pass 1 + tiered
+ * EffectComposer post-FX + PixiJS v8 Pass 2) inside an isolated `<div ref={mountRef} />`
+ * outside sibling UI overlays. Uses a single collapsible bottom control dock
+ * (per `threejs/SKILL.md` §5 — zero side cards, zero `backdrop-blur`, zero pulsing dots).
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, CloudLightning, EyeOff, Sparkles, X } from 'lucide-react';
 import { VECTORMON_MAPS } from '../game/vectormonWorld';
-import type { CameraPresetId, TileMapData } from '../sim/contracts';
+import {
+  VectormonGamepadTracker,
+  readVectormonGamepadSnapshot,
+  selectActiveVectormonPad,
+} from '../game/vectormonGamepad';
+import {
+  ACCESSIBILITY_LUT_OPTIONS,
+  TOD_OVERRIDE_OPTIONS,
+  loadHd2dLut,
+  loadHd2dTod,
+  saveHd2dLut,
+  saveHd2dTod,
+  type TodOverrideId,
+} from '../rendering/renderEdition';
+import type { AccessibilityLutId, CameraPresetId, TileMapData } from '../sim/contracts';
+import {
+  inferBiomeIdFromMapPalette,
+  type Hd2dPostFxTierId,
+} from '../sim/lightingMath';
 import {
   findSafeSpawnPoint,
   resolveAabbMovement,
@@ -44,26 +55,49 @@ const CAMERA_OPTIONS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'swarm_arena', label: 'Arena' },
 ];
 
+const TIER_ORDER: Hd2dPostFxTierId[] = ['cinematic', 'balanced', 'performance'];
+const TIER_LABELS: Record<Hd2dPostFxTierId, string> = {
+  cinematic: 'Cinematic',
+  balanced: 'Balanced',
+  performance: 'Performance',
+};
+
 interface Hd2dDioramaPreviewProps {
   initialMapId?: string;
+  initialTier?: Hd2dPostFxTierId;
+  initialReducedFlashing?: boolean;
   onClose: () => void;
 }
 
 export function Hd2dDioramaPreview({
   initialMapId = 'town_1',
+  initialTier = 'balanced',
+  initialReducedFlashing = false,
   onClose,
 }: Hd2dDioramaPreviewProps) {
   const safeInitial = VECTORMON_MAPS[initialMapId] ? initialMapId : 'town_1';
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [mapId, setMapId] = useState<string>(safeInitial);
   const [camPreset, setCamPreset] = useState<CameraPresetId>('explore_town');
+  const [tod, setTod] = useState<TodOverrideId>(() => loadHd2dTod());
+  const [stormActive, setStormActive] = useState<boolean>(false);
+  const [lutId, setLutId] = useState<AccessibilityLutId>(() => loadHd2dLut());
+  const [tier, setTier] = useState<Hd2dPostFxTierId>(initialTier);
+  const [reducedFlashing, setReducedFlashing] = useState<boolean>(initialReducedFlashing);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const mapIdRef = useRef<string>(safeInitial);
   const camPresetRef = useRef<CameraPresetId>('explore_town');
+  const todRef = useRef<TodOverrideId>(tod);
+  const stormRef = useRef<boolean>(stormActive);
+  const lutRef = useRef<AccessibilityLutId>(lutId);
+  const tierRef = useRef<Hd2dPostFxTierId>(tier);
+  const flashRef = useRef<boolean>(reducedFlashing);
+
   const rebuildMapRef = useRef<((id: string) => void) | null>(null);
   const setCamRef = useRef<((id: CameraPresetId) => void) | null>(null);
+  const syncLightingRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     mapIdRef.current = mapId;
@@ -76,12 +110,44 @@ export function Hd2dDioramaPreview({
   }, [camPreset]);
 
   useEffect(() => {
+    todRef.current = tod;
+    saveHd2dTod(tod);
+    syncLightingRef.current?.();
+  }, [tod]);
+
+  useEffect(() => {
+    stormRef.current = stormActive;
+    syncLightingRef.current?.();
+  }, [stormActive]);
+
+  useEffect(() => {
+    lutRef.current = lutId;
+    saveHd2dLut(lutId);
+    syncLightingRef.current?.();
+  }, [lutId]);
+
+  useEffect(() => {
+    tierRef.current = tier;
+    syncLightingRef.current?.();
+  }, [tier]);
+
+  useEffect(() => {
+    flashRef.current = reducedFlashing;
+    syncLightingRef.current?.();
+  }, [reducedFlashing]);
+
+  useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
     let renderer: DualPassRenderer;
     try {
-      renderer = new DualPassRenderer(mount);
+      renderer = new DualPassRenderer(mount, {
+        tier: tierRef.current,
+        reducedFlashing: flashRef.current,
+        todOverride: todRef.current,
+        lutId: lutRef.current,
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to initialize WebGL2 preview.');
       return;
@@ -99,6 +165,7 @@ export function Hd2dDioramaPreview({
     const playerPos = { x: 0, z: 0 };
     const playerMove = { x: 0, z: 1 };
     const keys = new Set<string>();
+    const gamepadTracker = new VectormonGamepadTracker();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
@@ -107,6 +174,7 @@ export function Hd2dDioramaPreview({
         return;
       }
       if (e.code === 'KeyH') {
+        e.stopImmediatePropagation();
         setDockOpen((v) => !v);
         return;
       }
@@ -116,7 +184,8 @@ export function Hd2dDioramaPreview({
         e.code === 'KeyA' || e.code === 'ArrowLeft' ||
         e.code === 'KeyD' || e.code === 'ArrowRight'
       ) {
-        e.stopPropagation();
+        // Capture-phase isolate so underlying VectormonEngine never moves simultaneously
+        e.stopImmediatePropagation();
         e.preventDefault();
         keys.add(e.code);
       }
@@ -126,6 +195,15 @@ export function Hd2dDioramaPreview({
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     window.addEventListener('keyup', onKeyUp, { capture: true });
+
+    const syncLighting = () => {
+      renderer.setTimeOfDayOverride(todRef.current);
+      renderer.setStormActive(stormRef.current);
+      renderer.setLut(lutRef.current);
+      renderer.setReducedFlashing(flashRef.current);
+      renderer.setQualityTier(tierRef.current);
+    };
+    syncLightingRef.current = syncLighting;
 
     const loadMap = (nextId: string) => {
       const def = VECTORMON_MAPS[nextId] ?? VECTORMON_MAPS.town_1!;
@@ -146,15 +224,9 @@ export function Hd2dDioramaPreview({
       builtMap = buildTileMap3D(data, def.palette, maxAniso, renderer.isSoftwareGl);
       renderer.scene.add(builtMap.root);
 
-      // Update horizon fog & sky background to match town biome palette
-      const sky = def.kind === 'interior' ? 0x111827 : def.palette.waterSpark;
-      renderer.scene.background = renderer.scene.background ?? null;
-      if (renderer.scene.background && 'set' in renderer.scene.background) {
-        renderer.scene.background.set(sky).lerp(renderer.hemiLight.color, 0.45);
-      }
-      if (renderer.scene.fog && 'color' in renderer.scene.fog && renderer.scene.background && 'isColor' in renderer.scene.background) {
-        renderer.scene.fog.color.copy(renderer.scene.background);
-      }
+      const biome = inferBiomeIdFromMapPalette(def.id, def.name, def.kind);
+      renderer.setBiome(biome);
+      renderer.setLanternPositions(builtMap.lampPositions);
 
       const spawn = findSafeSpawnPoint(data);
       playerPos.x = spawn.x;
@@ -163,7 +235,6 @@ export function Hd2dDioramaPreview({
       playerMove.z = 1;
       renderer.snapCameraTarget(playerPos.x, 0, playerPos.z);
 
-      // Convert map NPCs into instanced billboard descriptors (all sharing ONE draw call!)
       const npcs = data.layers.find((l) => l.name === 'Objects')?.objects ?? [];
       npcActors = npcs
         .filter((o) => o.category === 'npc')
@@ -202,9 +273,9 @@ export function Hd2dDioramaPreview({
 
     renderer.setCameraPreset(camPresetRef.current);
     loadMap(mapIdRef.current);
+    syncLighting();
 
     void renderer.initPixiPass().catch((err) => {
-      // Fall back gracefully to Pass 1 if a driver rejects shared-context Pixi init
       console.warn('[HD-2D Preview] PixiJS Pass 2 fallback:', err);
     });
 
@@ -225,13 +296,31 @@ export function Hd2dDioramaPreview({
       elapsed += dt;
       fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
 
-      // Movement input & X-then-Z sliding collision against greedy-merged colliders
       let ix = 0;
       let iz = 0;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
       if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
       if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
       if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
+
+      if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+        const activePad = selectActiveVectormonPad(navigator.getGamepads(), null);
+        if (activePad) {
+          const snap = readVectormonGamepadSnapshot(activePad);
+          const ev = gamepadTracker.stepSnapshot(snap, now, false);
+          if (ev.bPressed || ev.startPressed) {
+            onClose();
+            return;
+          }
+          if (ix === 0 && iz === 0) {
+            ix = snap.moveX;
+            iz = snap.moveY;
+          }
+        } else {
+          gamepadTracker.reset();
+        }
+      }
+
       const mag = Math.hypot(ix, iz);
       const isMoving = mag > 0;
       if (isMoving && activeMapData) {
@@ -247,11 +336,14 @@ export function Hd2dDioramaPreview({
         playerPos.z = Math.max(-halfH, Math.min(halfH, playerPos.z));
       }
 
+      const lightStatus = renderer.updateLighting(dt, elapsed, playerPos.x, playerPos.z);
       builtMap?.updateWater(elapsed);
-      builtMap?.updateFoliage(elapsed);
+      builtMap?.updateFoliage(elapsed, lightStatus.windMultiplier);
+      builtMap?.setPracticalIntensity(lightStatus.practicalMultiplier, lightStatus.lanternColorHex);
       renderer.updateCamera(playerPos.x, 0, playerPos.z, dt);
 
       if (billboards) {
+        billboards.setAmbientFloor(lightStatus.minSpriteAmbient, lightStatus.lanternColorHex);
         actorBuf.length = 0;
         actorBuf.push({
           x: playerPos.x,
@@ -270,10 +362,13 @@ export function Hd2dDioramaPreview({
       }
 
       if (activeMapData && builtMap) {
+        const bandLabel = lightStatus.band.toUpperCase();
+        const stormTag = stormRef.current ? ' · STORM' : '';
         renderer.updateHud({
           mapTitle: activeMapData.name,
-          subtitle: `HD-2D Phase 1 · WASD Move · ${npcActors.length + 1} Instanced Billboards`,
+          subtitle: `HD-2D Phase 2 · ${renderer.activeClockDisplay} ${bandLabel}${stormTag} · ${npcActors.length + 1} Actors`,
           cameraLabel: camPresetRef.current.replace('explore_', '').toUpperCase(),
+          statusTag: `${bandLabel} · ${lightStatus.tierLabel.toUpperCase()}`,
           fps: fpsSmooth,
           chunks: builtMap.chunkCount,
         });
@@ -302,11 +397,17 @@ export function Hd2dDioramaPreview({
       window.removeEventListener('keyup', onKeyUp, { capture: true });
       rebuildMapRef.current = null;
       setCamRef.current = null;
+      syncLightingRef.current = null;
       if (builtMap) builtMap.dispose();
       if (billboards) billboards.dispose();
       renderer.dispose();
     };
   }, [onClose]);
+
+  const cycleTier = () => {
+    const idx = TIER_ORDER.indexOf(tier);
+    setTier(TIER_ORDER[(idx + 1) % TIER_ORDER.length]!);
+  };
 
   return (
     <div
@@ -344,53 +445,128 @@ export function Hd2dDioramaPreview({
         </button>
 
         {dockOpen && (
-          <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-slate-700 bg-[#0b1222]/94 px-3 py-2 shadow-2xl">
-            <div className="flex items-center gap-1">
-              {PREVIEW_MAPS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMapId(m.id)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    mapId === m.id
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+          <div className="flex flex-col gap-2 rounded-xl border border-slate-700 bg-[#0b1222]/95 px-3 py-2 shadow-2xl">
+            {/* Row 1: Maps, Camera & Close */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div className="flex items-center gap-1">
+                {PREVIEW_MAPS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMapId(m.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                      mapId === m.id
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="h-4 w-px bg-slate-700 hidden sm:block" />
+
+              <div className="flex items-center gap-1">
+                {CAMERA_OPTIONS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setCamPreset(c.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                      camPreset === c.id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="h-4 w-px bg-slate-700 hidden sm:block" />
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                Close
+              </button>
             </div>
 
-            <div className="h-4 w-px bg-slate-700 hidden sm:block" />
+            {/* Row 2: Phase 2 Lighting, TOD, Storm, LUT, Tier & Reduced Flash */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 border-t border-slate-800 pt-1.5">
+              <div className="flex items-center gap-1">
+                {TOD_OVERRIDE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTod(opt.id)}
+                    title={`Time of Day: ${opt.label}`}
+                    className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                      tod === opt.id
+                        ? 'bg-indigo-400 text-slate-950'
+                        : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                ))}
+              </div>
 
-            <div className="flex items-center gap-1">
-              {CAMERA_OPTIONS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setCamPreset(c.id)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                    camPreset === c.id
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setStormActive((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                  stormActive
+                    ? 'border-fuchsia-400/80 bg-fuchsia-500/25 text-fuchsia-100'
+                    : 'border-slate-700 bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                }`}
+                title="Toggle Storm Override (-35% sun, slate-magenta fog, higher wind sway)"
+              >
+                <CloudLightning className="w-3 h-3" />
+                Storm
+              </button>
+
+              <select
+                aria-label="Color Grading LUT"
+                value={lutId}
+                onChange={(e) => setLutId(e.target.value as AccessibilityLutId)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-100 cursor-pointer"
+              >
+                {ACCESSIBILITY_LUT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    LUT: {opt.shortLabel}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={cycleTier}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/90 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-slate-700 cursor-pointer whitespace-nowrap"
+                title="Cycle Post-FX Quality Tier (Cinematic / Balanced / Performance)"
+              >
+                <Sparkles className="w-3 h-3" />
+                {TIER_LABELS[tier]}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReducedFlashing((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                  reducedFlashing
+                    ? 'border-amber-400/80 bg-amber-500/20 text-amber-100'
+                    : 'border-slate-700 bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+                }`}
+                title="Reduce Flashing VFX (caps bloom peaks, calms lantern flicker & storm vignette)"
+              >
+                <EyeOff className="w-3 h-3" />
+                {reducedFlashing ? 'Calm FX' : 'Full FX'}
+              </button>
             </div>
-
-            <div className="h-4 w-px bg-slate-700 hidden sm:block" />
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-            >
-              <X className="w-3.5 h-3.5" />
-              Close
-            </button>
           </div>
         )}
       </div>

@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "timeOfDay": {
+    "morning": {
+      "id": "tod_morning",
+      "biome": "default",
+      "timeBand": "morning",
+      "sun": {
+        "color": "#ffd3a8",
+        "intensity": 1.65,
+        "azimuthDeg": 78,
+        "elevationDeg": 27,
+        "castShadow": true
+      },
+      "hemisphere": {
+        "skyColor": "#8fb8e6",
+        "groundColor": "#4a5240",
+        "intensity": 0.92
+      },
+      "fog": {
+        "type": "FogExp2",
+        "color": "#cfd7e3",
+        "density": 0.017
+      },
+      "practicalLights": {
+        "lanternColor": "#ffb15e",
+        "lanternIntensityMultiplier": 0.22,
+        "emissiveWindowMultiplier": 0.3,
+        "maxShadowPointLights": 1,
+        "maxPointLights": 6
+      },
+      "grading": {
+        "exposure": 1.05,
+        "contrast": 1.03,
+        "saturation": 1.04,
+        "lutStrength": 0.35,
+        "shadowTint": "#2b3248",
+        "highlightTint": "#ffe8cc"
+      },
+      "bloom": {
+        "luminanceThreshold": 1.0,
+        "intensity": 0.36
+      },
+      "readabilityFloor": {
+        "minSpriteAmbient": 0.44,
+        "playerRimLightIntensity": 0.16
+      }
+    },
+    "day": {
+      "id": "tod_day",
+      "biome": "default",
+      "timeBand": "day",
+      "sun": {
+        "color": "#fff6e5",
+        "intensity": 2.05,
+        "azimuthDeg": 135,
+        "elevationDeg": 55,
+        "castShadow": true
+      },
+      "hemisphere": {
+        "skyColor": "#99c9ff",
+        "groundColor": "#55624a",
+        "intensity": 1.02
+      },
+      "fog": {
+        "type": "FogExp2",
+        "color": "#bfd6ea",
+        "density": 0.014
+      },
+      "practicalLights": {
+        "lanternColor": "#ffc266",
+        "lanternIntensityMultiplier": 0.0,
+        "emissiveWindowMultiplier": 0.1,
+        "maxShadowPointLights": 0,
+        "maxPointLights": 4
+      },
+      "grading": {
+        "exposure": 1.02,
+        "contrast": 1.02,
+        "saturation": 1.06,
+        "lutStrength": 0.2,
+        "shadowTint": "#253042",
+        "highlightTint": "#fff5e0"
+      },
+      "bloom": {
+        "luminanceThreshold": 1.0,
+        "intensity": 0.28
+      },
+      "readabilityFloor": {
+        "minSpriteAmbient": 0.46,
+        "playerRimLightIntensity": 0.12
+      }
+    },
+    "dusk": {
+      "id": "tod_dusk",
+      "biome": "default",
+      "timeBand": "dusk",
+      "sun": {
+        "color": "#ff9452",
+        "intensity": 1.48,
+        "azimuthDeg": 248,
+        "elevationDeg": 19,
+        "castShadow": true
+      },
+      "hemisphere": {
+        "skyColor": "#6d5285",
+        "groundColor": "#3f2f38",
+        "intensity": 0.88
+      },
+      "fog": {
+        "type": "FogExp2",
+        "color": "#5d4661",
+        "density": 0.02
+      },
+      "practicalLights": {
+        "lanternColor": "#ff9e42",
+        "lanternIntensityMultiplier": 0.92,
+        "emissiveWindowMultiplier": 0.95,
+        "maxShadowPointLights": 2,
+        "maxPointLights": 6
+      },
+      "grading": {
+        "exposure": 1.06,
+        "contrast": 1.05,
+        "saturation": 1.02,
+        "lutStrength": 0.45,
+        "shadowTint": "#2d1f3e",
+        "highlightTint": "#ffd2a3"
+      },
+      "bloom": {
+        "luminanceThreshold": 1.0,
+        "intensity": 0.46
+      },
+      "readabilityFloor": {
+        "minSpriteAmbient": 0.42,
+        "playerRimLightIntensity": 0.22
+      }
+    },
+    "night": {
+      "id": "tod_night",
+      "biome": "default",
+      "timeBand": "night",
+      "sun": {
+        "color": "#89a8e8",
+        "intensity": 0.96,
+        "azimuthDeg": 225,
+        "elevationDeg": 34,
+        "castShadow": true
+      },
+      "hemisphere": {
+        "skyColor": "#2b416e",
+        "groundColor": "#1b212e",
+        "intensity": 0.86
+      },
+      "fog": {
+        "type": "FogExp2",
+        "color": "#1a243b",
+        "density": 0.022
+      },
+      "practicalLights": {
+        "lanternColor": "#ff9e42",
+        "lanternIntensityMultiplier": 1.35,
+        "emissiveWindowMultiplier": 1.25,
+        "maxShadowPointLights": 2,
+        "maxPointLights": 8
+      },
+      "grading": {
+        "exposure": 1.08,
+        "contrast": 1.06,
+        "saturation": 0.94,
+        "lutStrength": 0.65,
+        "shadowTint": "#182442",
+        "highlightTint": "#ffe3b8"
+      },
+      "bloom": {
+        "luminanceThreshold": 1.0,
+        "intensity": 0.52
+      },
+      "readabilityFloor": {
+        "minSpriteAmbient": 0.42,
+        "playerRimLightIntensity": 0.28
+      }
+    }
+  },
+  "biomes": {
+    "default": {
+      "id": "default",
+      "saturationMultiplier": 1.0,
+      "fogDensityMultiplier": 1.0,
+      "sunIntensityMultiplier": 1.0,
+      "ambientLift": 0.0
+    },
+    "woodland": {
+      "id": "woodland",
+      "saturationMultiplier": 1.02,
+      "fogDensityMultiplier": 1.08,
+      "sunIntensityMultiplier": 0.96,
+      "ambientLift": 0.02,
+      "tintHex": "#3b6b4a"
+    },
+    "coastal": {
+      "id": "coastal",
+      "saturationMultiplier": 1.08,
+      "fogDensityMultiplier": 0.88,
+      "sunIntensityMultiplier": 1.05,
+      "ambientLift": 0.04,
+      "tintHex": "#66b6e8"
+    },
+    "snow": {
+      "id": "snow",
+      "saturationMultiplier": 0.9,
+      "fogDensityMultiplier": 1.15,
+      "sunIntensityMultiplier": 0.95,
+      "ambientLift": 0.14,
+      "tintHex": "#a9d6f5"
+    },
+    "swamp": {
+      "id": "swamp",
+      "saturationMultiplier": 0.86,
+      "fogDensityMultiplier": 1.3,
+      "sunIntensityMultiplier": 0.82,
+      "ambientLift": 0.0,
+      "tintHex": "#5a6b40"
+    },
+    "desert": {
+      "id": "desert",
+      "saturationMultiplier": 1.06,
+      "fogDensityMultiplier": 0.95,
+      "sunIntensityMultiplier": 1.12,
+      "ambientLift": 0.06,
+      "tintHex": "#e6b873"
+    },
+    "volcanic": {
+      "id": "volcanic",
+      "saturationMultiplier": 1.08,
+      "fogDensityMultiplier": 1.22,
+      "sunIntensityMultiplier": 0.85,
+      "ambientLift": 0.04,
+      "tintHex": "#b84f35"
+    },
+    "dungeon": {
+      "id": "dungeon",
+      "saturationMultiplier": 0.92,
+      "fogDensityMultiplier": 1.35,
+      "sunIntensityMultiplier": 0.25,
+      "ambientLift": 0.06,
+      "tintHex": "#42506b"
+    }
+  },
+  "storms": {
+    "storm_default": {
+      "id": "storm_default",
+      "sunIntensityMultiplier": 0.65,
+      "fogColor": "#4c355f",
+      "fogDensityMultiplier": 1.45,
+      "windSwayMultiplier": 3.4,
+      "vignetteStrength": 0.56
+    }
+  },
+  "luts": {
+    "standard_hd2d": {
+      "id": "standard_hd2d",
+      "label": "Standard HD-2D",
+      "contrast": 1.04,
+      "saturation": 1.04,
+      "warmth": 0.02,
+      "shadowTint": "#1d2740",
+      "highlightTint": "#fff0d6",
+      "strength": 0.45,
+      "fourShadeMode": false
+    },
+    "warm_nostalgia": {
+      "id": "warm_nostalgia",
+      "label": "Warm Nostalgia",
+      "contrast": 1.08,
+      "saturation": 1.1,
+      "warmth": 0.14,
+      "shadowTint": "#3b2321",
+      "highlightTint": "#ffd89c",
+      "strength": 0.65,
+      "fourShadeMode": false
+    },
+    "crisp_daylight": {
+      "id": "crisp_daylight",
+      "label": "Crisp Daylight",
+      "contrast": 1.06,
+      "saturation": 1.08,
+      "warmth": -0.04,
+      "shadowTint": "#1c2d42",
+      "highlightTint": "#f4f9ff",
+      "strength": 0.35,
+      "fourShadeMode": false
+    },
+    "high_contrast_night": {
+      "id": "high_contrast_night",
+      "label": "High-Contrast Night",
+      "contrast": 1.18,
+      "saturation": 0.92,
+      "warmth": -0.08,
+      "shadowTint": "#0c1428",
+      "highlightTint": "#ffe1a6",
+      "strength": 0.72,
+      "fourShadeMode": false
+    },
+    "classic_4shade": {
+      "id": "classic_4shade",
+      "label": "Classic 4-Shade",
+      "contrast": 1.15,
+      "saturation": 0.2,
+      "warmth": 0.04,
+      "shadowTint": "#0f380f",
+      "highlightTint": "#9bbc0f",
+      "strength": 0.92,
+      "fourShadeMode": true
+    }
+  }
+}

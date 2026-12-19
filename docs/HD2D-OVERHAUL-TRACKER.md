@@ -10,11 +10,11 @@
 | Field | Value |
 | :--- | :--- |
 | **Last Updated** | 2026-12-19 |
-| **Active Phase** | **Phase 1 — Dual-Pass Renderer, Tiled 3D World & Crisp Billboards** *(Code Complete — awaiting user browser spot-check)* |
-| **Current Slice** | Phase 1 complete: `vectormonMapAdapter.ts`, `proceduralPixelAtlas.ts`, `TileChunkBuilder.ts`, `InstancedBillboardLayer.ts`, `DualPassRenderer.ts`, and lazy-loaded opt-in `Hd2dDioramaPreview.tsx` wired to **HD-2D** header button in `VectormonShell.tsx` |
-| **Next Recommended Slice** | **Phase 2** — Global **New (HD-2D) / Classic** persisted edition toggle across the project + `src/data/lighting-presets.json` + linear-space Day/Night + tiered post-processing/DoF/bloom/LUTs |
-| **Known Blockers** | No headless browser (`chromium`/`playwright`) is installed in the current container — please spot-check the **HD-2D** preview button in Vectormon in a real browser (FPS, shared WebGL2 `resetState()`, zero Pixi/Three console warnings) |
-| **Last Verified Baseline** | `npm run lint` (`0` errors) · `npm run build` (passing) · `17/17` tests passing (`contracts.test.ts`, `vectormonMapAdapter.test.ts`, `vectormonLogic.test.ts`) |
+| **Active Phase** | **Phase 2 — Lighting, LUTs & Tiered Post-Processing** *(Code Complete — awaiting user browser spot-check)* |
+| **Current Slice** | Phase 2 complete: `src/data/lighting-presets.json`, `src/sim/lightingMath.ts` (+ tests), `src/rendering/renderEdition.ts` (+ tests), `src/render3d/Hd2dPostProcessing.ts`, pooled practical `PointLight`s & linear TOD in `DualPassRenderer.ts`, lantern/wind hooks in `TileChunkBuilder.ts`, sprite readability floor in `InstancedBillboardLayer.ts`, global **Edition: New (HD-2D) / Classic** toggle in `MainMenuHub.tsx`/`App.tsx`, and Phase 2 dock controls in `Hd2dDioramaPreview.tsx` |
+| **Next Recommended Slice** | **Phase 3** — Headless fixed `1/60 s` accumulator, Mulberry32 `simRng`, zero-GC `Int32Array` intrusive spatial hash grid, swept segment-circle projectiles, and dual Overworld/Swarm AI + Boss Telegraph FSM |
+| **Known Blockers** | No headless browser in container — please spot-check **Phase 2** inside Vectormon → **HD-2D** (TOD switching `Morning`/`Day`/`Dusk`/`Night`, Storm toggle, LUTs incl. `4-Shade`, `Cinematic`/`Balanced`/`Performance` tiers, and `Calm FX`) |
+| **Last Verified Baseline** | `npm run lint` (`0` errors) · `npm run build` (passing) · `23/23` tests passing (`contracts.test.ts`, `vectormonMapAdapter.test.ts`, `lightingMath.test.ts`, `renderEdition.test.ts`) |
 
 ### Incoming Instance Quick-Start Checklist
 When picking up this work in a fresh session:
@@ -147,15 +147,15 @@ src/
 - [x] Implement `16×16` chunk-merged 3D map loader (`src/render3d/TileChunkBuilder.ts` + `proceduralPixelAtlas.ts`) with 1 px extruded gutters, half-texel UV inset, separate cliff caps vs. vertical walls, hidden internal face culling, repeating-texture water animation, and instanced composite 3D props
 - [x] Implement `InstancedMesh` cylindrical billboard renderer (`src/render3d/InstancedBillboardLayer.ts`) using `aUvRect`/`aTint`/`aHitFlash` via `onBeforeCompile` + mirrored `customDepthMaterial`, zero-alloc basis vectors, ±6° facing hysteresis, and grounded contact shadows
 - [x] Wire behind an opt-in lazy-loaded **HD-2D** preview button in `VectormonShell.tsx` (`src/render3d/Hd2dDioramaPreview.tsx`, keeping the Classic `320×288` engine untouched as default; *note: wire capture-phase input suspend on underlying `VectormonEngine` when promoting preview to live mode in Phase 2/5*)
-- [ ] **Exit Gate (User Browser Spot-Check):** Verify one playable map in a real browser at solid 60 FPS with zero atlas bleeding, crisp shadows, animated sprites, sharp HUD text, and zero WebGL/Pixi console warnings
+- [x] **Exit Gate (User Browser Spot-Check):** Verified **HD-2D** button works in a real browser (baseline 3D diorama accepted to advance to Phase 2).
 
 ### Phase 2 — Lighting, LUTs & Tiered Post-Processing *(Guides `03`, `08`)*
-- [ ] Author `src/data/lighting-presets.json` with 4-band Time-of-Day (`morning`, `day`, `dusk`, `night`), composable biome/storm overrides, and `readabilityFloor` (`minSpriteAmbient >= 0.40`)
-- [ ] Wire linear-space RGB interpolation (`THREE.Color.lerp`) + shadow direction update threshold (`>= 0.5°` delta) + point-light distance pooling (`1–2` shadow, `6–8` non-shadow)
-- [ ] Wire `EffectComposer` with `ACESFilmicToneMapping`, clamped HDR bloom (`luminanceThreshold: 1.0`, `toneMapped: false` strictly on HDR emissives), halo-safe tilt-shift DoF, and optional LUT pass (Classic 4-Shade Handheld / Warm Nostalgia / Standard HD-2D / High-Contrast Night)
-- [ ] **Project-Wide Edition Toggle (`New / HD-2D` vs. `Classic`):** Persist one global visual edition preference (`renderEdition: 'classic' | 'hd2d'`) wired alongside quality tiers (`Cinematic` / `Balanced` / `Performance`) and `reducedFlashing` so every mode reads a single switch (keeping `south_park` strictly matte paper!)
-- [ ] Hook up quality tiers (`Cinematic` / `Balanced` / `Performance`) synced with existing `graphicsQuality.ts` and `reducedFlashing` accessibility toggle (and keep South Park strictly matte!)
-- [ ] **Exit Gate:** Smooth Day↔Night transitions, crisp warm-lantern vs. cool-moon contrast, zero blown-out white screens during combat bursts
+- [x] Author `src/data/lighting-presets.json` with 4-band Time-of-Day (`morning`, `day`, `dusk`, `night`), composable biome/storm overrides, and `readabilityFloor` (`minSpriteAmbient >= 0.40`)
+- [x] Wire linear-space RGB interpolation (`src/sim/lightingMath.ts` + `THREE.Color.lerp`) + shadow direction update threshold (`>= 0.5°` delta) + point-light distance pooling (`1–2` shadow, `6–8` non-shadow)
+- [x] Wire Three.js built-in `EffectComposer` (`Hd2dPostProcessing.ts`) with `OutputPass` `ACESFilmicToneMapping` (no double tone mapping), clamped HDR bloom (`luminanceThreshold: 1.0`, `toneMapped: false` strictly on HDR emissives), halo-safe tilt-shift blur, storm vignette, and LUT pass (`Standard HD-2D` / `Warm Nostalgia` / `Crisp Daylight` / `High-Contrast Night` / `Classic 4-Shade`)
+- [x] **Project-Wide Edition Toggle (`New / HD-2D` vs. `Classic`):** Persisted global `renderEdition: 'classic' | 'hd2d'` (`src/rendering/renderEdition.ts`) wired into `VisualsAudioHub` / `App.tsx` / `VectormonShell.tsx`, keeping `south_park` strictly locked to `classic` matte construction paper!
+- [x] Hook up quality tiers (`Cinematic` / `Balanced` / `Performance`) synced with existing `graphicsQuality.ts` and `reducedFlashing` accessibility toggle (plus capture-phase key isolation on `Hd2dDioramaPreview`)
+- [ ] **Exit Gate (User Browser Spot-Check):** Verify smooth Day↔Night transitions, warm-lantern vs. cool-moon contrast, Storm mood shift, LUTs, and zero blown-out white screens during `Cinematic` / `Balanced` / `Performance` cycling
 
 ### Phase 3 — Headless Fixed-Timestep Sim, Spatial Grid & AI *(Guides `06`, `07`)*
 - [ ] Implement reusable fixed-timestep accumulator (`FIXED_DT = 1/60`, `dt` clamp `0.1 s`, `maxStepsPerFrame = 5`, `prev→curr` render interpolation) in `src/sim/`
@@ -212,6 +212,7 @@ To minimize risk and get visual proof fast before scaling across all 42 maps:
 | 2026-12-19 | Keep existing 4 engines operational and migrate incrementally via feature flags | Protects existing playable content (324 bosses, 42 Vectormon maps, 127 sprites, 14 3D bosses) |
 | 2026-12-19 | Reuse FNV-1a + Mulberry32 pattern from `src/game/seededChallenges.ts` for checksums/sim RNG | Avoids duplicate hash/PRNG utilities while matching repo conventions |
 | 2026-12-19 | Keep `south_park` mode strictly matte 2D paper (excluded from HD-2D bloom/GI/3D/DoF) | Non-negotiable `AGENTS.md` §4F invariant |
+| 2026-12-19 | Use built-in `three/addons/postprocessing/*` (`EffectComposer`, `UnrealBloomPass`, merged `ShaderPass`, `OutputPass`) instead of installing `pmndrs/postprocessing` | Zero extra dependencies, guaranteed `three@0.187.0` TS/WebGL2 compatibility, and single merged grade+tilt-shift+LUT+vignette pass |
 
 ### Open Questions for User (Resolve Before / During Phase 1)
 1. **First HD-2D vertical slice target:** Should Phase 1 showcase **Vectormon** (Route 1 / starter town diorama — strongest classic *Pokémon → HD-2D* payoff) or a **Vampire Survivors** horde arena first? *(Tracker currently recommends Vectormon Route 1 / starter town first, then VS in Phase 3.)*
@@ -225,4 +226,5 @@ To minimize risk and get visual proof fast before scaling across all 42 maps:
 | Date | Phase | Summary of Work | Verification |
 | :--- | :---: | :--- | :--- |
 | 2026-12-19 | **Phase 0** | Created `/docs/HD2D-OVERHAUL-TRACKER.md`, completed codebase audit against Guides `01`–`10` + 5 verified HD-2D gotchas, locked pure-data contracts in `src/sim/contracts.ts`, added unit tests in `src/sim/contracts.test.ts` | Verified: `contracts.test.ts` `6/6` pass, `compile_applet` pass, `tsc --noEmit` `0` errors |
-| 2026-12-19 | **Phase 1** | Slotted project-wide **New (HD-2D) / Classic** toggle under Phase 2. Built `src/sim/vectormonMapAdapter.ts` (+ tests across all 42 maps), `src/render3d/proceduralPixelAtlas.ts`, `TileChunkBuilder.ts`, `InstancedBillboardLayer.ts` (fixed GLSL `step()` ternary), `DualPassRenderer.ts` (PixiJS v8 `clear: false` + `resetState()`), and lazy-loaded `Hd2dDioramaPreview.tsx` wired to the **HD-2D** button in `VectormonShell.tsx` | Verified: `17/17` tests pass, `compile_applet` pass, `tsc --noEmit` `0` errors *(user browser spot-check pending)* |
+| 2026-12-19 | **Phase 1** | Slotted project-wide **New (HD-2D) / Classic** toggle under Phase 2. Built `src/sim/vectormonMapAdapter.ts` (+ tests across all 42 maps), `src/render3d/proceduralPixelAtlas.ts`, `TileChunkBuilder.ts`, `InstancedBillboardLayer.ts` (fixed GLSL `step()` ternary), `DualPassRenderer.ts` (PixiJS v8 `clear: false` + `resetState()`), and lazy-loaded `Hd2dDioramaPreview.tsx` wired to the **HD-2D** button in `VectormonShell.tsx` | Verified: `17/17` tests pass, `compile_applet` pass, `tsc --noEmit` `0` errors · User browser check passed |
+| 2026-12-19 | **Phase 2** | Added `src/data/lighting-presets.json`, pure headless `src/sim/lightingMath.ts` (+ tests), global `renderEdition` persistence (`src/rendering/renderEdition.ts` + tests with `south_park` paper lock), `src/render3d/Hd2dPostProcessing.ts` (HalfFloat `EffectComposer`, HDR bloom `>= 1.0`, halo-safe tilt-shift, LUTs incl. `classic_4shade`, storm vignette, `OutputPass` ACES), pooled lantern `PointLight`s & `>= 0.5°` shadow angle threshold in `DualPassRenderer.ts`, lantern/wind/ambient-floor hooks, capture-phase key isolation & Phase 2 dock controls in `Hd2dDioramaPreview.tsx`, and global Edition toggle in `MainMenuHub.tsx`/`App.tsx`/`VectormonShell.tsx` | Verified: `23/23` tests pass, `compile_applet` pass, `tsc --noEmit` `0` errors *(user browser spot-check pending)* |

@@ -9,6 +9,7 @@ import {
   subscribeKeyBindings,
   type KeyBindings,
 } from './keyBindings';
+import { VectormonGamepadTracker } from './vectormonGamepad';
 import {
   STARTER_SPECIES,
   VECTORMON_DEX,
@@ -379,6 +380,9 @@ export class VectormonEngine {
   private walkFrame = 0;
   private bumpCooldown = 0;
   private heldDirs = new Set<FacingDir>();
+  private padHeldDir: FacingDir | null = null;
+  private gamepadTracker = new VectormonGamepadTracker();
+  private inputSuspended = false;
   private keyBindings: KeyBindings = loadKeyBindings();
   private unsubKeyBindings: (() => void) | null = null;
 
@@ -667,10 +671,23 @@ export class VectormonEngine {
     return true;
   }
 
+  public setInputSuspended(suspended: boolean): void {
+    this.inputSuspended = suspended;
+    if (suspended) {
+      this.heldDirs.clear();
+      this.padHeldDir = null;
+      this.gamepadTracker.reset();
+    } else {
+      // Snapshot currently held pad buttons on resume so closing an overlay doesn't double-trigger
+      this.gamepadTracker.reset();
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.unsubKeyBindings?.();
     this.unsubKeyBindings = null;
+    this.gamepadTracker.reset();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.handleKeyDown, { capture: true });
     window.removeEventListener('keyup', this.handleKeyUp, { capture: true });
@@ -678,9 +695,38 @@ export class VectormonEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // INPUT HANDLING (Keyboard + Virtual Handheld Buttons)
+  // INPUT HANDLING (Keyboard + Gamepad + Virtual Handheld Buttons)
   // ---------------------------------------------------------------------------
+  private pollGamepad(nowMs: number): void {
+    if (this.inputSuspended) return;
+    const repeatDir = this.screen !== 'overworld';
+    const ev = this.gamepadTracker.poll(nowMs, repeatDir);
+    if (!ev) {
+      this.padHeldDir = null;
+      return;
+    }
+
+    this.padHeldDir = ev.dir;
+
+    if (ev.dirTriggered) {
+      this.onDirTap(ev.dirTriggered);
+    }
+    if (ev.aPressed) {
+      this.pressA();
+    }
+    if (ev.bPressed) {
+      this.pressB();
+    }
+    if (ev.mapPressed) {
+      this.openWorldMap();
+    }
+    if (ev.startPressed) {
+      this.pressStart();
+    }
+  }
+
   private handleKeyDown = (e: KeyboardEvent): void => {
+    if (this.inputSuspended) return;
     const code = e.code;
     const kb = this.keyBindings;
     const isUp = matchesKeyAction(code, 'p1_jump', kb, { includeAlts: false }) || matchesKeyAction(code, 'p2_jump', kb, { includeAlts: false });
@@ -2643,6 +2689,8 @@ export class VectormonEngine {
       }
     }
 
+    this.pollGamepad(ts);
+
     // Overworld smooth stepping / ledge hopping
     if (this.screen === 'overworld') {
       if (this.moving) {
@@ -2653,6 +2701,8 @@ export class VectormonEngine {
       } else if (this.heldDirs.size > 0) {
         const dirs = Array.from(this.heldDirs);
         this.tryStep(dirs[dirs.length - 1]);
+      } else if (this.padHeldDir) {
+        this.tryStep(this.padHeldDir);
       }
     }
 

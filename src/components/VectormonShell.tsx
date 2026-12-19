@@ -25,6 +25,8 @@ import {
 } from '../game/vectormonEngine';
 import { formatDirArrow } from '../game/vectormonLogic';
 import type { FacingDir, VectormonHudSnapshot } from '../game/vectormonTypes';
+import { loadGraphicsQuality, type GraphicsQualityId } from '../rendering/graphicsQuality';
+import { mapGraphicsQualityToPostFxTier, type RenderEditionId } from '../rendering/renderEdition';
 
 const LazyHd2dDioramaPreview = lazy(() => import('../render3d/Hd2dDioramaPreview'));
 
@@ -68,6 +70,9 @@ const SHELL_COLORS: Record<
 interface VectormonShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  graphicsQuality?: GraphicsQualityId;
+  reducedFlashing?: boolean;
+  renderEdition?: RenderEditionId;
   onToggleMute: () => void;
   onNextTrack: () => void;
   onExitToMenu: () => void;
@@ -76,6 +81,9 @@ interface VectormonShellProps {
 export function VectormonShell({
   audio,
   muted,
+  graphicsQuality,
+  reducedFlashing = false,
+  renderEdition = 'classic',
   onToggleMute,
   onNextTrack,
   onExitToMenu,
@@ -167,6 +175,10 @@ export function VectormonShell({
     engineRef.current?.setMuted(muted);
   }, [muted]);
 
+  useEffect(() => {
+    engineRef.current?.setInputSuspended(hd2dPreviewOpen);
+  }, [hd2dPreviewOpen]);
+
   const handleBtn = (btn: HandheldButton) => {
     engineRef.current?.pressButton(btn);
   };
@@ -237,8 +249,12 @@ export function VectormonShell({
           <button
             type="button"
             onClick={() => setHd2dPreviewOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-100 cursor-pointer whitespace-nowrap shrink-0"
-            title="Launch Phase 1 HD-2D 3D diorama preview (experimental)"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
+              renderEdition === 'hd2d'
+                ? 'bg-sky-500/30 hover:bg-sky-500/40 border-sky-300/75 text-white'
+                : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/50 text-sky-100'
+            }`}
+            title="Launch HD-2D 3D diorama view (Phase 2 lighting, TOD, LUTs & tiered post-FX)"
           >
             <Box className="w-3.5 h-3.5 text-sky-300" />
             <span className="hidden md:inline">HD-2D</span>
@@ -646,6 +662,7 @@ export function VectormonShell({
             <div>X / Backspace — B (Back / Cancel)</div>
             <div>M / MAP — World Map &amp; Waypoints</div>
             <div>Esc / Tab — Start Menu (Dex, Card, Opt)</div>
+            <div>Gamepad — D-Pad/Stick, A/B, Select/Y Map, Start</div>
           </div>
         </aside>
       </main>
@@ -659,6 +676,8 @@ export function VectormonShell({
         >
           <LazyHd2dDioramaPreview
             initialMapId={hud?.mapId || 'town_1'}
+            initialTier={mapGraphicsQualityToPostFxTier(graphicsQuality ?? loadGraphicsQuality())}
+            initialReducedFlashing={reducedFlashing}
             onClose={closeHd2dPreview}
           />
         </Suspense>

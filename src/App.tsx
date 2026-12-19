@@ -211,6 +211,12 @@ import {
   type GraphicsQualityId,
 } from './rendering/graphicsQuality';
 import {
+  loadRenderEdition,
+  saveRenderEdition,
+  toggleRenderEdition,
+  type RenderEditionId,
+} from './rendering/renderEdition';
+import {
   MEGA_SONIC_HEROES,
   buildMegaSonicStages,
   formatSpeedrunTime,
@@ -1073,6 +1079,9 @@ export default function App() {
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQualityId>(() =>
     loadGraphicsQuality(),
   );
+  const [renderEdition, setRenderEdition] = useState<RenderEditionId>(() =>
+    loadRenderEdition(),
+  );
   const [copiedCode, setCopiedCode] = useState(false);
 
   const p1Color = playerColors[0];
@@ -1291,7 +1300,11 @@ export default function App() {
     inVampireMode: gameState === 'TITLE_MENU' && menuTab === 'vampire_survivors',
     gameState,
     disableSpatialNav: gameState === 'DRAFT_PICK' && !anyModalOpen,
-    suspend: Boolean(shutdownComplete) || detectingSlot !== null || capturingKeybind,
+    suspend:
+      Boolean(shutdownComplete) ||
+      detectingSlot !== null ||
+      capturingKeybind ||
+      (vectormonActive && !anyModalOpen),
   });
 
   // Sync MMTM visual state & overlay opacity into Pixi middle layer (disabled when Reduced Flashing or South Park is active)
@@ -1797,6 +1810,12 @@ export default function App() {
     saveGraphicsQuality(next);
     setGraphicsQuality(next);
     engineRef.current?.setGraphicsQuality(next);
+  };
+
+  const handleToggleRenderEdition = () => {
+    const next = toggleRenderEdition(renderEdition);
+    saveRenderEdition(next);
+    setRenderEdition(next);
   };
 
   const handleSelectDifficulty = (id: DifficultyId) => {
@@ -2960,6 +2979,9 @@ export default function App() {
         <VectormonShell
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          graphicsQuality={graphicsQuality}
+          reducedFlashing={isReducedFlashing}
+          renderEdition={renderEdition}
           onToggleMute={handleToggleMute}
           onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
@@ -3385,6 +3407,8 @@ export default function App() {
                 <VisualsAudioHub
                   isReducedFlashing={isReducedFlashing}
                   graphicsQuality={graphicsQuality}
+                  renderEdition={renderEdition}
+                  isSouthParkActive={menuTab === 'south_park'}
                   displaySettings={displaySettings}
                   mmtmSettings={mmtmSettings}
                   musicLabel={
@@ -3400,6 +3424,7 @@ export default function App() {
                   jukeboxOpen={musicJukeboxOpen}
                   onToggleReducedFlashing={handleToggleReducedFlashing}
                   onCycleGraphicsQuality={handleCycleGraphicsQuality}
+                  onToggleRenderEdition={handleToggleRenderEdition}
                   onOpenDisplayModal={() => setDisplayModalOpen(true)}
                   onOpenThemeModal={() => setThemeModalOpen(true)}
                   onToggleMmtm={handleToggleMmtm}

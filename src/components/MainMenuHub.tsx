@@ -31,6 +31,7 @@ import { useMemo, useState } from 'react';
 import { NON_STANDARD_MODE_OPTIONS } from '../game/themedUniverses';
 import type { ThemedUniverseId } from '../game/types';
 import { GRAPHICS_QUALITY_PROFILES, type GraphicsQualityId } from '../rendering/graphicsQuality';
+import type { RenderEditionId } from '../rendering/renderEdition';
 import type { DisplaySettings } from '../game/displaySettings';
 import { getResolutionOption } from '../game/displaySettings';
 import type { MmtmSettings } from '../game/mmtm';
@@ -644,6 +645,8 @@ export function VaultHubView({
 interface VisualsAudioHubProps {
   isReducedFlashing: boolean;
   graphicsQuality: GraphicsQualityId;
+  renderEdition: RenderEditionId;
+  isSouthParkActive?: boolean;
   displaySettings: DisplaySettings;
   mmtmSettings: MmtmSettings;
   musicLabel: string;
@@ -655,6 +658,7 @@ interface VisualsAudioHubProps {
   jukeboxOpen: boolean;
   onToggleReducedFlashing: () => void;
   onCycleGraphicsQuality: () => void;
+  onToggleRenderEdition: () => void;
   onOpenDisplayModal: () => void;
   onOpenThemeModal: () => void;
   onToggleMmtm: () => void;
@@ -668,6 +672,8 @@ interface VisualsAudioHubProps {
 export function VisualsAudioHub({
   isReducedFlashing,
   graphicsQuality,
+  renderEdition,
+  isSouthParkActive = false,
   displaySettings,
   mmtmSettings,
   musicLabel,
@@ -679,6 +685,7 @@ export function VisualsAudioHub({
   jukeboxOpen,
   onToggleReducedFlashing,
   onCycleGraphicsQuality,
+  onToggleRenderEdition,
   onOpenDisplayModal,
   onOpenThemeModal,
   onToggleMmtm,
@@ -744,6 +751,30 @@ export function VisualsAudioHub({
             >
               <Palette className="w-4 h-4 shrink-0" />
               <span className="truncate">Menu Theme</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleRenderEdition}
+              title={
+                isSouthParkActive
+                  ? 'South Park mode is locked to Classic matte construction paper.'
+                  : 'Switch global rendering edition between Classic and HD-2D.'
+              }
+              className={`col-span-2 h-11 px-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+                !isSouthParkActive && renderEdition === 'hd2d'
+                  ? 'bg-sky-500/20 border-sky-400/70 text-sky-100'
+                  : 'bg-slate-900/90 border-slate-800 hover:border-sky-400/60 text-slate-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <Sparkles className="w-4 h-4 text-sky-300 shrink-0" />
+                <span className="truncate">
+                  Edition: {isSouthParkActive ? 'Classic (Paper Lock)' : renderEdition === 'hd2d' ? 'New (HD-2D)' : 'Classic'}
+                </span>
+              </span>
+              <span className="text-[10px] font-mono-num uppercase tracking-wider opacity-75 shrink-0">
+                {isSouthParkActive ? 'SP' : renderEdition === 'hd2d' ? 'ON' : 'OFF'}
+              </span>
             </button>
           </div>
         </section>

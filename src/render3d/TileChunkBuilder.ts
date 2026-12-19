@@ -33,8 +33,10 @@ export interface BuiltTileMap3D {
   chunkCount: number;
   waterMeshCount: number;
   propCount: number;
+  lampPositions: Array<[number, number, number]>;
+  setPracticalIntensity: (multiplier: number, colorHex: string) => void;
   updateWater: (elapsedSec: number) => void;
-  updateFoliage: (elapsedSec: number) => void;
+  updateFoliage: (elapsedSec: number, windMultiplier?: number) => void;
   dispose: () => void;
 }
 
@@ -275,6 +277,8 @@ export function buildTileMap3D(
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
   const foliageGroups: THREE.InstancedMesh[] = [];
+  const lampPositions: Array<[number, number, number]> = [];
+  let lampGlobeMat: THREE.MeshBasicMaterial | null = null;
   let propCount = 0;
 
   // Composite 3-part deciduous trees (trunk + lower canopy + crown)
@@ -389,6 +393,7 @@ export function buildTileMap3D(
     const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.78 });
     const globeGeo = new THREE.BoxGeometry(0.24, 0.28, 0.24);
     const globeMat = new THREE.MeshBasicMaterial({ color: 0xffc66e, toneMapped: false });
+    lampGlobeMat = globeMat;
     const capGeo = new THREE.ConeGeometry(0.22, 0.16, 4);
 
     const posts = new THREE.InstancedMesh(postGeo, postMat, lampCoords.length);
@@ -398,6 +403,7 @@ export function buildTileMap3D(
 
     for (let i = 0; i < lampCoords.length; i += 1) {
       const [lx, lz] = lampCoords[i]!;
+      lampPositions.push([lx, 1.56, lz]);
       dummy.position.set(lx, 0, lz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
@@ -527,21 +533,33 @@ export function buildTileMap3D(
     disposables.push(budGeo, budMat);
   }
 
+  const _lampTint = new THREE.Color(0xffc66e);
+
   return {
     root,
     atlas,
     chunkCount,
     waterMeshCount,
     propCount,
+    lampPositions,
+    setPracticalIntensity: (multiplier: number, colorHex: string) => {
+      if (!lampGlobeMat) return;
+      _lampTint.set(colorHex);
+      // Scale > 1.0 pushes lantern globes past HDR bloom threshold at Dusk/Night!
+      const hdrGain = 0.48 + Math.max(0, multiplier) * 1.42;
+      lampGlobeMat.color.copy(_lampTint).multiplyScalar(hdrGain);
+    },
     updateWater: (elapsedSec: number) => {
       // Animates real repeating pixel ripple texture (Verified Gotcha #1 fixed)
       atlas.waterTexture.offset.x = Math.sin(elapsedSec * 0.55) * 0.09;
       atlas.waterTexture.offset.y = (elapsedSec * 0.14) % 1;
     },
-    updateFoliage: (elapsedSec: number) => {
-      // Very gentle canopy sway without mutating individual matrices each frame
+    updateFoliage: (elapsedSec: number, windMultiplier = 1.0) => {
+      // Gentle canopy sway scaled upward during Storm weather overrides
+      const freq = 1.1 + Math.min(2.5, (windMultiplier - 1.0) * 0.65);
+      const amp = 0.008 * windMultiplier;
       for (let i = 0; i < foliageGroups.length; i += 1) {
-        foliageGroups[i]!.rotation.z = Math.sin(elapsedSec * 1.1 + i) * 0.008;
+        foliageGroups[i]!.rotation.z = Math.sin(elapsedSec * freq + i) * amp;
       }
     },
     dispose: () => {

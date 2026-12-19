@@ -123,6 +123,7 @@ export class InstancedBillboardLayer {
   private readonly rows: number;
   private readonly fps: number;
   private readonly spriteMesh: THREE.InstancedMesh;
+  private readonly spriteMat: THREE.MeshStandardMaterial;
   private readonly shadowDecals: THREE.InstancedMesh;
   private readonly uvRectData: Float32Array;
   private readonly tintData: Float32Array;
@@ -180,7 +181,10 @@ export class InstancedBillboardLayer {
       side: THREE.DoubleSide,
       roughness: 0.85,
       metalness: 0.0,
+      emissive: new THREE.Color(0x9cb3d9),
+      emissiveIntensity: 0.12,
     });
+    this.spriteMat = mat;
     mat.onBeforeCompile = (shader) => patchBillboardVertexAndFragment(shader, false);
 
     // Mirror exact `aUvRect` sampling inside customDepthMaterial for crisp synced shadows
@@ -315,6 +319,19 @@ export class InstancedBillboardLayer {
     this.uvRectAttr.needsUpdate = true;
     this.tintAttr.needsUpdate = true;
     this.hitFlashAttr.needsUpdate = true;
+  }
+
+  /**
+   * Maintains the Guide 08 `readabilityFloor` on pixel billboards so actors
+   * never sink into unreadable black silhouettes at night or in storms.
+   */
+  public setAmbientFloor(minSpriteAmbient: number, tintHex?: string): void {
+    const clamped = Math.max(0.4, Math.min(1.0, minSpriteAmbient));
+    // Lift emissive subtly between 0.08 (day) and ~0.26 (deep night)
+    this.spriteMat.emissiveIntensity = Math.max(0.06, (clamped - 0.34) * 0.65);
+    if (tintHex) {
+      this.spriteMat.emissive.set(tintHex);
+    }
   }
 
   public dispose(): void {
