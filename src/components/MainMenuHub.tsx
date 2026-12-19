@@ -6,6 +6,7 @@ import {
   Frame,
   Gamepad2,
   Globe,
+  Hammer,
   Headphones,
   Layers,
   Monitor,
@@ -14,6 +15,7 @@ import {
   Palette,
   Play,
   Search,
+  Shield,
   Shuffle,
   SkipForward,
   Skull,
@@ -23,6 +25,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { NON_STANDARD_MODE_OPTIONS } from '../game/themedUniverses';
@@ -174,7 +177,7 @@ export function CoreModeStrip({
             <span className="block text-[10px] text-slate-400 leading-tight mt-0.5 whitespace-nowrap truncate">
               {isNonStandardActive
                 ? 'Switch mode or world'
-                : `${NON_STANDARD_MODE_OPTIONS.length + 3} extra modes`}
+                : `${NON_STANDARD_MODE_OPTIONS.length + 6} extra modes`}
             </span>
           </span>
         </span>
@@ -193,6 +196,9 @@ interface ModesBrowserViewProps {
   onLaunchRhythm: () => void;
   onLaunchVectorChess: () => void;
   onLaunchBossPlay: () => void;
+  onLaunchArenaForge: () => void;
+  onLaunchVectorBrawl: () => void;
+  onLaunchCoreSiege: () => void;
 }
 
 export function ModesBrowserView({
@@ -202,6 +208,9 @@ export function ModesBrowserView({
   onLaunchRhythm,
   onLaunchVectorChess,
   onLaunchBossPlay,
+  onLaunchArenaForge,
+  onLaunchVectorBrawl,
+  onLaunchCoreSiege,
 }: ModesBrowserViewProps) {
   const [filter, setFilter] = useState<ModeFilterId>('all');
   const [query, setQuery] = useState('');
@@ -238,8 +247,35 @@ export function ModesBrowserView({
           icon: Skull,
           onLaunch: onLaunchBossPlay,
         },
+        {
+          id: 'arena_forge',
+          title: 'Arena Forge',
+          meta: 'Custom Stage Editor · SVAF1 Share',
+          description: 'Build arenas with platforms, hazards, lights, bosses, and tracks, then play or export share codes.',
+          accent: '#f59e0b',
+          icon: Hammer,
+          onLaunch: onLaunchArenaForge,
+        },
+        {
+          id: 'vector_brawl',
+          title: 'Vector Brawl',
+          meta: '1–4P Stock Fighter · Spikes',
+          description: 'Smash-style percent knockback, ring-out blast zones, meteor spikes, 4 stages & local/CPU brawls.',
+          accent: '#38bdf8',
+          icon: Zap,
+          onLaunch: onLaunchVectorBrawl,
+        },
+        {
+          id: 'core_siege',
+          title: 'Core Siege',
+          meta: 'Survivors × Tower Defense',
+          description: 'Defend the central Vector Core with hero combat and 4 upgradeable turret types against universe raids.',
+          accent: '#22d3ee',
+          icon: Shield,
+          onLaunch: onLaunchCoreSiege,
+        },
       ].filter((c) => !q || `${c.title} ${c.meta} ${c.description}`.toLowerCase().includes(q)),
-    [onLaunchBossPlay, onLaunchRhythm, onLaunchVectorChess, q],
+    [onLaunchArenaForge, onLaunchBossPlay, onLaunchCoreSiege, onLaunchRhythm, onLaunchVectorBrawl, onLaunchVectorChess, q],
   );
 
   const specialModes = useMemo(
@@ -280,7 +316,7 @@ export function ModesBrowserView({
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'arcade', label: 'Arcade (3)' },
+              { id: 'arcade', label: 'Arcade (5)' },
               { id: 'special', label: `Special (${NON_STANDARD_MODE_OPTIONS.filter((o) => SPECIAL_MODE_IDS.has(o.id)).length})` },
               { id: 'themed', label: `Universes (${NON_STANDARD_MODE_OPTIONS.filter((o) => !SPECIAL_MODE_IDS.has(o.id)).length})` },
               { id: 'core', label: `Core (${isStaticItch ? 5 : 6})` },
@@ -320,7 +356,7 @@ export function ModesBrowserView({
             <h2 className="text-sm font-bold text-slate-100">Arcade Modes</h2>
             <span className="text-xs text-slate-400">Launch directly</span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {arcadeCards.map((card) => {
               const Icon = card.icon;
               return (

@@ -2,6 +2,7 @@ import type { DarkSoulsControlsConfig, DifficultyId } from './difficulty';
 import type { InputSourceId } from './gamepad';
 import type { MusicThemeId } from './musicTracks';
 import type { MutatorId } from './coreUpgrades';
+import type { ForgeArenaDef } from './arenaForgeLogic';
 import type { DraftOption } from './perks';
 import type {
   MeleeWeaponId,
@@ -332,6 +333,7 @@ export interface RunOptions {
   pvpRoundsToWin: number;
   pvpThemeIndex: number;
   mutators?: MutatorId[];
+  customArena?: ForgeArenaDef;
 }
 
 export interface HudSnapshot {

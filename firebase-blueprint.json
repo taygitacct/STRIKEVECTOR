@@ -176,12 +176,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudSaveSlot": {
+      "title": "CloudSaveSlot",
+      "description": "Private cross-device cloud save snapshot containing Vectormon progress, Boss Vault unlocks, cross-mode records/trophies, and user settings (zero PII, native Maps/Lists).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Cloud save schema version (currently 1)."
+        },
+        "callsign": {
+          "type": "string",
+          "description": "Saved display callsign.",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _-]+$"
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer",
+          "description": "Client epoch millisecond timestamp of the merged save state."
+        },
+        "records": {
+          "type": "object",
+          "description": "Cross-mode LocalRecords numeric/boolean bests map."
+        },
+        "bossCompendium": {
+          "type": "object",
+          "description": "Boss Vault unlocks (selectedAvatarBossId, defeatedIds, defeatedKills, menuEasterEggs)."
+        },
+        "rhythmScores": {
+          "type": "object",
+          "description": "Rhythm Boss Duel per-track best score/combo/grade/plays map."
+        },
+        "vectormon": {
+          "type": "object",
+          "description": "Compact native Vectormon RPG save snapshot or empty map when none exists."
+        },
+        "vampireSurvivors": {
+          "type": "object",
+          "description": "Vampire Survivors progression snapshot (gold, metaRanks, unlockedCharacterIds, bests)."
+        },
+        "settings": {
+          "type": "object",
+          "description": "User preferences (graphicsQuality, menuTheme, displaySettings, mmtm, keyBindings, gamepadProfiles, mutators)."
+        },
+        "extraModes": {
+          "type": "object",
+          "description": "Compact records for Boss Play, Vector Chess, Vector Brawl, and Core Siege."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud save was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud save was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "schemaVersion",
+        "callsign",
+        "clientUpdatedAtMs",
+        "records",
+        "bossCompendium",
+        "rhythmScores",
+        "vectormon",
+        "vampireSurvivors",
+        "settings",
+        "extraModes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/players/{playerId}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },
       "description": "Public player career records and callsigns keyed by Firebase Auth UID."
+    },
+    "/playerSaves/{playerId}": {
+      "schema": { "$ref": "#/entities/CloudSaveSlot" },
+      "description": "Private owner-only cross-device cloud save backup keyed by Firebase Auth UID."
     },
     "/survivalRuns/{runId}": {
       "schema": { "$ref": "#/entities/LeaderboardRun" },

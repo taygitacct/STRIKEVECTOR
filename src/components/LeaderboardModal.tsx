@@ -154,6 +154,7 @@ interface LeaderboardModalProps {
   onDeleteLocalRun: (runId: string) => void;
   onClearSyncedRuns: () => void;
   onDbStatusDetected?: (available: boolean) => void;
+  onCloudSyncComplete?: () => void;
 }
 
 interface StatRow {
@@ -286,6 +287,7 @@ export function LeaderboardModal({
   onDeleteLocalRun,
   onClearSyncedRuns,
   onDbStatusDetected,
+  onCloudSyncComplete,
 }: LeaderboardModalProps) {
   const [category, setCategory] = useState<LeaderboardTabId>(initialCategory);
   const [megaSonicDiffFilter, setMegaSonicDiffFilter] = useState<'all' | DifficultyId>('all');
@@ -1040,7 +1042,13 @@ export function LeaderboardModal({
               </div>
             )
           ) : isTrophiesTab ? (
-            <TrophiesPanel localRecords={localRecords} />
+            <TrophiesPanel
+              localRecords={localRecords}
+              isSignedIn={isSignedIn}
+              authBusy={authBusy}
+              onSignIn={onSignIn}
+              onCloudSyncComplete={onCloudSyncComplete}
+            />
           ) : isOverviewTab ? (
             /* ── LOCAL DEVICE RECORDS BENTO DASHBOARD ── */
             <div className="space-y-6">

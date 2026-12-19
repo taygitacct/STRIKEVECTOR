@@ -116,12 +116,15 @@ export function VectormonShell({
         if (!a) return;
         a.setBossThemeOverride(null);
         if (hint === 'title') {
+          a.setAudioStemState('calm');
           a.setVectormonTownScope(null);
           a.setMusicTheme('vectormon', 1, VECTORMON_MAIN_THEME_INDEX, true);
         } else if (hint === 'battle' || hint === 'gym_battle') {
+          a.setAudioStemState(hint === 'gym_battle' ? 'tension' : 'combat');
           a.setVectormonTownScope(null);
           a.setMusicTheme('vectormon', 1, VECTORMON_BOSS_THEME_INDEX, true);
         } else {
+          a.setAudioStemState(hint === 'gym' ? 'combat' : 'calm');
           const slotByHint: Record<'town' | 'lab' | 'route' | 'center' | 'gym', number> = {
             town: 0,
             lab: 0,
@@ -141,6 +144,7 @@ export function VectormonShell({
     document.body.dataset.state = 'playing';
 
     if (audioRef.current) {
+      audioRef.current.setAudioStemState('calm');
       audioRef.current.setBossThemeOverride(null);
       audioRef.current.setVectormonTownScope(null);
       audioRef.current.setMusicTheme('vectormon', 1, VECTORMON_MAIN_THEME_INDEX, true);

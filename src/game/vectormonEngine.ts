@@ -1,4 +1,9 @@
 import {
+  VOICE_BLIP_SPECS,
+  inferVoiceArchetypeFromSpeaker,
+  sampleVoiceBlipNote,
+} from './audioDynamic';
+import {
   loadKeyBindings,
   matchesKeyAction,
   subscribeKeyBindings,
@@ -133,6 +138,7 @@ interface BattleState {
 
 class RetroSfx {
   private ctx: AudioContext | null = null;
+  private lastVoiceBlipMs = 0;
   public muted = false;
 
   private ensure(): AudioContext | null {
@@ -179,6 +185,33 @@ class RetroSfx {
   }
 
   public blip(): void { this.tone(660, 0.05, 'square', 0.05, 880); }
+  public voiceBlip(speaker: string, char: string | undefined, idx: number): void {
+    if (this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastVoiceBlipMs < 46) return;
+    const archetype = inferVoiceArchetypeFromSpeaker(speaker, 'vectormon');
+    const spec = VOICE_BLIP_SPECS[archetype];
+    const sample = sampleVoiceBlipNote(spec, char, idx);
+    if (sample.skip) return;
+    this.lastVoiceBlipMs = nowMs;
+    this.tone(sample.freq, sample.dur, sample.wave, sample.gain * 0.78, sample.endFreq);
+  }
+  public voiceSignature(speaker: string): void {
+    if (this.muted) return;
+    const archetype = inferVoiceArchetypeFromSpeaker(speaker, 'vectormon');
+    const spec = VOICE_BLIP_SPECS[archetype];
+    const clean = (speaker || 'hi').replace(/[^a-zA-Z0-9]/g, '');
+    const steps = archetype === 'narrator' ? 1 : Math.min(3, spec.cadenceSteps);
+    for (let i = 0; i < steps; i++) {
+      const ch = clean.length > 0 ? clean[i % clean.length] : 'a';
+      window.setTimeout(() => {
+        if (this.muted) return;
+        const sample = sampleVoiceBlipNote(spec, ch, i + 1);
+        if (sample.skip) return;
+        this.tone(sample.freq, sample.dur * 1.05, sample.wave, sample.gain * 0.85, sample.endFreq);
+      }, i * spec.syllableGapMs);
+    }
+  }
   public confirm(): void { this.tone(523, 0.06, 'square', 0.06); setTimeout(() => this.tone(784, 0.08, 'square', 0.06), 55); }
   public cancel(): void { this.tone(360, 0.07, 'triangle', 0.06, 220); }
   public bump(): void { this.tone(110, 0.07, 'square', 0.06, 65); }
@@ -1229,6 +1262,7 @@ export class VectormonEngine {
     this.dialogText = this.dialogQueue.shift() ?? '';
     this.dialogCharIdx = 0;
     this.dialogAfter = after;
+    this.sfx.voiceSignature(speaker);
     this.pushHud();
   }
 
@@ -2562,11 +2596,16 @@ export class VectormonEngine {
       this.waypointBannerTimer = Math.max(0, this.waypointBannerTimer - dt);
     }
 
-    // Dialog typewriter honoring Red/Blue Text Speed option!
+    // Dialog typewriter honoring Red/Blue Text Speed option + archetype voice blips!
     if (this.screen === 'dialog' && this.dialogCharIdx < this.dialogText.length) {
       const spdOpt = this.save.options?.textSpeed ?? 'fast';
       const cps = spdOpt === 'slow' ? 28 : spdOpt === 'mid' ? 54 : 98;
+      const prevIdx = Math.floor(this.dialogCharIdx);
       this.dialogCharIdx = Math.min(this.dialogText.length, this.dialogCharIdx + dt * cps);
+      const nextIdx = Math.floor(this.dialogCharIdx);
+      if (nextIdx > prevIdx && nextIdx - 1 < this.dialogText.length) {
+        this.sfx.voiceBlip(this.dialogSpeaker, this.dialogText[nextIdx - 1], nextIdx);
+      }
     }
 
     // Overworld smooth stepping / ledge hopping

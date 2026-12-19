@@ -38,7 +38,7 @@ interface BossGalleryModalProps {
   nowPlayingTitle: string;
   onPlayBossTheme: (entry: BossCatalogEntry) => void;
   onStopBossTheme: () => void;
-  onPlayShoutChime: () => void;
+  onPlayShoutChime: (entry?: BossCatalogEntry) => void;
   onLaunchRhythmDuel?: (bossId: string, bossName: string) => void;
   onLaunchBossPlay?: (bossId: string) => void;
   onToggleMute: () => void;
@@ -154,7 +154,7 @@ export function BossGalleryModal({
     if (!picked) return;
     lastQuoteRef.current[entry.id] = picked.text;
     setActiveQuotes((prev) => ({ ...prev, [entry.id]: picked }));
-    onPlayShoutChime();
+    onPlayShoutChime(entry);
   };
 
   if (!open) return null;

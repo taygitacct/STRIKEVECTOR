@@ -154,9 +154,13 @@ export function VampireSurvivorsShell({
 
   // Sync gothic OST when entering VS menu
   useEffect(() => {
-    if (!inRun && audioRef.current) {
+    if (!audioRef.current) return;
+    if (!inRun) {
+      audioRef.current.setAudioStemState('calm');
       audioRef.current.setBossThemeOverride(null);
       audioRef.current.setMusicTheme('vampire_survivors', 1);
+    } else {
+      audioRef.current.setAudioStemState('combat');
     }
   }, [inRun]);
 
@@ -366,6 +370,11 @@ export function VampireSurvivorsShell({
                   Goal {formatClock(hud?.durationSeconds ?? 900)} · LV {hud?.level ?? 1} · T{hud?.threatLevel ?? 1}
                 </div>
               </div>
+              {hud?.activeEventBadge && (
+                <div className="mt-1 px-2.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/70 text-[10px] font-black tracking-widest text-cyan-200 uppercase">
+                  {hud.activeEventBadge}
+                </div>
+              )}
 
               {hud?.activeBoss && (
                 <div className="mt-2 w-72 sm:w-96 bg-black/85 border border-rose-500/70 rounded px-3 py-1.5 backdrop-blur-sm">
@@ -931,7 +940,7 @@ export function VampireSurvivorsShell({
             [
               { id: 'home', label: 'Survivors Hub', icon: Flame },
               { id: 'characters', label: `Heroes (${unlockedCharCount}/${characters.length})`, icon: Users },
-              { id: 'stages', label: 'Stages (5)', icon: MapIcon },
+              { id: 'stages', label: `Stages (${VS_STAGES.length})`, icon: MapIcon },
               { id: 'powerups', label: 'PowerUps Shop', icon: Sparkles },
               { id: 'grimoire', label: 'Evolutions', icon: BookOpen },
             ] as const

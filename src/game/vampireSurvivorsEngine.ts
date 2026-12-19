@@ -38,6 +38,14 @@ import {
   rollVsSwarmEvent,
   stepMagnetPickup,
 } from './vsHelpers';
+import {
+  computeChestJackpotPulse,
+  createVsEventState,
+  getActiveVsEventBadge,
+  spawnVsPulseWave,
+  stepVsEvents,
+  type VsEventState,
+} from './vsEvents';
 
 export type VsPlayState =
   | 'RUNNING'
@@ -177,6 +185,7 @@ export interface VsHudSnapshot {
   threatLevel: number;
   activeBossCount: number;
   enemyCount: number;
+  activeEventBadge: string | null;
   minimap: VsMinimapSnapshot;
   summary: VsSummaryPayload | null;
 }
@@ -418,6 +427,7 @@ export class VampireSurvivorsEngine {
   // Orbit angle for Orbital Grimoire / Unholy Vespers
   private orbitAngle = 0;
   private orbitHitCooldown = new Map<number, number>();
+  private eventState: VsEventState = createVsEventState();
 
   // Director timers
   private minionSpawnAccum = 0;
@@ -1026,6 +1036,7 @@ export class VampireSurvivorsEngine {
     // Pickups, Stage Relics & magnet
     this.updatePickups(dt, stats);
     this.updateStageRelics(dt);
+    this.updateVsEvents(dt, stats);
 
     // Scaled DBZ-style Ascension Transformations
     this.evaluateTransformations();
@@ -2278,8 +2289,8 @@ export class VampireSurvivorsEngine {
         py: this.py,
         x: p.x,
         y: p.y,
-        magnetized: p.magnetized,
-        magnetRadius: stats.magnet,
+        magnetized: p.magnetized || Boolean(this.eventState.magnetStorm),
+        magnetRadius: this.eventState.magnetStorm ? 9999 : stats.magnet,
         isChest: p.kind === 'chest',
         dt,
       });
@@ -2384,6 +2395,7 @@ export class VampireSurvivorsEngine {
       if (evolvable) {
         evolvable.evolved = true;
         const def = VS_WEAPONS[evolvable.id];
+        spawnVsPulseWave(this.eventState, this.px, this.py, 380, def.evolvedColor, 0.95, `EVOLVED: ${def.evolvedName.toUpperCase()}!`);
         rewards.push({
           kind: 'evolution',
           title: def.evolvedName,
@@ -2439,11 +2451,169 @@ export class VampireSurvivorsEngine {
       });
     }
 
+    const jackpot = computeChestJackpotPulse(tier);
+    if (jackpot.bonusGold > 0) {
+      const scaledGold = Math.round(jackpot.bonusGold * stats.greed);
+      this.goldEarned += scaledGold;
+      rewards.push({
+        kind: 'gold',
+        title: `JACKPOT +${scaledGold} Gold`,
+        subtitle: tier === 5 ? 'Penta Jackpot Fever!' : 'Triple Chest Bonus!',
+        color: tier === 5 ? '#f472b6' : '#fbbf24',
+        iconText: 'JACK',
+        goldAmount: scaledGold,
+      });
+    }
+    if (jackpot.healPct > 0) {
+      this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * jackpot.healPct));
+    }
+    spawnVsPulseWave(
+      this.eventState,
+      this.px,
+      this.py,
+      jackpot.maxRadius,
+      tier === 5 ? '#f472b6' : '#fbbf24',
+      0.88,
+      tier === 5 ? 'JACKPOT NOVA!' : tier === 3 ? 'ARCANA NOVA!' : undefined,
+    );
+    for (const e of this.enemies) {
+      if (Math.hypot(e.x - this.px, e.y - this.py) <= jackpot.maxRadius) {
+        this.damageEnemy(e, jackpot.damage * stats.might, null, stats.luck, tier >= 3);
+      }
+    }
+
     this.chestTier = tier;
     this.chestRewards = rewards;
     this.state = 'CHEST_OPENING';
     this.audio?.playJackpotFanfare(tier === 5 ? 'jackpot' : tier === 3 ? 'mega' : 'bonus');
     this.pushHud(true);
+  }
+
+  private updateVsEvents(dt: number, stats: VsComputedStats): void {
+    const ev = stepVsEvents(this.eventState, {
+      dt,
+      elapsedSeconds: this.elapsedSeconds,
+      px: this.px,
+      py: this.py,
+      hazardKind: this.stage.hazardKind,
+      isSouthPark: this.stage.isSouthPark,
+    });
+    if (ev.banner) {
+      this.banner = { ...ev.banner, ttl: 3.4 };
+    }
+    if (ev.magnetStormStarted) {
+      this.audio?.playPickup('xp');
+    }
+    if (ev.shrineCompleted) {
+      const sc = ev.shrineCompleted;
+      const gold = Math.round(sc.bonusGold * stats.greed);
+      this.goldEarned += gold;
+      this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * sc.healPct));
+      this.audio?.playStageClear();
+      for (const e of this.enemies) {
+        if (Math.hypot(e.x - sc.x, e.y - sc.y) <= 320) {
+          this.damageEnemy(e, 140 * stats.might, null, stats.luck, true);
+        }
+      }
+      for (let i = 0; i < sc.xpOrbs; i++) {
+        const a = (i / sc.xpOrbs) * Math.PI * 2;
+        this.pickups.push({
+          uid: this.nextUid++,
+          kind: 'gem_blue',
+          x: sc.x + Math.cos(a) * 44,
+          y: sc.y + Math.sin(a) * 44,
+          value: 4,
+          magnetized: true,
+          pullStrength: 1.4,
+          bobPhase: Math.random() * 6,
+        });
+      }
+    }
+    if (ev.hazardDamage > 0 && this.invulnTimer <= 0) {
+      this.handlePlayerHit(Math.max(1, Math.round(ev.hazardDamage)), stats);
+    }
+  }
+
+  private renderVsEvents(ctx: CanvasRenderingContext2D): void {
+    const isSp = Boolean(this.stage.isSouthPark);
+    // Capture-Circle Shrine
+    if (this.eventState.shrine) {
+      const sh = this.eventState.shrine;
+      ctx.save();
+      ctx.strokeStyle = sh.color;
+      ctx.lineWidth = isSp ? 3 : 3.5;
+      ctx.globalAlpha = 0.72;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.arc(sh.x, sh.y, sh.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (sh.progress > 0) {
+        ctx.fillStyle = sh.color;
+        ctx.globalAlpha = isSp ? 0.14 : 0.22;
+        ctx.beginPath();
+        ctx.arc(sh.x, sh.y, sh.radius * sh.progress, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.95;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sh.x, sh.y, sh.radius + 5, -Math.PI / 2, -Math.PI / 2 + sh.progress * Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`SHRINE ${Math.round(sh.progress * 100)}%`, sh.x, sh.y - sh.radius - 10);
+      ctx.restore();
+    }
+
+    // Moving Biome Hazards
+    for (const h of this.eventState.hazards) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.fillStyle = h.color;
+      ctx.globalAlpha = isSp ? 0.72 : 0.34;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = isSp ? '#1e293b' : h.color;
+      ctx.lineWidth = h.kind === 'saw' ? 3 : 2.5;
+      if (h.kind === 'saw') {
+        ctx.rotate(this.elapsedSeconds * 7);
+        for (let t = 0; t < 8; t++) {
+          const a = (t / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (h.radius - 8), Math.sin(a) * (h.radius - 8));
+          ctx.lineTo(Math.cos(a) * (h.radius + 6), Math.sin(a) * (h.radius + 6));
+          ctx.stroke();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Radial Evolution / Jackpot / Shrine Pulse Waves
+    for (const p of this.eventState.pulses) {
+      const alpha = Math.max(0, p.life / Math.max(0.01, p.duration));
+      ctx.save();
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = isSp ? 3 : 5 * alpha + 2;
+      ctx.globalAlpha = alpha * (isSp ? 0.65 : 0.9);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      if (p.label) {
+        ctx.font = '900 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.label, p.x, p.y - Math.min(86, p.radius * 0.4));
+      }
+      ctx.restore();
+    }
   }
 
   private buildDraftOptions(): void {
@@ -2773,6 +2943,7 @@ export class VampireSurvivorsEngine {
       threatLevel: this.threatLevel,
       activeBossCount: this.enemies.filter((e) => e.template.kind === 'boss').length,
       enemyCount: this.enemies.length,
+      activeEventBadge: getActiveVsEventBadge(this.eventState),
       minimap,
       summary: this.summary,
     });
@@ -3372,6 +3543,135 @@ export class VampireSurvivorsEngine {
           applyEffect: () => {
             this.relicAmountBonus += 2;
             this.relicProjSpeedBonus += 0.35;
+          },
+        },
+      ],
+      neon_foundry: [
+        {
+          id: 'nf_capacitor',
+          name: 'Foundry Arc Capacitor',
+          bonusLabel: '-18% Cooldown · +25% Might',
+          description: 'Overclocks weapons with high-voltage industrial output.',
+          color: '#38bdf8',
+          x: 740,
+          y: -520,
+          applyEffect: () => {
+            this.relicCooldownBonus += 0.18;
+            this.relicMightBonus += 0.25;
+          },
+        },
+        {
+          id: 'nf_slag_plate',
+          name: 'Molten Slag Plating',
+          bonusLabel: '+3 Armor · +45 Max HP',
+          description: 'Reinforces chassis against sweeping foundry lasers.',
+          color: '#fb923c',
+          x: -740,
+          y: -480,
+          applyEffect: () => {
+            this.relicArmorBonus += 3;
+            this.relicMaxHpBonus += 45;
+            const st = this.computeStats();
+            this.maxHp = st.maxHp;
+            this.hp = Math.min(this.maxHp, this.hp + 45);
+          },
+        },
+        {
+          id: 'nf_prism',
+          name: 'Laser Prism Array',
+          bonusLabel: '+1 Projectiles · +20% Area',
+          description: 'Splits every shot into wider industrial volley patterns.',
+          color: '#f43f5e',
+          x: 760,
+          y: 620,
+          applyEffect: () => {
+            this.relicAmountBonus += 1;
+            this.relicAreaBonus += 0.2;
+          },
+        },
+      ],
+      south_park_basin: [
+        {
+          id: 'sp_parka',
+          name: 'Orange Thermal Parka',
+          bonusLabel: '+45 Max HP · +1 Revival',
+          description: 'Thick matte winter lining keeps you standing after a hit.',
+          color: '#ea580c',
+          x: 680,
+          y: -480,
+          applyEffect: () => {
+            this.relicMaxHpBonus += 45;
+            this.revivalsLeft += 1;
+            const st = this.computeStats();
+            this.maxHp = st.maxHp;
+            this.hp = Math.min(this.maxHp, this.hp + 45);
+          },
+        },
+        {
+          id: 'sp_beanie',
+          name: 'Blue Pom-Pom Beanie',
+          bonusLabel: '+25% Move Speed · +30% Luck',
+          description: 'Paper-cut winter gear built for dodging rolling snowdrifts.',
+          color: '#2563eb',
+          x: -690,
+          y: -460,
+          applyEffect: () => {
+            this.relicMoveSpeedBonus += 0.25;
+            this.relicLuckBonus += 0.3;
+          },
+        },
+        {
+          id: 'sp_snack',
+          name: 'Cafeteria Snack Tray',
+          bonusLabel: 'Full Heal · +2/s Regen',
+          description: 'Warm lunch tray restores vitality across the snowy basin.',
+          color: '#cbd5e1',
+          x: 620,
+          y: 620,
+          applyEffect: () => {
+            this.relicRegenBonus += 2;
+            this.hp = this.maxHp;
+          },
+        },
+      ],
+      clockwork_spire: [
+        {
+          id: 'cs_pendulum',
+          name: 'Grand Pendulum Spring',
+          bonusLabel: '-20% Cooldown · +30% Duration',
+          description: 'Synchronizes every strike with relentless tower precision.',
+          color: '#fbbf24',
+          x: 780,
+          y: -560,
+          applyEffect: () => {
+            this.relicCooldownBonus += 0.2;
+            this.relicDurationBonus += 0.3;
+          },
+        },
+        {
+          id: 'cs_gear_heart',
+          name: 'Brass Chronometer Heart',
+          bonusLabel: '+1 Amount · +30% Projectile Speed',
+          description: 'Accelerated brass gears drive faster, denser volleys.',
+          color: '#eab308',
+          x: -780,
+          y: -520,
+          applyEffect: () => {
+            this.relicAmountBonus += 1;
+            this.relicProjSpeedBonus += 0.3;
+          },
+        },
+        {
+          id: 'cs_mainspring',
+          name: 'Sovereign Mainspring',
+          bonusLabel: '+30% Might · +35% Greed',
+          description: 'Winds maximum power and bonus coin payouts from every raid.',
+          color: '#94a3b8',
+          x: 800,
+          y: 640,
+          applyEffect: () => {
+            this.relicMightBonus += 0.3;
+            this.relicGreedBonus += 0.35;
           },
         },
       ],
@@ -4355,6 +4655,9 @@ export class VampireSurvivorsEngine {
       }
       ctx.restore();
     }
+
+    // 7B. Mini-Events: Shrines, Moving Hazards & Evolution/Jackpot Pulse Waves
+    this.renderVsEvents(ctx);
 
     // 8. Layered Tree Canopies & Ambient Fireflies
     this.renderStageCanopies(ctx, canopies);

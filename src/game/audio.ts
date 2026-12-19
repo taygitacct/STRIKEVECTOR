@@ -7,6 +7,17 @@ import {
   type MusicVoiceProfile,
 } from './musicTracks';
 import { midiToHz } from './musicArrangements';
+import {
+  VOICE_BLIP_SPECS,
+  getStemMix,
+  inferVoiceArchetypeFromSpeaker,
+  lerpStemMix,
+  resolveCrossfadeGains,
+  sampleVoiceBlipNote,
+  type AudioStemMix,
+  type AudioStemState,
+  type VoiceArchetype,
+} from './audioDynamic';
 import type { PickupType } from './types';
 import type { RangedWeaponId } from './weapons';
 
@@ -48,6 +59,8 @@ export class AudioEngine {
   private lastTelemetryTime = 0;
 
   private bgm: HTMLAudioElement | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmFadeTimer: number | null = null;
   private bgmQueue: number[] = [];
   private readonly bgmVolume = 0.28;
 
@@ -59,6 +72,12 @@ export class AudioEngine {
   private symphonicStep = 0;
   private symphonicLoopCycles = 0;
   private symphonicBus: GainNode | null = null;
+  private stemFilter: BiquadFilterNode | null = null;
+  private stemState: AudioStemState = 'combat';
+  private stemMix: AudioStemMix = getStemMix('combat');
+  private crossfadeTimer: number | null = null;
+  private crossfadeToken = 0;
+  private lastVoiceBlipMs = 0;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bossThemeOverride: ArcadeTrackDef | null = null;
   private menuMusicLocked = false;
@@ -120,6 +139,7 @@ export class AudioEngine {
         bgmGain.connect(this.master ?? this.analyser);
         this.bgm.volume = 1;
         this.bgmSource = src;
+        this.bgmGain = bgmGain;
       } catch {
         // Fallback: HTMLAudioElement plays directly if media source already attached or unsupported
       }
@@ -127,12 +147,129 @@ export class AudioEngine {
     return this.bgm;
   }
 
+  private clearBgmFadeTimer(): void {
+    if (this.bgmFadeTimer !== null) {
+      window.clearTimeout(this.bgmFadeTimer);
+      window.clearInterval(this.bgmFadeTimer);
+      this.bgmFadeTimer = null;
+    }
+  }
+
+  private fadeOutBgmAndPause(durationMs = 180): void {
+    const bgm = this.bgm;
+    if (!bgm || bgm.paused) return;
+    this.clearBgmFadeTimer();
+    if (this.bgmGain && this.ctx && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      const durSec = Math.max(0.05, durationMs / 1000);
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setValueAtTime(this.bgmGain.gain.value, now);
+      this.bgmGain.gain.linearRampToValueAtTime(0.0001, now + durSec);
+      this.bgmFadeTimer = window.setTimeout(() => {
+        this.bgmFadeTimer = null;
+        if (this.bgm && (this.musicTheme !== 'arcade' || this.bossThemeOverride || this.muted)) {
+          this.bgm.pause();
+        }
+      }, durationMs + 20) as unknown as number;
+      return;
+    }
+    const startVol = bgm.volume;
+    const start = performance.now();
+    this.bgmFadeTimer = window.setInterval(() => {
+      const progress = Math.min(1, (performance.now() - start) / durationMs);
+      const { fadeOut } = resolveCrossfadeGains(progress);
+      if (this.bgm) this.bgm.volume = Math.max(0, startVol * fadeOut);
+      if (progress >= 1) {
+        this.clearBgmFadeTimer();
+        if (this.bgm && (this.musicTheme !== 'arcade' || this.bossThemeOverride || this.muted)) {
+          this.bgm.pause();
+        }
+      }
+    }, 18);
+  }
+
+  private fadeInBgm(durationMs = 240): void {
+    const bgm = this.bgm;
+    if (!bgm || this.muted) return;
+    this.clearBgmFadeTimer();
+    const targetGain = this.stemState === 'calm' ? 0.42 : 0.58;
+    if (this.bgmGain && this.ctx && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setValueAtTime(Math.max(0.001, this.bgmGain.gain.value), now);
+      this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
+      bgm.volume = 1;
+      return;
+    }
+    const targetVol = this.stemState === 'calm' ? this.bgmVolume * 0.72 : this.bgmVolume;
+    const start = performance.now();
+    bgm.volume = 0.01;
+    this.bgmFadeTimer = window.setInterval(() => {
+      const progress = Math.min(1, (performance.now() - start) / durationMs);
+      const { fadeIn } = resolveCrossfadeGains(progress);
+      if (this.bgm) this.bgm.volume = Math.max(0, targetVol * fadeIn);
+      if (progress >= 1) {
+        this.clearBgmFadeTimer();
+      }
+    }, 18);
+  }
+
+  private crossfadeSymphonicSwitch(swapFn: () => void, outMs = 110, inMs = 220): void {
+    const token = ++this.crossfadeToken;
+    if (this.crossfadeTimer !== null) {
+      window.clearTimeout(this.crossfadeTimer);
+      this.crossfadeTimer = null;
+    }
+    const bus = this.symphonicBus;
+    const ctx = this.ctx;
+    if (!bus || !ctx || ctx.state !== 'running' || this.muted || this.symphonicTimer === null) {
+      swapFn();
+      if (bus && ctx && ctx.state === 'running' && !this.muted) {
+        const now = ctx.currentTime;
+        bus.gain.cancelScheduledValues(now);
+        bus.gain.setValueAtTime(0.02, now);
+        bus.gain.linearRampToValueAtTime(0.72, now + Math.max(0.05, inMs / 1000));
+      }
+      return;
+    }
+    const now = ctx.currentTime;
+    bus.gain.cancelScheduledValues(now);
+    bus.gain.setValueAtTime(bus.gain.value, now);
+    bus.gain.linearRampToValueAtTime(0.02, now + Math.max(0.04, outMs / 1000));
+    this.crossfadeTimer = window.setTimeout(() => {
+      this.crossfadeTimer = null;
+      if (this.destroyed || token !== this.crossfadeToken) return;
+      swapFn();
+      if (this.symphonicBus && this.ctx && this.ctx.state === 'running' && !this.muted) {
+        const t = this.ctx.currentTime;
+        this.symphonicBus.gain.cancelScheduledValues(t);
+        this.symphonicBus.gain.setValueAtTime(0.02, t);
+        this.symphonicBus.gain.linearRampToValueAtTime(0.72, t + Math.max(0.06, inMs / 1000));
+      }
+    }, outMs);
+  }
+
+  public setAudioStemState(state: AudioStemState): void {
+    if (this.stemState === state) return;
+    this.stemState = state;
+    if (this.stemFilter && this.ctx && this.ctx.state === 'running') {
+      const target = getStemMix(state);
+      this.stemFilter.frequency.setTargetAtTime(target.lowpassHz, this.ctx.currentTime, 0.18);
+    }
+    if (this.bgmGain && this.ctx && this.ctx.state === 'running' && this.musicTheme === 'arcade' && !this.bossThemeOverride) {
+      const targetGain = state === 'calm' ? 0.4 : state === 'tension' ? 0.64 : state === 'victory' ? 0.5 : 0.58;
+      this.bgmGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.22);
+    }
+  }
+
+  public getAudioStemState(): AudioStemState {
+    return this.stemState;
+  }
+
   private startOrResumeBgm(): void {
     if (this.destroyed || this.muted) return;
     if (this.musicTheme !== 'arcade' || this.bossThemeOverride) {
-      if (this.bgm && !this.bgm.paused) {
-        this.bgm.pause();
-      }
+      this.fadeOutBgmAndPause(160);
       this.startSymphonicLoop();
       return;
     }
@@ -140,13 +277,13 @@ export class AudioEngine {
     const bgm = this.ensureBgm();
     if (!bgm) return;
     bgm.muted = false;
-    bgm.volume = this.bgmSource ? 1 : this.bgmVolume;
     if (bgm.paused) {
       const playPromise = bgm.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {});
       }
     }
+    this.fadeInBgm(240);
   }
 
   public getMusicTheme(): MusicThemeId {
@@ -157,23 +294,31 @@ export class AudioEngine {
     if (this.bossThemeOverride?.id === track?.id && Boolean(this.bossThemeOverride) === Boolean(track)) {
       return;
     }
-    this.bossThemeOverride = track;
-    this.symphonicStep = 0;
-    this.symphonicLoopCycles = 0;
-    if (track) {
-      if (this.bgm && !this.bgm.paused) {
-        this.bgm.pause();
-      }
-      if (!this.muted && this.ctx) {
+    const apply = () => {
+      this.bossThemeOverride = track;
+      this.symphonicStep = 0;
+      this.symphonicLoopCycles = 0;
+      if (track) {
+        if (this.stemState === 'calm') {
+          this.setAudioStemState('combat');
+        }
+        this.fadeOutBgmAndPause(150);
+        if (!this.muted && this.ctx) {
+          this.startSymphonicLoop();
+        }
+      } else if (this.musicTheme === 'arcade') {
+        this.stopSymphonicLoop();
+        if (!this.muted && this.ctx) {
+          this.startOrResumeBgm();
+        }
+      } else if (!this.muted && this.ctx) {
         this.startSymphonicLoop();
       }
-    } else if (this.musicTheme === 'arcade') {
-      this.stopSymphonicLoop();
-      if (!this.muted && this.ctx) {
-        this.startOrResumeBgm();
-      }
-    } else if (!this.muted && this.ctx) {
-      this.startSymphonicLoop();
+    };
+    if (track || this.musicTheme !== 'arcade') {
+      this.crossfadeSymphonicSwitch(apply, 100, 220);
+    } else {
+      apply();
     }
   }
 
@@ -185,28 +330,38 @@ export class AudioEngine {
   ): void {
     const prevTheme = this.musicTheme;
     const prevTrack = this.musicTrackIndex;
-    this.musicTheme = theme;
+    const nextTrack =
+      typeof trackIndex === 'number' && Number.isFinite(trackIndex)
+        ? Math.max(0, Math.floor(trackIndex))
+        : this.musicTrackIndex;
+    const changed = prevTheme !== theme || prevTrack !== nextTrack;
     this.symphonicFloor = Math.max(1, Math.min(30, floor));
     this.menuMusicLocked = lockFirstTrack;
-    if (typeof trackIndex === 'number' && Number.isFinite(trackIndex)) {
-      this.musicTrackIndex = Math.max(0, Math.floor(trackIndex));
-    }
-    if (theme !== 'arcade' || this.bossThemeOverride) {
-      if (this.bgm && !this.bgm.paused) {
-        this.bgm.pause();
+
+    const apply = () => {
+      this.musicTheme = theme;
+      this.musicTrackIndex = nextTrack;
+      if (theme !== 'arcade' || this.bossThemeOverride) {
+        this.fadeOutBgmAndPause(160);
+        if (changed) {
+          this.symphonicStep = 0;
+          this.symphonicLoopCycles = 0;
+        }
+        if (!this.muted && this.ctx) {
+          this.startSymphonicLoop();
+        }
+      } else {
+        this.stopSymphonicLoop();
+        if (!this.muted && this.ctx) {
+          this.startOrResumeBgm();
+        }
       }
-      if (prevTheme !== theme || prevTrack !== this.musicTrackIndex) {
-        this.symphonicStep = 0;
-        this.symphonicLoopCycles = 0;
-      }
-      if (!this.muted && this.ctx) {
-        this.startSymphonicLoop();
-      }
+    };
+
+    if (changed && theme !== 'arcade' && !this.bossThemeOverride && prevTheme !== 'arcade') {
+      this.crossfadeSymphonicSwitch(apply, 110, 220);
     } else {
-      this.stopSymphonicLoop();
-      if (!this.muted && this.ctx) {
-        this.startOrResumeBgm();
-      }
+      apply();
     }
   }
 
@@ -453,6 +608,11 @@ export class AudioEngine {
 
   public destroy(): void {
     this.destroyed = true;
+    this.clearBgmFadeTimer();
+    if (this.crossfadeTimer !== null) {
+      window.clearTimeout(this.crossfadeTimer);
+      this.crossfadeTimer = null;
+    }
     this.stopSymphonicLoop();
     if (this.bgm) {
       this.bgm.removeEventListener('ended', this.handleBgmEnded);
@@ -468,6 +628,8 @@ export class AudioEngine {
       this.master = null;
       this.analyser = null;
       this.symphonicBus = null;
+      this.stemFilter = null;
+      this.bgmGain = null;
       this.bgmSource = null;
     }
   }
@@ -477,6 +639,11 @@ export class AudioEngine {
     if (!this.symphonicBus) {
       const bus = this.ctx.createGain();
       bus.gain.value = 0.72;
+
+      const stemFilter = this.ctx.createBiquadFilter();
+      stemFilter.type = 'lowpass';
+      stemFilter.frequency.value = this.stemMix.lowpassHz;
+      stemFilter.Q.value = 0.7;
 
       const delayL = this.ctx.createDelay(1.0);
       delayL.delayTime.value = 0.24;
@@ -490,8 +657,9 @@ export class AudioEngine {
       const wet = this.ctx.createGain();
       wet.gain.value = 0.42;
 
-      bus.connect(this.master);
-      bus.connect(delayL);
+      bus.connect(stemFilter);
+      stemFilter.connect(this.master);
+      stemFilter.connect(delayL);
       delayL.connect(damp);
       damp.connect(delayR);
       delayR.connect(fb);
@@ -500,6 +668,7 @@ export class AudioEngine {
       wet.connect(this.master);
 
       this.symphonicBus = bus;
+      this.stemFilter = stemFilter;
     }
     return this.symphonicBus;
   }
@@ -767,10 +936,28 @@ export class AudioEngine {
     const chordsList = track.chordVoicings && track.chordVoicings.length > 0 ? track.chordVoicings : track.chords;
     const root = rootsList[bar % rootsList.length];
     const chord = chordsList[bar % chordsList.length];
+    this.stemMix = lerpStemMix(this.stemMix, getStemMix(this.stemState), 0.16);
+    const stem = this.stemMix;
     const beatDuck = track.sidechain ? (stepInBar % 4 === 0 ? 0.62 : stepInBar % 4 === 1 ? 0.85 : 1.0) : 1.0;
 
+    // Tension heartbeat pulse during low HP or Phase II enraged boss
+    if (stem.tensionPulseGain > 0.025 && (stepInBar === 0 || stepInBar === 3 || stepInBar === 8 || stepInBar === 11)) {
+      const hb = this.ctx.createOscillator();
+      hb.type = 'sine';
+      const isSecond = stepInBar === 3 || stepInBar === 11;
+      hb.frequency.setValueAtTime(isSecond ? 74 : 62, now);
+      hb.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(stem.tensionPulseGain * (isSecond ? 0.68 : 1.0), now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      hb.connect(hg);
+      hg.connect(this.master ?? bus);
+      hb.start(now);
+      hb.stop(now + 0.19);
+    }
+
     // 1. Mode-Specific Pad / Organ / Choir / Guitar Rhythm Bed
-    if (stepInBar === 0 || (track.sidechain && stepInBar === 8)) {
+    if (stem.padGain > 0.05 && (stepInBar === 0 || (track.sidechain && stepInBar === 8))) {
       const padDur = stepSec * (track.sidechain ? 7.6 : 15.2);
       if (profile === 'cyberpunk_synth') {
         // Lush detuned Juno polysynth pad with warm analog filter sweep
@@ -921,10 +1108,11 @@ export class AudioEngine {
     const arpIdx = arpPattern[stepInBar % arpPattern.length] % chord.length;
     const arpStyle = track.arpStyle;
     const arpFreq = chord[arpIdx] * (bar % 4 >= 2 && stepInBar % 4 === 3 && profile !== 'dark_souls_organ' ? 2 : 1);
+    const arpDuck = beatDuck * stem.arpGain;
 
     if (arpStyle === 'music_box' || (profile === 'ironmouse_opera' && !arpStyle)) {
       if (stepInBar % 2 === 0 || stepInBar === 15) {
-        this.playMusicBoxNote(bus, now, arpFreq * 2, stepSec * 2.4, 0.056 * beatDuck);
+        this.playMusicBoxNote(bus, now, arpFreq * 2, stepSec * 2.4, 0.056 * arpDuck);
       }
     } else if (arpStyle === 'shimmer_chorus' || (profile === 'cyberpunk_synth' && !arpStyle)) {
       // Bright nostalgic chorus synth-pop arp (signature Edgerunners sparkle!)
@@ -938,7 +1126,7 @@ export class AudioEngine {
       hp.Q.value = 0.85;
       const ag = this.ctx.createGain();
       ag.gain.setValueAtTime(0.001, now);
-      ag.gain.linearRampToValueAtTime(0.055 * beatDuck, now + 0.005);
+      ag.gain.linearRampToValueAtTime(0.055 * arpDuck, now + 0.005);
       ag.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.65);
       arp.connect(hp);
       hp.connect(ag);
@@ -956,7 +1144,7 @@ export class AudioEngine {
       bp.frequency.value = stepInBar % 3 === 0 ? 1860 : 1620;
       bp.Q.value = 3.1;
       const bg = this.ctx.createGain();
-      const rollAccent = stepInBar % 3 === 0 ? 0.084 : 0.064;
+      const rollAccent = (stepInBar % 3 === 0 ? 0.084 : 0.064) * stem.arpGain;
       bg.gain.setValueAtTime(0.001, now);
       bg.gain.linearRampToValueAtTime(rollAccent, now + 0.0025);
       bg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.08);
@@ -967,7 +1155,7 @@ export class AudioEngine {
       banjo.stop(now + stepSec * 1.15);
     } else if (arpStyle === 'bell' || (profile === 'snes_spc700' && arpStyle !== 'fast_chip')) {
       if (stepInBar % 2 === 0) {
-        this.playFmVoice(bus, now, arpFreq, stepSec * 2.2, 2.0, 1.4, 0.14, 0.044, 'sine');
+        this.playFmVoice(bus, now, arpFreq, stepSec * 2.2, 2.0, 1.4, 0.14, 0.044 * stem.arpGain, 'sine');
       }
     } else if (arpStyle === 'harpsichord' || profile === 'vampire_baroque') {
       const harp = this.ctx.createOscillator();
@@ -978,7 +1166,7 @@ export class AudioEngine {
       hf.frequency.value = 480;
       const hg = this.ctx.createGain();
       hg.gain.setValueAtTime(0.001, now);
-      hg.gain.linearRampToValueAtTime(0.05, now + 0.002);
+      hg.gain.linearRampToValueAtTime(0.05 * stem.arpGain, now + 0.002);
       hg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.25);
       harp.connect(hf);
       hf.connect(hg);
@@ -986,7 +1174,7 @@ export class AudioEngine {
       harp.start(now);
       harp.stop(now + stepSec * 1.3);
     } else if (arpStyle === 'sparkle') {
-      this.playMusicBoxNote(bus, now, arpFreq * (stepInBar % 4 === 3 ? 2 : 1), stepSec * 1.45, 0.042 * beatDuck);
+      this.playMusicBoxNote(bus, now, arpFreq * (stepInBar % 4 === 3 ? 2 : 1), stepSec * 1.45, 0.042 * arpDuck);
     } else if (arpStyle !== 'none') {
       const arp = this.ctx.createOscillator();
       arp.type = profile === 'nes_2a03' || arpStyle === 'psg_square' ? 'square' : stepInBar % 2 === 0 ? 'sawtooth' : 'triangle';
@@ -996,7 +1184,7 @@ export class AudioEngine {
       af.frequency.value = profile === 'nes_2a03' ? 3600 : profile === 'snes_spc700' ? 1650 : 2200;
       const ag = this.ctx.createGain();
       ag.gain.setValueAtTime(0.001, now);
-      ag.gain.linearRampToValueAtTime((profile === 'nes_2a03' ? 0.044 : 0.054) * beatDuck, now + 0.004);
+      ag.gain.linearRampToValueAtTime((profile === 'nes_2a03' ? 0.044 : 0.054) * arpDuck, now + 0.004);
       ag.gain.exponentialRampToValueAtTime(0.001, now + stepSec * (profile === 'nes_2a03' ? 0.92 : 1.25));
       arp.connect(af);
       af.connect(ag);
@@ -1007,7 +1195,7 @@ export class AudioEngine {
 
     // 3. Mode-Specific Bassline (FM Slap, TB-303 Acid, Oom-Pah Tuba, NES Triangle, Sidechain Synth)
     const customBass = track.bassNotes && track.bassNotes.length > 0 ? track.bassNotes[step % track.bassNotes.length] : undefined;
-    const playBassNow = customBass !== undefined ? customBass !== null && customBass >= 0 : stepInBar % 2 === 0;
+    const playBassNow = stem.bassGain > 0.1 && (customBass !== undefined ? customBass !== null && customBass >= 0 : stepInBar % 2 === 0);
     if (playBassNow) {
       const bassFreq =
         customBass !== undefined && customBass !== null && customBass >= 0
@@ -1028,7 +1216,7 @@ export class AudioEngine {
         af.frequency.setValueAtTime(stepInBar % 3 === 0 ? 1850 : 980, now);
         af.frequency.exponentialRampToValueAtTime(140, now + stepSec * 1.65);
         const bg = this.ctx.createGain();
-        bg.gain.setValueAtTime(0.14 * beatDuck, now);
+        bg.gain.setValueAtTime(0.14 * beatDuck * stem.bassGain, now);
         bg.gain.exponentialRampToValueAtTime(0.002, now + stepSec * 1.75);
         acid.connect(af);
         af.connect(bg);
@@ -1046,7 +1234,7 @@ export class AudioEngine {
           isPop ? 2.0 : 1.0,
           isPop ? 4.4 : 2.9,
           isPop ? 0.048 : 0.075,
-          isPop ? 0.165 : 0.19,
+          (isPop ? 0.165 : 0.19) * stem.bassGain,
           'triangle',
         );
       } else if (profile === 'south_park_folk') {
@@ -1055,7 +1243,7 @@ export class AudioEngine {
         tuba.type = 'triangle';
         tuba.frequency.setValueAtTime(stepInBar % 4 === 0 ? root : root * 1.498, now);
         const bg = this.ctx.createGain();
-        bg.gain.setValueAtTime(stepInBar % 4 === 0 ? 0.18 : 0.12, now);
+        bg.gain.setValueAtTime((stepInBar % 4 === 0 ? 0.18 : 0.12) * stem.bassGain, now);
         bg.gain.exponentialRampToValueAtTime(0.002, now + stepSec * 1.7);
         tuba.connect(bg);
         bg.connect(bus);
@@ -1067,8 +1255,8 @@ export class AudioEngine {
         tri.type = 'triangle';
         tri.frequency.setValueAtTime(bassFreq * 2, now);
         const bg = this.ctx.createGain();
-        bg.gain.setValueAtTime(0.19, now);
-        bg.gain.setValueAtTime(0.19, now + stepSec * 1.3);
+        bg.gain.setValueAtTime(0.19 * stem.bassGain, now);
+        bg.gain.setValueAtTime(0.19 * stem.bassGain, now + stepSec * 1.3);
         bg.gain.exponentialRampToValueAtTime(0.002, now + stepSec * 1.6);
         tri.connect(bg);
         bg.connect(bus);
@@ -1085,7 +1273,7 @@ export class AudioEngine {
         bf.frequency.setValueAtTime(bassStartCut, now);
         bf.frequency.exponentialRampToValueAtTime(150, now + stepSec * 1.75);
         const bg = this.ctx.createGain();
-        bg.gain.setValueAtTime((profile === 'dragon_ball_rock' ? 0.165 : 0.15) * beatDuck, now);
+        bg.gain.setValueAtTime((profile === 'dragon_ball_rock' ? 0.165 : 0.15) * beatDuck * stem.bassGain, now);
         bg.gain.exponentialRampToValueAtTime(0.002, now + stepSec * 1.85);
         bass.connect(bf);
         bf.connect(bg);
@@ -1099,7 +1287,7 @@ export class AudioEngine {
     if (track.counterNotes && track.counterNotes.length > 0) {
       const cNote = track.counterNotes[step % track.counterNotes.length];
       if (cNote !== null && cNote >= 0) {
-        this.playMusicBoxNote(bus, now, midiToHz(cNote), stepSec * 2.1, 0.036 * beatDuck);
+        this.playMusicBoxNote(bus, now, midiToHz(cNote), stepSec * 2.1, 0.036 * beatDuck * stem.leadGain);
       }
     }
 
@@ -1154,7 +1342,7 @@ export class AudioEngine {
         lp.frequency.exponentialRampToValueAtTime(1450, now + dur);
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(0.078, now + 0.018);
+        lg.gain.linearRampToValueAtTime(0.078 * stem.leadGain, now + 0.018);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         l1.connect(lp);
         l2.connect(lp);
@@ -1188,7 +1376,7 @@ export class AudioEngine {
         formant.Q.value = 1.6;
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(0.105, now + 0.022);
+        lg.gain.linearRampToValueAtTime(0.105 * stem.leadGain, now + 0.022);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         lead.connect(formant);
         harm.connect(formant);
@@ -1226,7 +1414,7 @@ export class AudioEngine {
         lp.frequency.exponentialRampToValueAtTime(1750, now + dur);
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(0.068, now + 0.01);
+        lg.gain.linearRampToValueAtTime(0.068 * stem.leadGain, now + 0.01);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         lead1.connect(shaper);
         lead2.connect(shaper);
@@ -1251,7 +1439,7 @@ export class AudioEngine {
         bp.Q.value = 2.2;
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(0.115, now + 0.006);
+        lg.gain.linearRampToValueAtTime(0.115 * stem.leadGain, now + 0.006);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         tw.connect(bp);
         bp.connect(lg);
@@ -1274,7 +1462,7 @@ export class AudioEngine {
         lp.frequency.value = 1850;
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(0.095, now + 0.025);
+        lg.gain.linearRampToValueAtTime(0.095 * stem.leadGain, now + 0.025);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         lead.connect(lp);
         lp.connect(lg);
@@ -1292,7 +1480,7 @@ export class AudioEngine {
         lp.frequency.value = profile === 'nes_2a03' ? 4200 : 2800;
         const lg = this.ctx.createGain();
         lg.gain.setValueAtTime(0.001, now);
-        lg.gain.linearRampToValueAtTime(profile === 'nes_2a03' ? 0.068 : 0.085, now + 0.012);
+        lg.gain.linearRampToValueAtTime((profile === 'nes_2a03' ? 0.068 : 0.085) * stem.leadGain, now + 0.012);
         lg.gain.exponentialRampToValueAtTime(0.002, now + dur);
         lead.connect(lp);
         lp.connect(lg);
@@ -1326,13 +1514,13 @@ export class AudioEngine {
     const isHat = Boolean(drumMask & 4);
     const isAccent = Boolean(drumMask & 8);
 
-    if (isKick) {
+    if (isKick && stem.drumGain > 0.08) {
       const kick = this.ctx.createOscillator();
       kick.type = profile === 'ym2612_fm' ? 'triangle' : 'sine';
       kick.frequency.setValueAtTime(profile === 'xbox_soundstorm' ? 128 : profile === 'ym2612_fm' ? 175 : 148, now);
       kick.frequency.exponentialRampToValueAtTime(profile === 'xbox_soundstorm' ? 36 : 42, now + (profile === 'xbox_soundstorm' ? 0.16 : 0.12));
       const kg = this.ctx.createGain();
-      kg.gain.setValueAtTime(profile === 'snes_spc700' ? 0.18 : 0.24, now);
+      kg.gain.setValueAtTime((profile === 'snes_spc700' ? 0.18 : 0.24) * stem.drumGain, now);
       kg.gain.exponentialRampToValueAtTime(0.001, now + (profile === 'xbox_soundstorm' ? 0.19 : 0.14));
       kick.connect(kg);
       kg.connect(bus);
@@ -1343,7 +1531,7 @@ export class AudioEngine {
       }
     }
 
-    if (isSnare && this.noiseBuffer) {
+    if (isSnare && this.noiseBuffer && stem.drumGain > 0.35) {
       const sn = this.ctx.createBufferSource();
       sn.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
@@ -1359,7 +1547,7 @@ export class AudioEngine {
       bp.Q.value = profile === 'ym2612_fm' ? 1.8 : 0.9;
       const snDur = profile === 'cyberpunk_synth' ? 0.17 : 0.1;
       const sg = this.ctx.createGain();
-      sg.gain.setValueAtTime(profile === 'cyberpunk_synth' ? 0.14 : 0.12, now);
+      sg.gain.setValueAtTime((profile === 'cyberpunk_synth' ? 0.14 : 0.12) * stem.drumGain, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + snDur);
       sn.connect(bp);
       bp.connect(sg);
@@ -1368,14 +1556,14 @@ export class AudioEngine {
       sn.stop(now + snDur + 0.02);
     }
 
-    if (isHat && this.noiseBuffer) {
+    if (isHat && this.noiseBuffer && stem.drumGain > 0.18) {
       const hat = this.ctx.createBufferSource();
       hat.buffer = this.noiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = profile === 'south_park_folk' ? 5200 : profile === 'nes_2a03' ? 7600 : 6400;
       const htg = this.ctx.createGain();
-      htg.gain.setValueAtTime(profile === 'south_park_folk' ? 0.05 : 0.038, now);
+      htg.gain.setValueAtTime((profile === 'south_park_folk' ? 0.05 : 0.038) * stem.drumGain, now);
       htg.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
       hat.connect(hp);
       hp.connect(htg);
@@ -1384,7 +1572,7 @@ export class AudioEngine {
       hat.stop(now + 0.04);
     }
 
-    if (isAccent) {
+    if (isAccent && stem.accentGain > 0.3) {
       if (profile === 'xbox_soundstorm' || profile === 'one_piece_brass' || profile === 'dark_souls_organ') {
         // Booming cinematic taiko / timpani hit
         const tom = this.ctx.createOscillator();
@@ -1392,7 +1580,7 @@ export class AudioEngine {
         tom.frequency.setValueAtTime(118, now);
         tom.frequency.exponentialRampToValueAtTime(52, now + 0.18);
         const tg = this.ctx.createGain();
-        tg.gain.setValueAtTime(0.16, now);
+        tg.gain.setValueAtTime(0.16 * stem.accentGain, now);
         tg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         tom.connect(tg);
         tg.connect(bus);
@@ -2162,8 +2350,86 @@ export class AudioEngine {
     });
   }
 
+  public playVoiceBlip(
+    speakerOrArchetype: string | VoiceArchetype,
+    options?: { char?: string; index?: number; hintCategory?: string; volumeScale?: number },
+  ): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastVoiceBlipMs < 36) return;
+    const archetype = inferVoiceArchetypeFromSpeaker(speakerOrArchetype, options?.hintCategory);
+    const spec = VOICE_BLIP_SPECS[archetype];
+    const sample = sampleVoiceBlipNote(spec, options?.char, options?.index ?? 0);
+    if (sample.skip) return;
+    this.lastVoiceBlipMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = sample.wave;
+    osc.frequency.setValueAtTime(sample.freq, now);
+    osc.frequency.exponentialRampToValueAtTime(sample.endFreq, now + sample.dur);
+
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = sample.filterHz;
+
+    const gain = this.ctx.createGain();
+    const peak = sample.gain * (options?.volumeScale ?? 1.0);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + sample.dur);
+
+    osc.connect(filt);
+    filt.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + sample.dur + 0.015);
+  }
+
+  public playVoiceSignature(
+    speaker: string,
+    hintCategory?: string,
+    volumeScale = 1.0,
+  ): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const archetype = inferVoiceArchetypeFromSpeaker(speaker, hintCategory);
+    const spec = VOICE_BLIP_SPECS[archetype];
+    const word = (speaker.trim() || 'hey').replace(/[^a-zA-Z0-9]/g, '');
+    const steps = Math.max(2, spec.cadenceSteps);
+    for (let i = 0; i < steps; i++) {
+      const char = word.length > 0 ? word[i % word.length] : 'a';
+      window.setTimeout(() => {
+        if (this.destroyed || this.muted || !this.ctx || !this.master) return;
+        const sample = sampleVoiceBlipNote(spec, char, i + 1);
+        if (sample.skip) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = sample.wave;
+        osc.frequency.setValueAtTime(sample.freq, now);
+        osc.frequency.exponentialRampToValueAtTime(sample.endFreq, now + sample.dur * 1.15);
+
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.value = sample.filterHz;
+
+        const g = this.ctx.createGain();
+        const peak = sample.gain * 1.35 * volumeScale;
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.001, now + sample.dur * 1.18);
+
+        osc.connect(filt);
+        filt.connect(g);
+        g.connect(this.master);
+        osc.start(now);
+        osc.stop(now + sample.dur * 1.25);
+      }, i * spec.syllableGapMs);
+    }
+  }
+
   public playSymphonicVictory(): void {
     this.triggerVisualPulse(1.4);
+    this.setAudioStemState('victory');
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     const fanfare = [293.66, 369.99, 440, 587.33, 739.99, 880];

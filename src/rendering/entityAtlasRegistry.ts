@@ -3,131 +3,28 @@ import {
   normalizeEntityAssetPath,
   type SyncedAssetBundle,
 } from './SyncedAnimatedSprite';
+import {
+  FLAGSHIP_ENTITY_ATLASES,
+  getEntityAtlasSpec,
+  matchFlagshipAtlasIdForBoss,
+  summarizeFlagshipAtlases,
+  type EntityAtlasCategory,
+  type EntityAtlasSpec,
+  type FlagshipAtlasSummary,
+} from './entityAtlasManifest';
 
-export type EntityAtlasCategory = 'hero' | 'boss' | 'prop';
-
-export interface EntityAtlasSpec {
-  id: string;
-  label: string;
-  category: EntityAtlasCategory;
-  /** Relative path under public/ so Vite/itch/Electron (`base=./`) resolve cleanly. */
-  assetPath: string;
-  /** Recommended export settings for tools/render_spritesheet_passes.py. */
-  frameSize: number;
-  directions: 1 | 2 | 4 | 8;
-  defaultAnimation: string;
-  /** Fallback to procedural 2.5D vector rigs when atlas files are not yet exported. */
-  fallbackTier: 'vector25d';
-}
-
-/**
- * Selective Tier 3/4 Multi-Atlas Pilot Manifest.
- *
- * Non-flagship roster entries (all 323+ bosses/minions) remain on fast Tier 1/2
- * procedural 2.5D vector rigs so static web/itch/desktop builds stay lean.
- * Drop exported Blender bundles (`diffuse/normal/emissive .png + .json`) into
- * `public/assets/entities/<id>/` to upgrade any entry automatically at runtime.
- */
-export const FLAGSHIP_ENTITY_ATLASES: readonly EntityAtlasSpec[] = [
-  {
-    id: 'player_hero',
-    label: 'Core Striker Hero',
-    category: 'hero',
-    assetPath: './assets/entities/player_hero',
-    frameSize: 256,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'ironmouse',
-    label: 'Ironmouse',
-    category: 'boss',
-    assetPath: './assets/entities/ironmouse',
-    frameSize: 256,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'vaelor',
-    label: 'Vaelor',
-    category: 'boss',
-    assetPath: './assets/entities/vaelor',
-    frameSize: 256,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'trogdor',
-    label: 'Trogdor',
-    category: 'boss',
-    assetPath: './assets/entities/trogdor',
-    frameSize: 320,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'adam_smasher',
-    label: 'Adam Smasher',
-    category: 'boss',
-    assetPath: './assets/entities/adam_smasher',
-    frameSize: 320,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'sukuna',
-    label: 'Sukuna',
-    category: 'boss',
-    assetPath: './assets/entities/sukuna',
-    frameSize: 256,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'cyberdemon',
-    label: 'Cyberdemon',
-    category: 'boss',
-    assetPath: './assets/entities/cyberdemon',
-    frameSize: 320,
-    directions: 2,
-    defaultAnimation: 'idle_dir0',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'arena_brazier_kit',
-    label: 'Arena Brazier & Lantern Kit',
-    category: 'prop',
-    assetPath: './assets/entities/arena_brazier_kit',
-    frameSize: 128,
-    directions: 1,
-    defaultAnimation: 'default',
-    fallbackTier: 'vector25d',
-  },
-  {
-    id: 'arena_pillar_kit',
-    label: 'Arena Pillar & Arch Kit',
-    category: 'prop',
-    assetPath: './assets/entities/arena_pillar_kit',
-    frameSize: 256,
-    directions: 1,
-    defaultAnimation: 'default',
-    fallbackTier: 'vector25d',
-  },
-] as const;
+export {
+  FLAGSHIP_ENTITY_ATLASES,
+  getEntityAtlasSpec,
+  matchFlagshipAtlasIdForBoss,
+  summarizeFlagshipAtlases,
+  type EntityAtlasCategory,
+  type EntityAtlasSpec,
+  type FlagshipAtlasSummary,
+};
 
 const bundleCache = new Map<string, SyncedAssetBundle | null>();
 const inflightLoads = new Map<string, Promise<SyncedAssetBundle | null>>();
-
-export function getEntityAtlasSpec(id: string): EntityAtlasSpec | undefined {
-  const key = id.trim().toLowerCase();
-  return FLAGSHIP_ENTITY_ATLASES.find((spec) => spec.id === key);
-}
 
 /**
  * Non-blocking cached loader for optional Tier 3/4 exported bundles.
@@ -176,4 +73,20 @@ export function getCachedEntityAtlas(id: string): SyncedAssetBundle | null {
 export function clearEntityAtlasCache(): void {
   bundleCache.clear();
   inflightLoads.clear();
+}
+
+export function getFlagshipAtlasSummary(): FlagshipAtlasSummary {
+  const loadedState = new Map<string, boolean>();
+  for (const [id, bundle] of bundleCache.entries()) {
+    loadedState.set(id, Boolean(bundle));
+  }
+  return summarizeFlagshipAtlases(FLAGSHIP_ENTITY_ATLASES, loadedState);
+}
+
+export async function preloadFlagshipAtlasBatch(ids?: readonly string[]): Promise<number> {
+  const targets = ids
+    ? ids.map((id) => getEntityAtlasSpec(id)?.id).filter((x): x is string => Boolean(x))
+    : FLAGSHIP_ENTITY_ATLASES.map((s) => s.id);
+  const results = await Promise.all(targets.map((id) => tryLoadEntityAtlas(id)));
+  return results.filter(Boolean).length;
 }

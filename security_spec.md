@@ -33,3 +33,19 @@
 10. **Implausible Kill-Rate Cheat**: Create `survivalRuns/run1` with `elapsedSeconds: 5, kills: 5000` -> `PERMISSION_DENIED`.
 11. **Orphaned Run Without Player Profile**: Create `survivalRuns/run1` when `players/uid1` does not exist after write -> `PERMISSION_DENIED`.
 12. **Unbounded Scrape Query**: List `players` or `survivalRuns` with `limit > 50` or no `limit` -> `PERMISSION_DENIED`.
+
+## 3. Cloud Save Slot (`/playerSaves/{playerId}`) Invariants & Red-Team Payloads
+1. **Strict Owner-Only Privacy**:
+   - `get`, `create`, `update`, and `delete` require `isOwner(playerId)` (`request.auth != null && request.auth.token.email_verified == true && request.auth.uid == playerId`) and `isValidId(playerId)`.
+   - `list` is explicitly denied (`allow list: if false;`) to prevent any account enumeration or scraping.
+2. **Native Bounded Maps & Lists (Zero JSON Strings, Zero Shadow Fields)**:
+   - `create` enforces `keys().hasAll(...)` and `keys().hasOnly(...)` on all 13 top-level keys plus sub-map size bounds (`records <= 40`, `bossCompendium.defeatedIds <= 400`, `bossCompendium.defeatedKills <= 400`, `rhythmScores <= 120`, `vectormon <= 32`, `vampireSurvivors <= 20`, `settings <= 16`, `extraModes <= 10`).
+   - `update` runs `isValidCloudSave(incoming(), playerId)` AND action-based `affectedKeys().hasOnly(...)` allowlist, keeping `uid` and `createdAt` immutable and enforcing `updatedAt == request.time`.
+3. **Adversarial Cloud Save Tests (Must Return `PERMISSION_DENIED`)**:
+   - Cross-user `get` or `update` on `/playerSaves/otherUid` -> `PERMISSION_DENIED`.
+   - `list` query against `/playerSaves` -> `PERMISSION_DENIED`.
+   - `create` with unverified email (`email_verified: false`) -> `PERMISSION_DENIED`.
+   - `create` with shadow field (`isAdmin: true` or `email: "a@b.com"`) -> `PERMISSION_DENIED`.
+   - `create` with wrong `schemaVersion: 99` or oversized `defeatedIds` (> 400) -> `PERMISSION_DENIED`.
+   - `update` attempting to mutate `uid` or `createdAt`, or forged `updatedAt != request.time` -> `PERMISSION_DENIED`.
+

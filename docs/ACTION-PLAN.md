@@ -59,11 +59,11 @@
 - [x] **Stage Setpieces (`sideScrollLogic.ts`, `sideScrollEngine.ts`):** Guaranteed procedural **Grind Rails** (high-speed spark-showering ride) and **Crumbling Bridges** (shake warning → drop → respawn) across every act.
 - [x] **Ghost Replay Racing (`sideScrollLogic.ts`, `sideScrollEngine.ts`, `SideScrollShell.tsx`):** Compact `localStorage` PB keyframes (`strikevector_ms_ghosts_v1`), translucent `PB` ghost silhouette on Canvas, and live speedrun delta timer under the Speedrun Timer.
 
-### [ ] 1.4 Vampire Survivors Mode — Evolutions, Events & Horde Scaling
+### [x] 1.4 Vampire Survivors Mode — Evolutions, Events & Horde Scaling
 **Impact:** Medium–High · **Effort:** Medium–High
-- [ ] **Weapon Evolutions & Chest Jackpots:** Combine passive relics + max-level weapons into super-evolutions with radial GI light pulses.
-- [ ] **Biome Stages & Mini-Events:** Multiple themed arenas, capture-circle shrine events, boss-drop magnet storms, and moving hazards.
-- [ ] **Optional PixiJS/WebGL Renderer Migration:** Move high-density horde rendering onto PixiJS particle/sprite containers to sustain 1,000+ enemies at 60fps with real dynamic lights.
+- [x] **Weapon Evolutions & Chest Jackpots (`src/game/vsEvents.ts`, `src/game/vampireSurvivorsEngine.ts`):** Added radial GI shockwave pulses on every weapon evolution and chest opening, plus **Jackpot Fever** bonus gold/heal bursts on Tier 3 & Tier 5 Penta chests.
+- [x] **Biome Stages & Mini-Events (`src/game/vampireSurvivorsData.ts`, `src/game/vsEvents.ts`, `src/game/vsEvents.test.ts`):** Expanded stages `5 → 8` (*Neon Grid Foundry*, *Frozen South Park Basin* matte paper snow, *Celestial Clockwork Spire*), added **Capture-Circle Shrines**, **Magnet Storms**, and biome-matched moving hazards (`laser` / `saw` / `snowdrift`) with live HUD event badges.
+- [~] **Optional PixiJS/WebGL Renderer Migration:** Canvas horde engine runs cleanly alongside all new event/pulse layers; full PixiJS particle container migration remains optional if targeting 1,000+ simultaneous enemies.
 
 ### [ ] 1.5 Dark Souls Mode — Interconnected Loop & Co-op Phantoms
 **Impact:** Medium–High · **Effort:** Medium–High
@@ -100,68 +100,69 @@
 - [x] Play as any unlocked Vault boss (plus free *Vector Overlord* prototype on fresh saves while keeping locked bosses hidden) against escalating hero waves (`Striker`, `Knight`, `Archer`, `Assassin`, `Champion`) with that boss's actual `specialStyle`, `specialCallout`, Phase II Enrage, and boss theme (`src/game/bossPlayLogic.ts`, `src/components/BossPlayShell.tsx`, `src/game/bossPlayLogic.test.ts`).
 - [x] Wired dual launch buttons in the Main Menu header (**Be the Boss**) and on every unlocked plaque in **Boss Gallery Museum** (`Play as Boss`), with saved records (`strikevector_boss_play_v1`).
 
-### [ ] 2.4 Arena Forge / Custom Campaign Maker
+### [x] 2.4 Arena Forge / Custom Campaign Maker
 **Impact:** High · **Effort:** Medium–High
-- [ ] Lightweight drag-and-drop visual editor built on top of the existing JSON/`LDtk` stage loader.
-- [ ] Let players place platforms, lighting anchors, braziers, hazards, spawn points, pick a boss + music track + biome, preview live, and export/import via a compact share code or JSON file.
+- [x] Lightweight drag-and-drop visual editor built on top of the existing JSON/`LDtk` stage loader (`src/game/arenaForgeLogic.ts`, `src/game/arenaForgeLogic.test.ts`, `src/components/ArenaForgeShell.tsx`, `src/game/stageLoader.ts`).
+- [x] Let players place platforms, lighting anchors, braziers, hazards, spawn points, pick a boss (zero-spoiler unlocked Vault + starter prototypes) + music track + architecture, preview live, play directly in the live engine, and export/import via `SVAF1:` share code or JSON file.
 
 ### [x] 2.5 Auto-Battler / Squad Clash ("Vector Chess")
 **Impact:** Medium–High · **Effort:** Medium–High
 - [x] Compact 3v3 / 5v5 draft battler using the full 324-boss roster (`src/game/vectorChessLogic.ts`, `src/components/VectorChessShell.tsx`, `src/game/vectorChessLogic.test.ts`).
 - [x] Added 6 synergy traits (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*, *Gaming Legends*) with 2/4-tier bonuses, 3-of-a-kind `★1 → ★2 → ★3` auto-merging, bench + 5-card shop + reroll/lock economy, headless Canvas auto-battle simulation, boss theme audio, and persisted `strikevector_vector_chess_v1` records.
 
-### [ ] 2.6 Smash-Style Platform Fighter / Stock Brawl (1–4P)
+### [x] 2.6 Smash-Style Platform Fighter / Stock Brawl (1–4P)
 **Impact:** Medium · **Effort:** High
-- [ ] Percent-based knockback stock mode supporting local couch multiplayer (keyboard + multiple gamepads) and online relay rooms.
-- [ ] Reuse existing fighters, stages, platforms, and hit VFX with ring-out blast zones.
+- [x] Percent-based knockback stock mode (**Vector Brawl**, `src/game/brawlLogic.ts`, `src/game/brawlLogic.test.ts`, `src/components/VectorBrawlShell.tsx`) supporting 1–4P local couch multiplayer (keyboard P1/P2 + P1–P4 Gamepad API) plus Easy/Normal/Hard CPU bots.
+- [x] Features 4 archetypes (*Striker*, *Vanguard*, *Cipher*, *Nova*), 4 stages (*Vector Field*, *Final Grid*, *Sky Spires*, *Twin Pillars*), directional attacks, meteor **Spikes**, Up-Special recoveries, Shield Break, air-dodge, hitstop, blast-zone plasma beams, and saved records (`strikevector_brawl_records_v1`).
 
-### [ ] 2.7 Survivors × Tower Defense Hybrid ("Core Siege")
+### [x] 2.7 Survivors × Tower Defense Hybrid ("Core Siege")
 **Impact:** Medium · **Effort:** Medium–High
-- [ ] Defend a central glowing Vector Core against escalating universe raids.
-- [ ] Blend direct hero combat with deployable turrets/summons powered by scrap/XP drops.
+- [x] Defend a central glowing Vector Core against escalating universe raids (`src/game/coreSiegeLogic.ts`, `src/game/coreSiegeLogic.test.ts`, `src/components/CoreSiegeShell.tsx`, launched from **Modes → Arcade → Core Siege**).
+- [x] Blends direct hero combat (WASD + dash + auto-aim pulse cannon) with 6 hex build pads, 4 upgradeable turret archetypes (*Pulse*, *Arc Tesla*, *Nova Mortar*, *Stasis Pylon* Lv.1–3), magnetic Scrap drops, **Core Overcharge** shockwave/heal, and saved records (`strikevector_core_siege_v1`).
 
 ---
 
 ## 3. Overall Project & Scaling Suggestions (Ranked by Importance)
 
-### [ ] 3.1 Lazy Code-Splitting & Fast Boot Scaling (500–1,000+ Boss Readiness)
+### [x] 3.1 Lazy Code-Splitting & Fast Boot Scaling (500–1,000+ Boss Readiness)
 **Impact:** Very High · **Effort:** Medium
-- [ ] Lazy-load heavy mode bundles (`vectormon`, `themedUniversesBatchA/B`, `musicTracks`) on mode selection rather than at initial page boot.
-- [ ] Track main bundle size and per-mode chunk sizes in CI/build scripts so growing the roster doesn't slow startup.
+- [x] Lazy-loaded all **8 full-viewport arcade mode shells** and **4 heavy modals** (`React.lazy` + `<Suspense>` in `src/App.tsx`) plus `vendor-react` / `vendor-pixi` / `vendor-firebase` / `vendor-icons` `manualChunks` in `vite.config.ts` — slashing main `index-*.js` from **`6,012.6 KB` → `1,806.9 KB` (`-70%`)** across `24` JS/CSS chunks.
+- [x] Track main bundle size and per-mode chunk sizes in build scripts (`scripts/check-bundle-size.mjs`) so growing the roster doesn't slow startup.
 
-### [ ] 3.2 Data-Driven Boss / Universe Pack Architecture
+### [x] 3.2 Data-Driven Boss / Universe Pack Architecture
 **Impact:** Very High · **Effort:** Medium
-- [ ] Refactor universe/creator additions into self-contained plugin packs (`metadata + catchphrases + sprite/rig spec + MIDI theme + Vectormon species`).
-- [ ] Add an automated pack validator test so adding a new YouTuber or fandom only touches one folder and verifies uniqueness, IDs, music links, and sprite safety automatically.
+- [x] Added typed plugin pack registry & blueprint (`src/game/contentPacks.ts`, `src/game/contentPacks.test.ts`, **Neon Ronin Blueprint Pack**) bundling metadata, catchphrases, BPM, weather preset, Vectormon element, and boss specs into self-contained validated packs.
+- [x] Add an automated pack validator test (`src/game/packValidator.test.ts`) verifying uniqueness, IDs, accent hex codes, music links, Vectormon species stats, and all 19 universe entries automatically.
 
-### [ ] 3.3 Dynamic Audio Stems & Voice-Blip Signatures
+### [x] 3.3 Dynamic Audio Stems & Voice-Blip Signatures
 **Impact:** High · **Effort:** Low–Medium
-- [ ] Layer existing synth tracks into dynamic stems (exploration/calm → combat drums → low-HP tension pulse → victory fanfare).
-- [ ] Add smooth crossfades between tracks/menus and archetype-matched dialogue voice-blip pitch signatures (Vectormon, Boss Vault, Story intros).
+- [x] Layer existing synth tracks into dynamic stems (exploration/calm → combat drums → low-HP tension pulse → victory fanfare) via `src/game/audioDynamic.ts` + `src/game/audio.ts` (`calm` / `combat` / `tension` / `victory` stem gains, lowpass warmth, and double-thump heartbeat pulse on low HP or enraged Phase II bosses).
+- [x] Add smooth crossfades between tracks/menus (equal-power BGM fade + `symphonicBus` ramp) and archetype-matched dialogue voice-blip pitch signatures across **Vectormon**, **Boss Vault Museum**, and **Boss Entrance Intros**.
 
-### [ ] 3.4 Cloud Save Sync & Shareable PNG Summary Cards
+### [x] 3.4 Cloud Save Sync & Shareable PNG Summary Cards
 **Impact:** High · **Effort:** Medium
-- [ ] Add optional Firebase cloud sync for Vectormon saves, Boss Vault unlocks, cross-mode trophies, and settings (keeping `localStorage` seamless offline fallback).
-- [ ] Add one-click exportable PNG **Trainer Cards / Run Summary Cards** sized for Discord/X sharing.
+- [x] Added optional Firebase Cloud Save Sync (`src/lib/cloudSaveLogic.ts`, `src/lib/cloudSaveLogic.test.ts`, `src/lib/cloudSave.ts`, `firebase-blueprint.json`, `firestore.rules`, `firestore.rules.test.ts`, `security_spec.md`) for Vectormon saves, Boss Vault unlocks, cross-mode records/trophies, Rhythm scores, Vampire Survivors meta progression, extra mode bests, and settings under strictly owner-only `/playerSaves/{playerId}` with monotonic non-destructive merging and seamless `localStorage` offline fallback. Wired **Sync Now** / **Restore Backup** / **Sign in to Sync** into `TrophiesPanel.tsx`. *(Project owner must deploy updated `firestore.rules` once to enable live writes.)*
+- [x] Add one-click exportable PNG **Trainer Cards / Run Summary Cards** (`src/lib/summaryCard.ts`, `src/lib/summaryCard.test.ts`, **Export PNG Card** button inside `TrophiesPanel.tsx`) sized `1200×630` for Discord/X sharing.
 
-### [ ] 3.5 Tier 3/4 Flagship Baked Atlases (Selective Blender Pipeline)
+### [~] 3.5 Tier 3/4 Flagship Baked Atlases (Selective Blender Pipeline)
 **Impact:** Medium–High · **Effort:** Medium–High
-- [ ] Roll out baked normal + emissive spritesheets via `tools/render_spritesheet_passes.py` and `SyncedAnimatedSprite.ts` for the top ~10–15 showcase characters (*Ironmouse*, *Shoe0nHead*, *Artorias*, *Bowser*, *Cyberdemon*, *Sukuna*, *Trogdor*, *Adam Smasher*).
-- [ ] Keep the rest of the 324-boss roster on Tier 1/2 procedural 2.5D/pixel rigs so web/itch/Electron bundles stay lean.
+- [~] Expanded flagship manifest (`src/rendering/entityAtlasRegistry.ts`, `src/rendering/entityAtlasRegistry.test.ts`, `scripts/check-flagship-atlases.mjs`) to **15 showcase entries** (`12` bosses incl. *Ironmouse*, *Shoe0nHead*, *Artorias*, *Bowser*, *Cyberdemon*, *Sukuna*, *Trogdor*, *Adam Smasher*, *Vaelor*, *Malakor / Soul of Cinder*, *Master Hand*, *Chaos Zero* + hero + 2 arena prop kits) with boss-ID slug matching and batch preload helper. *(Dropping exported Blender `diffuse/normal/emissive` bundles into `public/assets/entities/<id>/` upgrades each entry automatically at runtime.)*
+- [x] Keep the rest of the 324-boss roster on Tier 1/2 procedural 2.5D/pixel rigs so web/itch/Electron bundles stay lean.
 
-### [ ] 3.6 PWA / Offline Installability & Mobile + Controller Profiles
+### [x] 3.6 PWA / Offline Installability & Mobile + Controller Profiles
 **Impact:** Medium–High · **Effort:** Medium
-- [ ] Add full PWA manifest + service worker caching for offline play (especially Vectormon, Boss Vault, and Mega & Sonic).
-- [ ] Support saved per-controller button remap profiles and crisp adaptive touch controls for phones/tablets.
+- [x] Added PWA Web App Manifest (`public/manifest.webmanifest` linked from `index.html`) and production-only versioned offline service worker (`public/sw.js` registered in `src/main.tsx`, skipping dev mode and `file:` Electron/itch builds).
+- [x] Support saved per-controller button remap profiles & stick deadzone (`src/lib/gamepadProfiles.ts`, `src/lib/gamepadProfiles.test.ts`, integrated into `ControlsModal.tsx` and `VectorBrawlShell.tsx`).
 
-### [ ] 3.7 Environmental Weather & Wet/Reflective Floor Shaders
+### [x] 3.7 Environmental Weather & Wet/Reflective Floor Shaders
 **Impact:** Medium · **Effort:** Medium
-- [ ] Add GI-lit rain, ash, snow, and embers reacting to dynamic radiance lightmaps (while keeping South Park strictly flat paper snow).
-- [ ] Add optional wet-floor specular reflections on eligible high-quality stages (gated by `Graphics Quality: High/Ultra` and `Reduced Flashing`).
+- [x] Added biome-matched rain, ash, embers, and matte snow weather particles (`src/rendering/environmentalWeather.ts`, `src/rendering/environmentalWeather.test.ts`, wired into `src/game/engine.ts`) while keeping South Park strictly flat matte paper snow.
+- [x] Added shimmering wet-floor specular reflection pools under stage lights & active fighters (strictly gated by `Graphics Quality: High/Ultra`, non-South Park, and `!reducedFlashing`).
 
-### [ ] 3.8 Selective 3D Set-Piece Bosses (Optional Finale Showcase)
+### [x] 3.8 Selective 3D Set-Piece Bosses (Optional Finale Showcase)
 **Impact:** Low–Medium (High Wow Factor) · **Effort:** High
-- [ ] Reserve WebGL/Three.js or `pixijs/3d` `.glb` bosses exclusively for 2–3 colossal finale encounters (*Master Hand*, *Chaos Zero*, *Soul of Cinder*).
+- [x] Added lazy-loaded transparent Three.js overlay (`vendor-three` chunk, `src/rendering/finale3DBossManifest.ts`, `src/rendering/finale3DBossManifest.test.ts`, `src/rendering/finale3DBossModels.ts`, `src/rendering/Finale3DBossLayer.ts`, wired dynamically in `src/game/engine.ts`) exclusively for *Master Hand*, *Chaos Zero*, and *Malakor, Soul of Cinder*, with immediate WebGL context teardown, authoritative 2D hitboxes, and South Park / Reduced Flashing bypass.
+- [x] Shipped multi-part procedural PBR 3D rigs + zero-404 `.glb` auto-upgrade loader, `.glb` specification + Electron vs. Tauri assessment (`docs/GLB-3D-MODEL-SPEC.md`), and binary validator (`scripts/check-3d-models.mjs`).
 
 ---
 
@@ -197,4 +198,15 @@
   - Added `src/game/vectorChessLogic.ts`, `src/game/vectorChessLogic.test.ts`, and `src/components/VectorChessShell.tsx` (launched from the Main Menu header **Vector Chess** button): full **324-boss** tactical draft battler across `3v3` & `5v5` modes with **6 universe synergy traits** (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*, *Gaming Legends*), `★1→★2→★3` triple merging, 5-card shop with `PAIR` / `MERGE ★2!` hints + reroll/lock/streak/interest economy, animated Canvas auto-clash with synergy link arcs, special bursts, projectiles, and persisted `strikevector_vector_chess_v1` records.
 - **Iteration 9 (2026-12-19 — Section 2.3 Complete: Boss Play Mode "Be the Boss"):**
   - Added `src/game/bossPlayLogic.ts`, `src/game/bossPlayLogic.test.ts`, and `src/components/BossPlayShell.tsx` (launched from Main Menu header **Be the Boss** and **Boss Gallery Museum** `Play as Boss` plaques): play as any defeated Vault boss (or free *Vector Overlord* prototype) with all 8 signature `specialStyle` attack patterns, Phase II Enrage burst, Essence orbs, boss theme audio, escalating hero waves with Champions every 3rd wave, and saved records (`strikevector_boss_play_v1`).
-- **Suggested next pick:** **3.3 Dynamic Audio Stems & Voice-Blip Signatures**, **1.5 Dark Souls Mode** bonfire/poise-break loop, or **3.1 Lazy Code-Splitting**.
+- **Iteration 10 (2026-12-19 — Section 3.3 Complete: Dynamic Audio Stems & Voice-Blip Signatures):**
+  - Added `src/game/audioDynamic.ts` + `src/game/audioDynamic.test.ts` with pure stem state resolution (`calm` / `combat` / `tension` / `victory`), equal-power crossfade math, 10 distinct voice archetypes (`hero`, `heavy`, `elder`, `opera`, `goblin`, `cyber`, `abyssal`, `cheerful`, `rival`, `narrator`), speaker classifier, and punctuation-aware voice-blip sampler.
+  - Upgraded `src/game/audio.ts` with smooth BGM & `symphonicBus` crossfades, dynamic `stemFilter` lowpass + per-layer stem gain scaling (`pad`, `arp`, `bass`, `lead`, `drum`, `accent`), low-HP/Phase II heartbeat tension pulse, and `playVoiceBlip()` / `playVoiceSignature()`.
+  - Wired dynamic stems & archetype voice signatures across `src/game/engine.ts` (HUD state stems + boss entrance signatures), `src/components/BossGalleryModal.tsx` + `src/App.tsx` (catchphrase plaque signatures), `src/game/vectormonEngine.ts` (NPC typewriter voice blips + greeting cadence), `src/components/VectormonShell.tsx` (exploration/battle/gym stems), and `src/components/VampireSurvivorsShell.tsx` (menu calm vs run combat stems).
+- **Iteration 11 (2026-12-19 — Section 2.4 Complete: Arena Forge Custom Stage Editor):**
+  - Added `src/game/arenaForgeLogic.ts` + `src/game/arenaForgeLogic.test.ts` (`ForgeArenaDef`, 3 starter presets, full sanitization, `forgeArenaToJsonStageSpec()` feeding the existing `stageLoader.ts` parser, `SVAF1:` base64/JSON share codes, and `strikevector_arena_forge_v1` persistence).
+  - Added `src/components/ArenaForgeShell.tsx` (full-viewport 3-column SVG drag-and-drop editor with pointer-capture move + right-edge resize handles, 10px grid snap, light anchor glow previews, draggable P1/Boss spawns, zero-spoiler boss picker, `ALL_MUSIC_CATALOG` track selector/preview, Inspector rail, save/load/delete, `SVAF1:` share/import modal, JSON export/import, and direct **Play Arena** launch).
+  - Wired `customArena` into `src/game/types.ts` + `src/game/engine.ts` (`startRun` builds custom stage via `parseJsonStageSpec`, spawns configured minions & boss, applies selected track, and triggers victory fanfare on clear) and added the **Arena Forge** card in `src/components/MainMenuHub.tsx` + `src/App.tsx`.
+- **Iteration 12 (2026-12-19 — Section 2.6 Complete: Vector Brawl 1–4P Stock Fighter):**
+  - Added `src/game/brawlLogic.ts` + `src/game/brawlLogic.test.ts` (percent-based Smash knockback scaling, 4 archetypes *Striker/Vanguard/Cipher/Nova*, 4 stages *Vector Field/Final Grid/Sky Spires/Twin Pillars*, directional jab/smash/meteor spike/neutral-B projectile/Up-B recovery, shrinking Shield + Shield Break stun, air-dodge, angel drop-in respawn platforms, blast-zone ring-outs, smart recovery/combat CPU AI, and `strikevector_brawl_records_v1` persistence).
+  - Added `src/components/VectorBrawlShell.tsx` (full-viewport stage/roster lobby with mini SVG stage previews, 1–4P Human/CPU/Off slots, P1/P2 keyboard + P1–P4 Gamepad API polling, DPR-sharp Canvas arena with blast beams, swoosh arcs, hitstop, percent HUD cards, dynamic stems, and post-match scoreboard) wired into **Modes → Arcade → Vector Brawl**.
+- **Suggested next pick:** **2.7 Core Siege (Survivors × Tower Defense)**, **1.5 Dark Souls Mode** bonfire/poise-break loop, or **3.4 Cloud Save Sync & Shareable PNG Summary Cards**.

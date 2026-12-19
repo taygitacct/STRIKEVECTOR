@@ -196,6 +196,98 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidBossCompendiumMap(comp) {
+      return comp is map &&
+        comp.keys().hasAll(['selectedAvatarBossId', 'defeatedIds', 'defeatedKills', 'menuEasterEggs']) &&
+        comp.keys().hasOnly(['selectedAvatarBossId', 'defeatedIds', 'defeatedKills', 'menuEasterEggs']) &&
+        (
+          comp.selectedAvatarBossId == null ||
+          (comp.selectedAvatarBossId is string && comp.selectedAvatarBossId.size() <= 128)
+        ) &&
+        comp.defeatedIds is list &&
+        comp.defeatedIds.size() <= 400 &&
+        (comp.defeatedIds.size() == 0 || comp.defeatedIds[0] is string) &&
+        comp.defeatedKills is map &&
+        comp.defeatedKills.size() <= 400 &&
+        comp.menuEasterEggs is list &&
+        comp.menuEasterEggs.size() <= 16 &&
+        (comp.menuEasterEggs.size() == 0 || comp.menuEasterEggs[0] is string);
+    }
+
+    function isValidCloudSave(data, playerId) {
+      return data.keys().hasAll([
+          'uid',
+          'schemaVersion',
+          'callsign',
+          'clientUpdatedAtMs',
+          'records',
+          'bossCompendium',
+          'rhythmScores',
+          'vectormon',
+          'vampireSurvivors',
+          'settings',
+          'extraModes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'schemaVersion',
+          'callsign',
+          'clientUpdatedAtMs',
+          'records',
+          'bossCompendium',
+          'rhythmScores',
+          'vectormon',
+          'vampireSurvivors',
+          'settings',
+          'extraModes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == playerId &&
+        data.uid == request.auth.uid &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 1 &&
+        isValidNickname(data.callsign) &&
+        isBoundedInt(data.clientUpdatedAtMs, 0, 9999999999999) &&
+        data.records is map &&
+        data.records.size() <= 40 &&
+        isValidBossCompendiumMap(data.bossCompendium) &&
+        data.rhythmScores is map &&
+        data.rhythmScores.size() <= 120 &&
+        data.vectormon is map &&
+        data.vectormon.size() <= 32 &&
+        data.vampireSurvivors is map &&
+        data.vampireSurvivors.size() <= 20 &&
+        data.settings is map &&
+        data.settings.size() <= 16 &&
+        data.extraModes is map &&
+        data.extraModes.size() <= 10 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSaveUpdate(data, oldData) {
+      return data.uid == oldData.uid &&
+        data.createdAt == oldData.createdAt &&
+        data.updatedAt == request.time &&
+        data.diff(oldData).affectedKeys().hasOnly([
+          'schemaVersion',
+          'callsign',
+          'clientUpdatedAtMs',
+          'records',
+          'bossCompendium',
+          'rhythmScores',
+          'vectormon',
+          'vampireSurvivors',
+          'settings',
+          'extraModes',
+          'updatedAt'
+        ]);
+    }
+
     match /players/{playerId} {
       allow get: if isValidId(playerId);
       allow list: if isBoundedListQuery();
@@ -208,6 +300,21 @@ service cloud.firestore {
         isValidPlayerProfile(incoming(), playerId) &&
         isValidPlayerUpdate(incoming(), existing());
       allow delete: if false;
+    }
+
+    match /playerSaves/{playerId} {
+      allow get: if isOwner(playerId) && isValidId(playerId);
+      allow list: if false;
+      allow create: if isOwner(playerId) &&
+        isValidId(playerId) &&
+        isValidCloudSave(incoming(), playerId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(playerId) &&
+        isValidId(playerId) &&
+        isValidCloudSave(incoming(), playerId) &&
+        isValidCloudSaveUpdate(incoming(), existing());
+      allow delete: if isOwner(playerId) && isValidId(playerId);
     }
 
     match /survivalRuns/{runId} {

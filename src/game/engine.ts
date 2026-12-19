@@ -21,6 +21,7 @@ import { RenderLayers } from '../rendering/RenderLayers';
 import { StageRenderer } from '../rendering/StageRenderer';
 import type { RigChannelSink } from '../rendering/vector25d';
 import { AudioEngine } from './audio';
+import { computeStemState } from './audioDynamic';
 import {
   formatKeyCode,
   isKeySetDown,
@@ -31,9 +32,15 @@ import {
   type KeyBindings,
 } from './keyBindings';
 import {
+  ALL_MUSIC_CATALOG,
   stepBankCatalog,
   stepGlobalCatalog,
 } from './musicCatalog';
+import {
+  FORGE_STARTER_BOSSES,
+  forgeArenaToJsonStageSpec,
+} from './arenaForgeLogic';
+import { parseJsonStageSpec } from './stageLoader';
 import type { MusicThemeId } from './musicTracks';
 import {
   CREATOR_BOSSES,
@@ -130,6 +137,11 @@ import {
 import { StatsManager } from './stats';
 import { commitRunRecords } from './storage';
 import {
+  resolveActiveFinale3DBoss,
+  type Finale3DBossId,
+} from '../rendering/finale3DBossManifest';
+import type { Finale3DBossLayer } from '../rendering/Finale3DBossLayer';
+import {
   computePlayerPowerScore,
   getTransformSpecByTier,
   resolveTransformTierFromPower,
@@ -153,6 +165,17 @@ import type {
   OnlineMatchSnapshot,
   OnlinePlayerInputPayload,
 } from '../shared/multiplayer-types';
+import {
+  createWeatherParticles,
+  drawWeatherParticles,
+  drawWetFloorReflections,
+  getWeatherParticleCount,
+  resolveStageWeather,
+  shouldEnableWetFloorReflections,
+  stepWeatherParticles,
+  type EnvironmentalWeatherKind,
+  type EnvironmentalWeatherParticle,
+} from '../rendering/environmentalWeather';
 import type {
   DraftPromptState,
   EnemyArchetype,
@@ -554,6 +577,12 @@ export class StickFighterEngine {
     alpha: number;
     phase: number;
   }[] = [];
+  private envWeatherKind: EnvironmentalWeatherKind = 'none';
+  private envWeatherParticles: EnvironmentalWeatherParticle[] = [];
+  private finale3DLayer: Finale3DBossLayer | null = null;
+  private finale3DLoadPromise: Promise<void> | null = null;
+  private finale3DLoadFailed = false;
+  private finale3DRenderedBossEntityId: number | null = null;
   private digitalRainColumns: {
     x: number;
     y: number;
@@ -632,6 +661,7 @@ export class StickFighterEngine {
   private evolvedSynergies: string[] = [];
   private stageProps: StageProp[] = [];
   private floorDecals: FloorDecal[] = [];
+  private customArenaActive = false;
   private spCutoutProps: PaperCutoutProp[] = [];
   private lastSpBubble = '';
   private mirrorSpawnedThisWave = false;
@@ -734,6 +764,9 @@ export class StickFighterEngine {
       this.seedAmbientParticles();
     }
     this.mmtmSprite.visible = !enabled && this.mmtmEnabled && Boolean(this.mmtmCanvas);
+    if (enabled) {
+      this.disposeFinale3DLayer();
+    }
     if (this.app) {
       this.app.canvas.style.filter = enabled ? 'brightness(0.76) saturate(0.72)' : '';
       this.drawStaticArena();
@@ -924,6 +957,7 @@ export class StickFighterEngine {
   public setMenuMusicMode(menuTab: string): void {
     if (this.gameState !== 'TITLE_MENU') return;
     if (this.menuJukeboxActive) return;
+    this.audio.setAudioStemState('calm');
     this.audio.setBossThemeOverride(null);
     if (menuTab === 'dark_souls') {
       this.audio.setMusicTheme('symphonic', 1, this.musicTrackIndex);
@@ -1172,6 +1206,7 @@ export class StickFighterEngine {
       this.lightingPipeline.destroy();
       this.lightingPipeline = null;
     }
+    this.disposeFinale3DLayer();
     this.combatJuice.destroy();
     this.rigChannelSink = null;
     this.stageRenderer.destroy();
@@ -1180,6 +1215,80 @@ export class StickFighterEngine {
       this.app.destroy(true, { children: true });
       this.app = null;
     }
+  }
+
+  private disposeFinale3DLayer(): void {
+    this.finale3DRenderedBossEntityId = null;
+    if (this.finale3DLayer) {
+      this.finale3DLayer.dispose();
+      this.finale3DLayer = null;
+    }
+  }
+
+  private ensureFinale3DLayerLoading(): void {
+    if (this.finale3DLayer || this.finale3DLoadPromise || this.finale3DLoadFailed || this.destroyed) {
+      return;
+    }
+    this.finale3DLoadPromise = import('../rendering/Finale3DBossLayer')
+      .then((mod) => {
+        if (this.destroyed || this.reducedFlashing) return;
+        const pos = window.getComputedStyle(this.container).position;
+        if (pos === 'static') {
+          this.container.style.position = 'relative';
+        }
+        this.finale3DLayer = new mod.Finale3DBossLayer(this.container);
+      })
+      .catch(() => {
+        this.finale3DLoadFailed = true;
+      })
+      .finally(() => {
+        this.finale3DLoadPromise = null;
+      });
+  }
+
+  private syncFinale3DOverlay(dt: number, isSp: boolean): void {
+    const boss =
+      this.gameState === 'PLAYING' || this.gameState === 'PAUSED'
+        ? this.enemies.find((e) => e.archetype === 'boss') ?? null
+        : null;
+    const boss3dId: Finale3DBossId | null = boss
+      ? resolveActiveFinale3DBoss({
+          bossId: boss.catalogBossId ?? boss.bossProfile?.id ?? boss.themedSpec?.id ?? null,
+          bossName: boss.name,
+          isSouthPark: isSp,
+          reducedFlashing: this.reducedFlashing,
+        })
+      : null;
+
+    if (!boss || !boss3dId || !this.app) {
+      this.disposeFinale3DLayer();
+      return;
+    }
+
+    if (!this.finale3DLayer) {
+      this.finale3DRenderedBossEntityId = null;
+      this.ensureFinale3DLayerLoading();
+      return;
+    }
+
+    const screenPt = this.worldToScreen(boss.x, boss.y);
+    const screenScale = Math.max(0.4, boss.scale * this.worldContainer.scale.x);
+    this.finale3DLayer.syncAndRender(dt, {
+      bossId: boss3dId,
+      screenX: screenPt.x,
+      screenY: screenPt.y,
+      worldScale: screenScale,
+      facing: boss.facing,
+      action: boss.action,
+      isWindingUp: boss.windupTimer > 0,
+      isHitstun: boss.hitstunTimer > 0,
+      isStaggered: boss.staggerTimer > 0,
+      hitFlash: boss.flashWhiteTimer > 0,
+      hpRatio: boss.maxHp > 0 ? boss.hp / boss.maxHp : 1,
+      viewportWidth: this.app.screen.width,
+      viewportHeight: this.app.screen.height,
+    });
+    this.finale3DRenderedBossEntityId = boss.id;
   }
 
   private isRoguelikeMode(): boolean {
@@ -1520,7 +1629,53 @@ export class StickFighterEngine {
       fl.node.visible = false;
     }
 
-    if (options.mode === 'dark_souls') {
+    this.customArenaActive = Boolean(options.customArena);
+    if (options.customArena) {
+      const ca = options.customArena;
+      const fallbackStage = buildSurvivalStage();
+      this.stage = parseJsonStageSpec(forgeArenaToJsonStageSpec(ca), fallbackStage) ?? fallbackStage;
+      const selectedTrack = ca.musicCatalogId
+        ? ALL_MUSIC_CATALOG.find((t) => t.id === ca.musicCatalogId)
+        : undefined;
+      if (selectedTrack) {
+        if (selectedTrack.theme === 'arcade') {
+          this.audio.playArcadeTrackAtIndex(selectedTrack.trackIndex);
+        } else {
+          this.audio.setMusicTheme(selectedTrack.theme, 1, selectedTrack.trackIndex, false);
+        }
+      } else {
+        this.applyBaseMusicForMode();
+      }
+      const pl = this.createPlayer(
+        1,
+        colors[0] ?? 'cyan',
+        Math.max(70, Math.min(ARENA_WIDTH - 70, ca.playerSpawn.x)),
+        ca.bossSpawn.x >= ca.playerSpawn.x ? 1 : -1,
+        inputs[0] ?? 'keyboard_p1',
+        melees[0] ?? 'sword',
+        rangeds[0] ?? 'dual_handguns',
+      );
+      this.applyBossAvatarToPlayer(pl, this.bossAvatarId);
+      this.players = [pl];
+      this.drawStaticArena();
+      this.waveSpawnQueue = [];
+      for (let i = 0; i < ca.minionCount; i++) {
+        const arch: EnemyArchetype = i % 3 === 1 ? 'rusher' : i % 3 === 2 ? 'brute' : 'striker';
+        this.spawnEnemy(arch);
+      }
+      this.spawnEnemy('boss', {
+        x: Math.max(90, Math.min(ARENA_WIDTH - 90, ca.bossSpawn.x)),
+        y: this.stage.floorY,
+        forgeBossId: ca.bossId,
+      });
+      this.spawnFloatingText(
+        ARENA_WIDTH * 0.5,
+        ARENA_HEIGHT * 0.28,
+        ca.name.toUpperCase(),
+        this.stage.palette.accent,
+        34,
+      );
+    } else if (options.mode === 'dark_souls') {
       this.stage = buildDarkSoulsStage(1);
       const p1 = this.createPlayer(
         1,
@@ -3219,7 +3374,10 @@ export class StickFighterEngine {
     }
   }
 
-  private spawnEnemy(archetype: EnemyArchetype): void {
+  private spawnEnemy(
+    archetype: EnemyArchetype,
+    spawnOpts?: { x?: number; y?: number; forgeBossId?: string },
+  ): void {
     const coopScale = 1 + Math.max(0, this.players.length - 1) * 0.24;
     const curse = this.getTeamCurse();
     const diffCfg = getDifficultyConfig(this.difficulty);
@@ -3239,15 +3397,19 @@ export class StickFighterEngine {
 
     const side = Math.random() < 0.5 ? -1 : 1;
     const spawnX =
-      this.mode === 'dark_souls'
-        ? ARENA_WIDTH * 0.72 + Math.random() * 140
-        : side < 0
-          ? 70 + Math.random() * 140
-          : ARENA_WIDTH - 70 - Math.random() * 140;
+      typeof spawnOpts?.x === 'number' && Number.isFinite(spawnOpts.x)
+        ? spawnOpts.x
+        : this.mode === 'dark_souls'
+          ? ARENA_WIDTH * 0.72 + Math.random() * 140
+          : side < 0
+            ? 70 + Math.random() * 140
+            : ARENA_WIDTH - 70 - Math.random() * 140;
     const spawnY =
-      this.mode === 'dark_souls'
-        ? this.stage.floorY
-        : this.stage.floorY - (Math.random() < 0.3 ? 190 : 0);
+      typeof spawnOpts?.y === 'number' && Number.isFinite(spawnOpts.y)
+        ? spawnOpts.y
+        : this.mode === 'dark_souls'
+          ? this.stage.floorY
+          : this.stage.floorY - (Math.random() < 0.3 ? 190 : 0);
 
     let maxHp = 48;
     let damage = 10;
@@ -3430,7 +3592,72 @@ export class StickFighterEngine {
       glowColor = 0xa855f7;
       name = 'Striker';
     } else if (archetype === 'boss') {
-      if (this.mode === 'dark_souls') {
+      if (spawnOpts?.forgeBossId) {
+        const entry = getBossCatalogEntry(spawnOpts.forgeBossId);
+        const starter = FORGE_STARTER_BOSSES.find((b) => b.id === spawnOpts.forgeBossId);
+        if (entry?.creatorProfile) {
+          bossProfile = entry.creatorProfile;
+          catalogBossId = entry.id;
+        } else if (entry?.southParkSpec) {
+          const sp = entry.southParkSpec;
+          southParkSpec = sp;
+          spSpawnQuote = sp.quote;
+          catalogBossId = sp.id;
+          bossProfile = {
+            id: entry.id,
+            name: sp.name,
+            title: sp.seasonTag,
+            platformTag: 'Arena Forge',
+            accentHex: '#' + sp.accentColor.toString(16).padStart(6, '0'),
+            primaryColor: sp.coatColor,
+            glowColor: sp.accentColor,
+            scale: Math.max(1.28, sp.heightMult),
+            accessory: 'cash_crown',
+            specialStyle: 'goober_bombs',
+            spawnQuote: sp.quote,
+            specialCallout: sp.taunt,
+          };
+        } else if (entry?.universeSpec) {
+          const us = entry.universeSpec;
+          themedSpec = us;
+          catalogBossId = entry.id;
+          bossProfile = {
+            id: entry.id,
+            name: us.name,
+            title: entry.sourceLabel,
+            platformTag: 'Arena Forge',
+            accentHex: us.accentHex,
+            primaryColor: us.primaryColor,
+            glowColor: us.accentColor,
+            scale: Math.max(1.24, us.scale),
+            accessory: 'bald_crown_greatsword',
+            specialStyle: 'sonic_nova',
+            spawnQuote: us.quote,
+            specialCallout: us.taunt ?? `${us.name.toUpperCase()} SURGE!`,
+          };
+        } else {
+          const chosen = starter ?? FORGE_STARTER_BOSSES[0];
+          const hexNum = Number.parseInt(chosen.accentHex.slice(1), 16) || 0xef4444;
+          bossProfile = {
+            id: chosen.id,
+            name: chosen.name,
+            title: chosen.title,
+            platformTag: 'Arena Forge',
+            accentHex: chosen.accentHex,
+            primaryColor: 0x1e293b,
+            glowColor: hexNum,
+            scale: 1.34,
+            accessory: 'kai_crown',
+            specialStyle: 'greatsword_quake',
+            spawnQuote: `${chosen.name} enters the forged arena!`,
+            specialCallout: 'FORGE OVERDRIVE!',
+          };
+        }
+        maxHp = Math.round(420 * scaleFactor);
+        damage = Math.round(24 * dmgScale);
+        speed = 215 * speedCurse;
+        poise = 2;
+      } else if (this.mode === 'dark_souls') {
         const chapter = getDarkSoulsChapterForFloor(this.waveNumber);
         bossProfile = chapter.boss;
         catalogBossId = bossProfile.id;
@@ -3477,10 +3704,12 @@ export class StickFighterEngine {
         speed = 225 * speedCurse;
         poise = 2;
       }
-      scale = bossProfile.scale;
-      color = bossProfile.primaryColor;
-      glowColor = bossProfile.glowColor;
-      name = bossProfile.name;
+      if (bossProfile) {
+        scale = bossProfile.scale;
+        color = bossProfile.primaryColor;
+        glowColor = bossProfile.glowColor;
+        name = bossProfile.name;
+      }
     }
 
     const isBoss = archetype === 'boss';
@@ -3542,6 +3771,8 @@ export class StickFighterEngine {
       this.bossIntroCutsceneTimer = this.bossIntroCutsceneDuration;
       this.bossFocusEnemy = enemy;
       this.audio.playBossEntrance();
+      const voiceName = bossProfile?.name ?? name;
+      this.audio.playVoiceSignature(voiceName, this.mode, 0.72);
       this.addCameraShake(0, 10);
       this.emitRing(spawnX, spawnY - 38, glowColor, 175);
 
@@ -4035,6 +4266,47 @@ export class StickFighterEngine {
       this.digitalRainColumns = [];
     }
 
+    const isSpMode = this.mode === 'south_park' || Boolean(this.stage.isSouthPark);
+    const resolvedWeather = resolveStageWeather(
+      this.mode,
+      isSpMode,
+      Boolean(this.stage.hasSnow),
+    );
+    const effectiveWeather: EnvironmentalWeatherKind =
+      resolvedWeather === 'snow' && this.stage.hasSnow
+        ? 'none'
+        : resolvedWeather === 'rain' && this.stage.hasDigitalRain
+          ? 'none'
+          : resolvedWeather;
+    const targetCount = getWeatherParticleCount(
+      effectiveWeather,
+      this.graphicsQuality,
+      this.reducedFlashing,
+    );
+    if (
+      effectiveWeather !== this.envWeatherKind ||
+      Math.abs(this.envWeatherParticles.length - targetCount) > 6
+    ) {
+      this.envWeatherKind = effectiveWeather;
+      this.envWeatherParticles = createWeatherParticles(
+        effectiveWeather,
+        ARENA_WIDTH,
+        this.stage.floorY,
+        targetCount,
+        this.stage.palette.accent,
+      );
+    }
+    if (this.envWeatherKind !== 'none' && this.envWeatherParticles.length > 0) {
+      stepWeatherParticles(
+        this.envWeatherParticles,
+        this.envWeatherKind,
+        rawDt,
+        this.worldTime,
+        ARENA_WIDTH,
+        this.stage.floorY,
+      );
+    }
+
     if (this.gameState === 'TITLE_MENU') {
       this.tickTitleBackdrop(rawDt);
       if (!this.reducedFlashing) {
@@ -4338,6 +4610,11 @@ export class StickFighterEngine {
     }
 
     if (this.enemies.length === 0) {
+      if (this.customArenaActive) {
+        this.audio.playSymphonicVictory();
+        this.triggerGameOver(true);
+        return;
+      }
       if (this.mode === 'survival' || this.mode === 'coop_survival') {
         this.setupSurvivalWave(this.waveNumber + 1);
       } else if (this.mode === 'dark_souls' && this.gameState === 'PLAYING') {
@@ -7392,6 +7669,15 @@ export class StickFighterEngine {
         g.stroke({ width: pt.size, color: shiftCol, alpha: fade * 0.88, cap: 'round' });
       }
     }
+    if (this.envWeatherKind !== 'none' && this.envWeatherParticles.length > 0) {
+      drawWeatherParticles(
+        g,
+        this.envWeatherParticles,
+        this.envWeatherKind,
+        Boolean(isSp),
+        this.reducedFlashing,
+      );
+    }
     if (this.colorRainParticles.length === 0) return;
     for (const pt of this.colorRainParticles) {
       const alpha = Math.min(1, pt.life / Math.max(0.25, pt.maxLife * 0.35));
@@ -8204,25 +8490,27 @@ export class StickFighterEngine {
       const spFlapX = isSp
         ? computeCardboardFlapOffset(e.hitstunTimer, e.flashWhiteTimer, this.worldTime)
         : 0;
-      updateRigAndDraw(
-        g,
-        trail,
-        e.rig,
-        e.x + spFlapX,
-        e.y,
-        e.facing,
-        effectiveAction,
-        progress,
-        e.runPhase,
-        e.vy,
-        this.worldTime,
-        dt,
-        app,
-        e.flashWhiteTimer > 0,
-        false,
-        e.windupTimer > 0,
-        this.rigChannelSink ?? undefined,
-      );
+      if (this.finale3DRenderedBossEntityId !== e.id) {
+        updateRigAndDraw(
+          g,
+          trail,
+          e.rig,
+          e.x + spFlapX,
+          e.y,
+          e.facing,
+          effectiveAction,
+          progress,
+          e.runPhase,
+          e.vy,
+          this.worldTime,
+          dt,
+          app,
+          e.flashWhiteTimer > 0,
+          false,
+          e.windupTimer > 0,
+          this.rigChannelSink ?? undefined,
+        );
+      }
 
       if (e.spawnShieldTimer > 0) {
         const shieldR = 46 * e.scale;
@@ -8580,6 +8868,32 @@ export class StickFighterEngine {
       }
     }
 
+    if (
+      shouldEnableWetFloorReflections(
+        this.envWeatherKind,
+        this.graphicsQuality,
+        this.mode === 'south_park' || Boolean(this.stage.isSouthPark),
+        this.reducedFlashing,
+      )
+    ) {
+      const reflLights = [
+        { x: ARENA_WIDTH * 0.22, color: this.stage.palette.accent, radius: 140, intensity: 0.72 },
+        { x: ARENA_WIDTH * 0.5, color: this.stage.palette.accent, radius: 190, intensity: 0.9 },
+        { x: ARENA_WIDTH * 0.78, color: this.stage.palette.accent, radius: 140, intensity: 0.72 },
+        ...this.players
+          .filter((pl) => pl.hp > 0)
+          .map((pl) => ({ x: pl.x, color: pl.colorOption.neonHex, radius: 110, intensity: 0.85 })),
+      ];
+      drawWetFloorReflections(
+        g,
+        ARENA_WIDTH,
+        this.stage.floorY,
+        this.envWeatherKind,
+        reflLights,
+        this.worldTime,
+      );
+    }
+
     if (this.transformCutsceneTimer > 0 && this.transformFocusPlayer) {
       this.renderSkyBeamCutscene(
         fx,
@@ -8616,6 +8930,7 @@ export class StickFighterEngine {
       this.lightingPipeline?.sdfDebugSprite ?? null,
       this.lightingPipeline?.giDebugSprite ?? null,
     );
+    this.syncFinale3DOverlay(dt, isSp);
   }
 
   private renderSkyBeamCutscene(
@@ -8663,6 +8978,22 @@ export class StickFighterEngine {
 
   private pushHudSnapshot(): void {
     const bossEntity = this.enemies.find((e) => e.archetype === 'boss') ?? null;
+    const minPlayerHpRatio = this.players.reduce((min, p) => {
+      if (p.downed || p.pvpEliminated) return min;
+      const maxHp = Math.max(1, p.stats.getStat('maxHp'));
+      return Math.min(min, p.hp / maxHp);
+    }, 1);
+    this.audio.setAudioStemState(
+      computeStemState({
+        gameState: this.gameState,
+        enemiesRemaining: this.enemies.length,
+        hasPendingSpawns: this.waveSpawnQueue.length > 0,
+        bossActive: Boolean(bossEntity),
+        bossEnraged: Boolean(bossEntity?.phase2Triggered),
+        playerHpRatio: this.players.length > 0 ? minPlayerHpRatio : 1,
+        isVictory: this.gameState === 'GAME_OVER' && this.darkSoulsVictory,
+      }),
+    );
     const activeUniverse = isThemedUniverseMode(this.mode)
       ? getThemedUniverse(this.mode)
       : null;

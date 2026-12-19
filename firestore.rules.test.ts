@@ -12,6 +12,13 @@ test('firestore.rules enforces global deny net, email verification, and bounded 
   assert.match(rulesText, /request\.query\.limit != null && request\.query\.limit >= 1 && request\.query\.limit <= 50/);
   assert.match(rulesText, /existsAfter\(\/databases\/\$\(database\)\/documents\/players\/\$\(incoming\(\)\.uid\)\)/);
   assert.match(rulesText, /data\.diff\(oldData\)\.affectedKeys\(\)\.hasOnly\(\['nickname', 'updatedAt'\]\)/);
+  // Private CloudSaveSlot rules invariants
+  assert.match(rulesText, /match \/playerSaves\/\{playerId\} \{[\s\S]*allow get: if isOwner\(playerId\) && isValidId\(playerId\);/);
+  assert.match(rulesText, /match \/playerSaves\/\{playerId\} \{[\s\S]*allow list: if false;/);
+  assert.match(rulesText, /function isValidCloudSave\(data, playerId\)/);
+  assert.match(rulesText, /data\.schemaVersion == 1/);
+  assert.match(rulesText, /comp\.defeatedIds\.size\(\) <= 400/);
+  assert.match(rulesText, /data\.uid == oldData\.uid &&\s*data\.createdAt == oldData\.createdAt &&\s*data\.updatedAt == request\.time/);
 });
 
 test('Dirty Dozen client-side invariants reject poisoned nicknames and spoofed run stats', () => {

@@ -1,0 +1,453 @@
+export type AudioStemState = 'calm' | 'combat' | 'tension' | 'victory';
+
+export interface AudioStemMix {
+  padGain: number;
+  arpGain: number;
+  bassGain: number;
+  leadGain: number;
+  drumGain: number;
+  accentGain: number;
+  tensionPulseGain: number;
+  lowpassHz: number;
+}
+
+export interface StemStateInput {
+  gameState?: string;
+  enemiesRemaining?: number;
+  hasPendingSpawns?: boolean;
+  bossActive?: boolean;
+  bossEnraged?: boolean;
+  playerHpRatio?: number;
+  isVictory?: boolean;
+}
+
+export function computeStemState(input: StemStateInput): AudioStemState {
+  const gs = input.gameState ?? 'TITLE_MENU';
+
+  if (input.isVictory || gs === 'STAGE_CLEAR') {
+    return 'victory';
+  }
+
+  if (gs === 'TITLE_MENU' || gs === 'PAUSED' || gs === 'LEVEL_UP_DRAFT') {
+    return 'calm';
+  }
+
+  if (gs === 'GAME_OVER') {
+    return 'calm';
+  }
+
+  const hp = typeof input.playerHpRatio === 'number' && Number.isFinite(input.playerHpRatio)
+    ? input.playerHpRatio
+    : 1;
+
+  if (hp <= 0.3 || Boolean(input.bossEnraged)) {
+    return 'tension';
+  }
+
+  const enemies = input.enemiesRemaining ?? 0;
+  if (enemies <= 0 && !input.hasPendingSpawns && !input.bossActive) {
+    return 'calm';
+  }
+
+  return 'combat';
+}
+
+const STEM_MIX_TABLE: Record<AudioStemState, AudioStemMix> = {
+  calm: {
+    padGain: 0.96,
+    arpGain: 0.72,
+    bassGain: 0.62,
+    leadGain: 0.66,
+    drumGain: 0.24,
+    accentGain: 0.2,
+    tensionPulseGain: 0,
+    lowpassHz: 3200,
+  },
+  combat: {
+    padGain: 1,
+    arpGain: 1,
+    bassGain: 1,
+    leadGain: 1,
+    drumGain: 1,
+    accentGain: 1,
+    tensionPulseGain: 0,
+    lowpassHz: 14000,
+  },
+  tension: {
+    padGain: 0.92,
+    arpGain: 1.08,
+    bassGain: 1.12,
+    leadGain: 1.1,
+    drumGain: 1.18,
+    accentGain: 1.24,
+    tensionPulseGain: 0.19,
+    lowpassHz: 18500,
+  },
+  victory: {
+    padGain: 1.15,
+    arpGain: 1.05,
+    bassGain: 0.78,
+    leadGain: 1.08,
+    drumGain: 0.42,
+    accentGain: 0.65,
+    tensionPulseGain: 0,
+    lowpassHz: 16500,
+  },
+};
+
+export function getStemMix(state: AudioStemState): AudioStemMix {
+  return { ...STEM_MIX_TABLE[state] };
+}
+
+export function lerpStemMix(
+  current: AudioStemMix,
+  target: AudioStemMix,
+  alpha: number,
+): AudioStemMix {
+  const t = Math.max(0, Math.min(1, alpha));
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  return {
+    padGain: lerp(current.padGain, target.padGain),
+    arpGain: lerp(current.arpGain, target.arpGain),
+    bassGain: lerp(current.bassGain, target.bassGain),
+    leadGain: lerp(current.leadGain, target.leadGain),
+    drumGain: lerp(current.drumGain, target.drumGain),
+    accentGain: lerp(current.accentGain, target.accentGain),
+    tensionPulseGain: lerp(current.tensionPulseGain, target.tensionPulseGain),
+    lowpassHz: lerp(current.lowpassHz, target.lowpassHz),
+  };
+}
+
+/**
+ * Equal-power crossfade curve so track & menu transitions keep perceived loudness steady.
+ */
+export function resolveCrossfadeGains(progress01: number): { fadeOut: number; fadeIn: number } {
+  const t = Math.max(0, Math.min(1, progress01));
+  const angle = t * Math.PI * 0.5;
+  return {
+    fadeOut: Math.cos(angle),
+    fadeIn: Math.sin(angle),
+  };
+}
+
+export type VoiceArchetype =
+  | 'hero'
+  | 'heavy'
+  | 'elder'
+  | 'opera'
+  | 'goblin'
+  | 'cyber'
+  | 'abyssal'
+  | 'cheerful'
+  | 'rival'
+  | 'narrator';
+
+export interface VoiceBlipSpec {
+  archetype: VoiceArchetype;
+  baseHz: number;
+  pitchSpreadHz: number;
+  pitchGlide: number;
+  durationSec: number;
+  gain: number;
+  wave: OscillatorType;
+  filterHz: number;
+  syllableGapMs: number;
+  cadenceSteps: number;
+}
+
+export const VOICE_BLIP_SPECS: Record<VoiceArchetype, VoiceBlipSpec> = {
+  hero: {
+    archetype: 'hero',
+    baseHz: 460,
+    pitchSpreadHz: 95,
+    pitchGlide: 1.12,
+    durationSec: 0.052,
+    gain: 0.058,
+    wave: 'square',
+    filterHz: 2600,
+    syllableGapMs: 56,
+    cadenceSteps: 4,
+  },
+  heavy: {
+    archetype: 'heavy',
+    baseHz: 145,
+    pitchSpreadHz: 40,
+    pitchGlide: 0.88,
+    durationSec: 0.078,
+    gain: 0.082,
+    wave: 'sawtooth',
+    filterHz: 780,
+    syllableGapMs: 78,
+    cadenceSteps: 3,
+  },
+  elder: {
+    archetype: 'elder',
+    baseHz: 275,
+    pitchSpreadHz: 52,
+    pitchGlide: 0.96,
+    durationSec: 0.068,
+    gain: 0.066,
+    wave: 'triangle',
+    filterHz: 1300,
+    syllableGapMs: 72,
+    cadenceSteps: 4,
+  },
+  opera: {
+    archetype: 'opera',
+    baseHz: 690,
+    pitchSpreadHz: 175,
+    pitchGlide: 1.09,
+    durationSec: 0.072,
+    gain: 0.052,
+    wave: 'sine',
+    filterHz: 3400,
+    syllableGapMs: 62,
+    cadenceSteps: 5,
+  },
+  goblin: {
+    archetype: 'goblin',
+    baseHz: 565,
+    pitchSpreadHz: 195,
+    pitchGlide: 1.24,
+    durationSec: 0.044,
+    gain: 0.056,
+    wave: 'square',
+    filterHz: 2900,
+    syllableGapMs: 46,
+    cadenceSteps: 5,
+  },
+  cyber: {
+    archetype: 'cyber',
+    baseHz: 390,
+    pitchSpreadHz: 140,
+    pitchGlide: 1.0,
+    durationSec: 0.048,
+    gain: 0.055,
+    wave: 'square',
+    filterHz: 1850,
+    syllableGapMs: 52,
+    cadenceSteps: 4,
+  },
+  abyssal: {
+    archetype: 'abyssal',
+    baseHz: 178,
+    pitchSpreadHz: 48,
+    pitchGlide: 0.84,
+    durationSec: 0.086,
+    gain: 0.078,
+    wave: 'sawtooth',
+    filterHz: 920,
+    syllableGapMs: 84,
+    cadenceSteps: 3,
+  },
+  cheerful: {
+    archetype: 'cheerful',
+    baseHz: 540,
+    pitchSpreadHz: 120,
+    pitchGlide: 1.15,
+    durationSec: 0.056,
+    gain: 0.058,
+    wave: 'triangle',
+    filterHz: 2800,
+    syllableGapMs: 58,
+    cadenceSteps: 4,
+  },
+  rival: {
+    archetype: 'rival',
+    baseHz: 340,
+    pitchSpreadHz: 105,
+    pitchGlide: 0.92,
+    durationSec: 0.054,
+    gain: 0.06,
+    wave: 'sawtooth',
+    filterHz: 2100,
+    syllableGapMs: 54,
+    cadenceSteps: 4,
+  },
+  narrator: {
+    archetype: 'narrator',
+    baseHz: 430,
+    pitchSpreadHz: 42,
+    pitchGlide: 1.02,
+    durationSec: 0.036,
+    gain: 0.042,
+    wave: 'triangle',
+    filterHz: 2200,
+    syllableGapMs: 52,
+    cadenceSteps: 2,
+  },
+};
+
+const KNOWN_ARCHETYPES = new Set<string>(Object.keys(VOICE_BLIP_SPECS));
+
+export function isVoiceArchetype(value: string): value is VoiceArchetype {
+  return KNOWN_ARCHETYPES.has(value);
+}
+
+export function inferVoiceArchetypeFromSpeaker(
+  speaker: string,
+  hintCategory?: string,
+): VoiceArchetype {
+  const s = speaker.trim().toLowerCase();
+  const h = (hintCategory ?? '').trim().toLowerCase();
+
+  if (isVoiceArchetype(s)) return s;
+
+  if (
+    !s ||
+    s === 'bag' ||
+    s === 'system' ||
+    s === 'vector pc' ||
+    s === 'item found' ||
+    s === 'sign' ||
+    s === 'info' ||
+    s.includes('pc box') ||
+    s.includes('mart')
+  ) {
+    return 'narrator';
+  }
+
+  if (s.includes('mom') || s.includes('nurse') || s.includes('joy') || s.includes('kirby') || s.includes('shoe0nhead')) {
+    return 'cheerful';
+  }
+  if (s.includes('prof.') || s.includes('professor') || s.includes('elder') || s.includes('morpheus') || s.includes('guide') || s.includes('sensei') || s.includes('wisdom')) {
+    return 'elder';
+  }
+  if (s.includes('ironmouse') || s.includes('opera') || s.includes('soprano') || s.includes('calliope') || s.includes('friede') || s.includes('lily') || s.includes('miku')) {
+    return 'opera';
+  }
+  if (s.includes('rival') || s.includes('kai') || s.includes('vegeta') || s.includes('kaiba') || s.includes('zoro') || s.includes('sasuke') || s.includes('aizen') || s.includes('jinx') || s.includes('shadow')) {
+    return 'rival';
+  }
+  if (s.includes('cartman') || s.includes('kyle') || s.includes('stan') || s.includes('kenny') || s.includes('strong bad') || s.includes('homestar') || s.includes('cheat') || s.includes('trogdor') || s.includes('goblin') || s.includes('filian') || s.includes('jerma')) {
+    return 'goblin';
+  }
+  if (
+    s.includes('cyber') ||
+    s.includes('adam smasher') ||
+    s.includes('smasher') ||
+    s.includes('metal sonic') ||
+    s.includes('eggman') ||
+    s.includes('agent smith') ||
+    s.includes('smith') ||
+    s.includes('neo') ||
+    s.includes('trinity') ||
+    s.includes('master chief') ||
+    s.includes('robo') ||
+    s.includes('mech') ||
+    s.includes('tron') ||
+    s.includes('zentreya') ||
+    s.includes('hex')
+  ) {
+    return 'cyber';
+  }
+  if (
+    s.includes('bowser') ||
+    s.includes('doom') ||
+    s.includes('ganon') ||
+    s.includes('kaido') ||
+    s.includes('broly') ||
+    s.includes('raam') ||
+    s.includes('atriox') ||
+    s.includes('titan') ||
+    s.includes('golem') ||
+    s.includes('kratos') ||
+    s.includes('king k') ||
+    s.includes('dedede') ||
+    s.includes('thor')
+  ) {
+    return 'heavy';
+  }
+  if (
+    s.includes('vaelor') ||
+    s.includes('artorias') ||
+    s.includes('malakor') ||
+    s.includes('gael') ||
+    s.includes('sukuna') ||
+    s.includes('hades') ||
+    s.includes('muzan') ||
+    s.includes('sulyvahn') ||
+    s.includes('nameless king') ||
+    s.includes('reaper') ||
+    s.includes('abyss') ||
+    s.includes('demon') ||
+    s.includes('hollow')
+  ) {
+    return 'abyssal';
+  }
+
+  if (h === 'dark_souls' || h === 'doom' || h === 'hollow_knight' || h === 'jujutsu_kaisen' || h === 'demon_slayer') {
+    return 'abyssal';
+  }
+  if (h === 'south_park' || h === 'homestar_runner') {
+    return 'goblin';
+  }
+  if (h === 'cyberpunk' || h === 'matrix' || h === 'xbox' || h === 'sega_genesis') {
+    return 'cyber';
+  }
+  if (h === 'ironmouse' || h === 'gothic') {
+    return 'opera';
+  }
+  if (h === 'nintendo') {
+    return 'cheerful';
+  }
+  if (h === 'creator' || h === 'youtube') {
+    return 'hero';
+  }
+
+  // Deterministic spread across expressive archetypes so unknown names stay varied.
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) {
+    hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  }
+  const pool: VoiceArchetype[] = ['hero', 'rival', 'heavy', 'cheerful', 'cyber', 'elder'];
+  return pool[hash % pool.length];
+}
+
+export interface SampledVoiceBlip {
+  skip: boolean;
+  freq: number;
+  endFreq: number;
+  dur: number;
+  gain: number;
+  wave: OscillatorType;
+  filterHz: number;
+}
+
+export function sampleVoiceBlipNote(
+  spec: VoiceBlipSpec,
+  char: string | undefined,
+  index: number,
+): SampledVoiceBlip {
+  if (char !== undefined && /[\s.,!?;:'"()\-–—[\]{}/]/.test(char)) {
+    return {
+      skip: true,
+      freq: spec.baseHz,
+      endFreq: spec.baseHz,
+      dur: spec.durationSec,
+      gain: 0,
+      wave: spec.wave,
+      filterHz: spec.filterHz,
+    };
+  }
+
+  const code = char && char.length > 0 ? char.charCodeAt(0) : 65 + (index * 7);
+  const seed = Math.abs(Math.sin(code * 12.9898 + index * 78.233));
+  const offset = (seed - 0.5) * 2 * spec.pitchSpreadHz;
+  const isVowel = char !== undefined && /[aeiouAEIOU]/.test(char);
+  const vowelLift = isVowel ? 1.06 : 1.0;
+  const freq = Math.max(70, Math.min(2400, (spec.baseHz + offset) * vowelLift));
+  const endFreq = Math.max(60, Math.min(2600, freq * spec.pitchGlide));
+  const gain = spec.gain * (isVowel ? 1.08 : 0.88);
+  const dur = spec.durationSec * (isVowel ? 1.12 : 0.92);
+
+  return {
+    skip: false,
+    freq,
+    endFreq,
+    dur,
+    gain,
+    wave: spec.wave,
+    filterHz: spec.filterHz,
+  };
+}

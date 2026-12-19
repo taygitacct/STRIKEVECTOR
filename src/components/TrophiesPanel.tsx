@@ -1,14 +1,34 @@
-import { Award, CheckCircle2, Lock, Sparkles, Trophy } from 'lucide-react';
-import { useMemo } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  Cloud,
+  CloudDownload,
+  Download,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { loadBossCompendium } from '../game/bossCatalog';
+import {
+  loadCloudSaveMeta,
+  syncCloudSave,
+  type CloudSaveMeta,
+} from '../lib/cloudSave';
 import {
   computeCrossModeProfile,
   type TrophyRarity,
 } from '../lib/crossModeProfile';
+import { downloadSummaryCardPng } from '../lib/summaryCard';
 import type { LocalRecords } from '../game/types';
 
 interface TrophiesPanelProps {
   localRecords: LocalRecords;
+  isSignedIn?: boolean;
+  authBusy?: boolean;
+  onSignIn?: () => void;
+  onCloudSyncComplete?: () => void;
 }
 
 const RARITY_STYLES: Record<TrophyRarity, { badge: string; border: string; label: string }> = {
@@ -34,11 +54,49 @@ const RARITY_STYLES: Record<TrophyRarity, { badge: string; border: string; label
   },
 };
 
-export function TrophiesPanel({ localRecords }: TrophiesPanelProps) {
+export function TrophiesPanel({
+  localRecords,
+  isSignedIn = false,
+  authBusy = false,
+  onSignIn,
+  onCloudSyncComplete,
+}: TrophiesPanelProps) {
+  const [syncRevision, setSyncRevision] = useState(0);
+  const [syncBusy, setSyncBusy] = useState<'merge' | 'pull' | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncTone, setSyncTone] = useState<'ok' | 'warn' | 'err'>('ok');
+  const [cloudMeta, setCloudMeta] = useState<CloudSaveMeta | null>(() => loadCloudSaveMeta());
+
   const profile = useMemo(() => {
     const compendium = loadBossCompendium();
     return computeCrossModeProfile(localRecords, compendium);
-  }, [localRecords]);
+    // syncRevision forces refresh after localStorage is updated from cloud merge
+  }, [localRecords, syncRevision]);
+
+  const handleCloudAction = async (direction: 'merge' | 'pull') => {
+    setSyncBusy(direction);
+    setSyncMessage(null);
+    try {
+      const res = await syncCloudSave(direction);
+      setSyncMessage(res.message);
+      if (res.meta) setCloudMeta(res.meta);
+      if (res.status === 'synced') {
+        setSyncTone('ok');
+        setSyncRevision((n) => n + 1);
+        onCloudSyncComplete?.();
+      } else if (res.status === 'offline' || res.status === 'unauthenticated') {
+        setSyncTone('warn');
+        if (res.mergedPayload) {
+          setSyncRevision((n) => n + 1);
+          onCloudSyncComplete?.();
+        }
+      } else {
+        setSyncTone('err');
+      }
+    } finally {
+      setSyncBusy(null);
+    }
+  };
 
   const xpPct = Math.max(
     4,
@@ -77,7 +135,7 @@ export function TrophiesPanel({ localRecords }: TrophiesPanelProps) {
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="sv-surface-inset px-3 py-1.5 rounded-lg border border-slate-700/80 text-slate-200 font-semibold">
               Vectormon: {profile.vectormon.badges}/10 Badges · {profile.vectormon.caughtDex} Dex
             </span>
@@ -85,6 +143,87 @@ export function TrophiesPanel({ localRecords }: TrophiesPanelProps) {
               Rhythm: {profile.rhythmTracksCleared} Tracks · Best{' '}
               {profile.rhythmBestScore.toLocaleString()}
             </span>
+            <button
+              type="button"
+              onClick={() =>
+                downloadSummaryCardPng(
+                  profile,
+                  localRecords.lifetimeKills,
+                  localRecords.bestCombo,
+                )
+              }
+              className="px-3 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export PNG Card
+            </button>
+          </div>
+        </div>
+
+        {/* Optional Cloud Save Sync Row (Seamless Local Offline Fallback) */}
+        <div className="sv-surface-inset rounded-xl border border-slate-700/70 bg-slate-950/65 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Cloud className="w-4 h-4 text-sky-300 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-100">
+                Cloud Save Sync
+                <span className="ml-2 text-[10px] font-normal text-slate-400">
+                  {cloudMeta
+                    ? `Last backup ${new Date(cloudMeta.lastSyncedAtIso).toLocaleDateString()} · ${cloudMeta.bossCount} bosses · ${cloudMeta.vmBadges} badges`
+                    : 'Local storage active · optional cross-device backup'}
+                </span>
+              </div>
+              {syncMessage && (
+                <div
+                  className={`text-[11px] truncate ${
+                    syncTone === 'ok'
+                      ? 'text-emerald-300'
+                      : syncTone === 'warn'
+                        ? 'text-amber-300'
+                        : 'text-rose-300'
+                  }`}
+                >
+                  {syncMessage}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isSignedIn ? (
+              <>
+                <button
+                  type="button"
+                  disabled={syncBusy !== null}
+                  onClick={() => void handleCloudAction('pull')}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-600/80 bg-slate-800/80 hover:bg-slate-700/80 disabled:opacity-50 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <CloudDownload className="w-3.5 h-3.5" />
+                  {syncBusy === 'pull' ? 'Restoring…' : 'Restore Backup'}
+                </button>
+                <button
+                  type="button"
+                  disabled={syncBusy !== null}
+                  onClick={() => void handleCloudAction('merge')}
+                  className="px-3 py-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-50 text-sky-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncBusy === 'merge' ? 'animate-spin' : ''}`} />
+                  {syncBusy === 'merge' ? 'Syncing…' : 'Sync Now'}
+                </button>
+              </>
+            ) : (
+              onSignIn && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onSignIn}
+                  className="px-3 py-1.5 rounded-lg border border-sky-400/45 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 text-sky-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  {authBusy ? 'Signing in…' : 'Sign in to Sync'}
+                </button>
+              )
+            )}
           </div>
         </div>
 

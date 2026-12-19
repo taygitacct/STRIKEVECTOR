@@ -105,7 +105,15 @@ export interface VsCharacterDef {
 }
 
 export interface VsStageDef {
-  id: 'mad_forest' | 'inlaid_library' | 'night_city' | 'abyss_kiln' | 'boss_pantheon';
+  id:
+    | 'mad_forest'
+    | 'inlaid_library'
+    | 'night_city'
+    | 'abyss_kiln'
+    | 'boss_pantheon'
+    | 'neon_foundry'
+    | 'south_park_basin'
+    | 'clockwork_spire';
   name: string;
   subtitle: string;
   description: string;
@@ -120,6 +128,8 @@ export interface VsStageDef {
   bossFrequencySec: number;
   isCorridor?: boolean;
   hasDigitalRain?: boolean;
+  isSouthPark?: boolean;
+  hazardKind?: 'laser' | 'saw' | 'snowdrift';
 }
 
 export interface VsMetaPowerupDef {
@@ -1018,6 +1028,55 @@ export const VS_STAGES: VsStageDef[] = [
     enemyHpMult: 1.35,
     enemySpeedMult: 1.18,
     bossFrequencySec: 45,
+  },
+  {
+    id: 'neon_foundry',
+    name: 'Neon Grid Foundry',
+    subtitle: 'Laser Sweep Arena · +55% Gold',
+    description: 'High-voltage smelting deck with sweeping security lasers, capture shrines, and frequent Magnet Storms.',
+    floorColor: '#0b101d',
+    gridColor: '#1e2c4a',
+    accentColor: '#38bdf8',
+    durationMinutes: 15,
+    goldBonusPct: 55,
+    xpBonusPct: 25,
+    enemyHpMult: 1.28,
+    enemySpeedMult: 1.12,
+    bossFrequencySec: 75,
+    hazardKind: 'laser',
+  },
+  {
+    id: 'south_park_basin',
+    name: 'Frozen South Park Basin',
+    subtitle: 'Matte Paper Snow · +45% XP',
+    description: 'Flat construction-paper winter basin with drifting snowbanks, zero neon glare, and rapid Shrine captures.',
+    floorColor: '#334155',
+    gridColor: '#475569',
+    accentColor: '#cbd5e1',
+    durationMinutes: 15,
+    goldBonusPct: 25,
+    xpBonusPct: 45,
+    enemyHpMult: 1.14,
+    enemySpeedMult: 1.06,
+    bossFrequencySec: 80,
+    isSouthPark: true,
+    hazardKind: 'snowdrift',
+  },
+  {
+    id: 'clockwork_spire',
+    name: 'Celestial Clockwork Spire',
+    subtitle: 'Orbiting Saw Blades · +85% Gold & +40% XP',
+    description: 'Brass astral tower guarded by orbiting gear saws, dense swarm waves, and high-tier chest jackpots.',
+    floorColor: '#1a1510',
+    gridColor: '#382a1a',
+    accentColor: '#fbbf24',
+    durationMinutes: 15,
+    goldBonusPct: 85,
+    xpBonusPct: 40,
+    enemyHpMult: 1.4,
+    enemySpeedMult: 1.18,
+    bossFrequencySec: 65,
+    hazardKind: 'saw',
   },
 ];
 

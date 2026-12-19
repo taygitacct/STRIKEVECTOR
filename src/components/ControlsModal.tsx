@@ -12,6 +12,15 @@ import {
   type KeyBindGroup,
   type KeyBindings,
 } from '../game/keyBindings';
+import {
+  GAMEPAD_ACTION_LABELS,
+  GAMEPAD_BUTTON_LABELS,
+  getActiveGamepadProfile,
+  loadGamepadProfiles,
+  saveGamepadProfiles,
+  type GamepadRemapAction,
+  type SavedGamepadProfileState,
+} from '../lib/gamepadProfiles';
 
 interface ControlsModalProps {
   open: boolean;
@@ -49,6 +58,13 @@ export function ControlsModal({
     tone: 'info' | 'warn';
     text: string;
   } | null>(null);
+  const [padState, setPadState] = useState<SavedGamepadProfileState>(() => loadGamepadProfiles());
+  const activePadProfile = useMemo(() => getActiveGamepadProfile(padState), [padState]);
+
+  const updatePadState = (next: SavedGamepadProfileState) => {
+    setPadState(next);
+    saveGamepadProfiles(next);
+  };
 
   useEffect(() => {
     if (open) {
@@ -331,11 +347,89 @@ export function ControlsModal({
           )}
 
           {activeTab === 'p1' && (
-            <div className="pt-2">
+            <div className="pt-2 space-y-2.5">
               <div className="sv-surface-inset rounded-xl bg-slate-950/55 border border-slate-800/75 px-3.5 py-2.5 text-[11px] text-slate-400 leading-relaxed">
                 <strong className="text-slate-200">Tip:</strong> In Solo play, Arrow keys mirror
                 movement automatically and Left/Right Mouse trigger Light/Heavy attacks. XInput
                 gamepads work plug-and-play alongside keyboard.
+              </div>
+
+              <div className="sv-surface-inset rounded-xl bg-slate-950/65 border border-slate-800/80 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                    <Gamepad2 className="w-3.5 h-3.5 text-cyan-300" />
+                    Saved Controller Profile
+                  </div>
+                  <select
+                    value={padState.activeProfileId}
+                    onChange={(e) => {
+                      updatePadState({ ...padState, activeProfileId: e.target.value });
+                      setStatusMessage({ tone: 'info', text: 'Controller profile switched and saved.' });
+                    }}
+                    className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-[11px] font-semibold text-slate-100"
+                  >
+                    {padState.profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 text-[11px] text-slate-400">
+                  <span>Stick Deadzone</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0.08}
+                      max={0.42}
+                      step={0.02}
+                      value={activePadProfile.deadzone}
+                      onChange={(e) => {
+                        const dz = Number(e.target.value);
+                        updatePadState({
+                          ...padState,
+                          profiles: padState.profiles.map((p) =>
+                            p.id === activePadProfile.id ? { ...p, deadzone: dz } : p,
+                          ),
+                        });
+                      }}
+                      className="w-28 accent-cyan-400"
+                    />
+                    <span className="font-mono text-slate-200 w-9 text-right">
+                      {Math.round(activePadProfile.deadzone * 100)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(Object.keys(GAMEPAD_ACTION_LABELS) as GamepadRemapAction[]).map((action) => (
+                    <label key={action} className="text-[10px] text-slate-400 flex flex-col gap-1">
+                      <span>{GAMEPAD_ACTION_LABELS[action]}</span>
+                      <select
+                        value={activePadProfile.buttons[action]}
+                        onChange={(e) => {
+                          const btn = Number(e.target.value);
+                          updatePadState({
+                            ...padState,
+                            profiles: padState.profiles.map((p) =>
+                              p.id === activePadProfile.id
+                                ? { ...p, buttons: { ...p.buttons, [action]: btn } }
+                                : p,
+                            ),
+                          });
+                        }}
+                        className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-semibold text-cyan-200"
+                      >
+                        {Object.entries(GAMEPAD_BUTTON_LABELS).map(([idx, lbl]) => (
+                          <option key={idx} value={idx}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
           )}

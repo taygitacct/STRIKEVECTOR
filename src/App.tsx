@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   BarChart3,
@@ -37,13 +37,10 @@ import {
 import { AboutEasterEggModal } from './components/AboutEasterEggModal';
 import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { BossAvatarModal } from './components/BossAvatarModal';
-import { BossGalleryModal } from './components/BossGalleryModal';
 import { BossStatsModal } from './components/BossStatsModal';
 import { ControlsModal } from './components/ControlsModal';
-import { DailyChallengesModal } from './components/DailyChallengesModal';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
-import { BossPlayShell } from './components/BossPlayShell';
-import { LeaderboardModal, type LeaderboardTabId } from './components/LeaderboardModal';
+import type { LeaderboardTabId } from './components/LeaderboardModal';
 import {
   CoreModeStrip,
   ModesBrowserView,
@@ -53,14 +50,48 @@ import {
   type SelectableModeId,
 } from './components/MainMenuHub';
 import { MenuThemeModal } from './components/MenuThemeModal';
-import { MusicJukeboxModal } from './components/MusicJukeboxModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
-import { RhythmBossShell } from './components/RhythmBossShell';
-import { SideScrollShell } from './components/SideScrollShell';
-import { VampireSurvivorsShell } from './components/VampireSurvivorsShell';
-import { VectorChessShell } from './components/VectorChessShell';
-import { VectormonShell } from './components/VectormonShell';
+
+const ArenaForgeShell = lazy(() =>
+  import('./components/ArenaForgeShell').then((m) => ({ default: m.ArenaForgeShell })),
+);
+const BossGalleryModal = lazy(() =>
+  import('./components/BossGalleryModal').then((m) => ({ default: m.BossGalleryModal })),
+);
+const BossPlayShell = lazy(() =>
+  import('./components/BossPlayShell').then((m) => ({ default: m.BossPlayShell })),
+);
+const DailyChallengesModal = lazy(() =>
+  import('./components/DailyChallengesModal').then((m) => ({ default: m.DailyChallengesModal })),
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })),
+);
+const MusicJukeboxModal = lazy(() =>
+  import('./components/MusicJukeboxModal').then((m) => ({ default: m.MusicJukeboxModal })),
+);
+const RhythmBossShell = lazy(() =>
+  import('./components/RhythmBossShell').then((m) => ({ default: m.RhythmBossShell })),
+);
+const SideScrollShell = lazy(() =>
+  import('./components/SideScrollShell').then((m) => ({ default: m.SideScrollShell })),
+);
+const VampireSurvivorsShell = lazy(() =>
+  import('./components/VampireSurvivorsShell').then((m) => ({ default: m.VampireSurvivorsShell })),
+);
+const VectorBrawlShell = lazy(() =>
+  import('./components/VectorBrawlShell').then((m) => ({ default: m.VectorBrawlShell })),
+);
+const CoreSiegeShell = lazy(() =>
+  import('./components/CoreSiegeShell').then((m) => ({ default: m.CoreSiegeShell })),
+);
+const VectorChessShell = lazy(() =>
+  import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
+);
+const VectormonShell = lazy(() =>
+  import('./components/VectormonShell').then((m) => ({ default: m.VectormonShell })),
+);
 import {
   BOSS_CATALOG,
   getBossCatalogEntry,
@@ -938,6 +969,9 @@ export default function App() {
   const [vectorChessActive, setVectorChessActive] = useState<boolean>(false);
   const [bossPlayActive, setBossPlayActive] = useState<boolean>(false);
   const [bossPlayInitialId, setBossPlayInitialId] = useState<string | null>(null);
+  const [arenaForgeActive, setArenaForgeActive] = useState<boolean>(false);
+  const [vectorBrawlActive, setVectorBrawlActive] = useState<boolean>(false);
+  const [coreSiegeActive, setCoreSiegeActive] = useState<boolean>(false);
   const [hubSection, setHubSection] = useState<MenuHubSection>('play');
   const [activeMutators, setActiveMutators] = useState<MutatorId[]>(() => loadActiveMutators());
   const toggleMutator = (id: MutatorId) => {
@@ -1580,9 +1614,9 @@ export default function App() {
     }
   }, []);
 
-  // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay isn't overriding it
+  // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1592,7 +1626,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2762,6 +2796,16 @@ export default function App() {
         />
       )}
 
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060912] text-slate-200 gap-3">
+            <div className="w-9 h-9 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+            <span className="text-xs font-bold uppercase tracking-widest text-sky-300">
+              Loading Mode…
+            </span>
+          </div>
+        }
+      >
       {/* Full Layout Swap for True 1:1 Vampire Survivors Mode */}
       {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab === 'vampire_survivors' && (
         <VampireSurvivorsShell
@@ -2863,8 +2907,81 @@ export default function App() {
         />
       )}
 
+      {/* Arena Forge (Custom Stage Editor) */}
+      {!shutdownComplete && arenaForgeActive && (
+        <ArenaForgeShell
+          audio={engineRef.current?.audio ?? null}
+          onPlayArena={(arena) => {
+            setArenaForgeActive(false);
+            engineRef.current?.audio.unlock();
+            const isBroomAvatarSelected =
+              Boolean(bossCompendium.selectedAvatarBossId) &&
+              getBossCatalogEntry(bossCompendium.selectedAvatarBossId)?.weaponLock ===
+                'broom_umbrella_only';
+            const startMelees: MeleeWeaponId[] = isBroomAvatarSelected
+              ? ['umbrella', ...playerMeleeWeapons.slice(1)]
+              : [...playerMeleeWeapons];
+            setSummary(null);
+            setDisplayScore(0);
+            engineRef.current?.startRun({
+              mode: 'story',
+              playerCount: 1,
+              p1Color: playerColors[0],
+              p2Color: playerColors[1],
+              playerColors: [...playerColors],
+              playerInputs: [...playerInputs],
+              playerMeleeWeapons: startMelees,
+              playerRangedWeapons: [...playerRangedWeapons],
+              pvpRoundsToWin,
+              pvpThemeIndex,
+              difficulty,
+              darkSoulsControls,
+              southParkBoy,
+              southParkMelee,
+              southParkRanged,
+              themedUniverseHeroId: undefined,
+              bossAvatarId: bossCompendium.selectedAvatarBossId,
+              musicPreference,
+              musicTrackIndex,
+              mutators: activeMutators,
+              customArena: arena,
+            });
+          }}
+          onClose={() => {
+            setArenaForgeActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
+
+      {/* Vector Brawl (1–4P Smash-Style Stock Fighter) */}
+      {!shutdownComplete && vectorBrawlActive && (
+        <VectorBrawlShell
+          audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          onToggleMute={handleToggleMute}
+          onExitToMenu={() => {
+            setVectorBrawlActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
+      {/* Core Siege (Survivors × Tower Defense Hybrid) */}
+      {!shutdownComplete && coreSiegeActive && (
+        <CoreSiegeShell
+          audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          onToggleMute={handleToggleMute}
+          onExitToMenu={() => {
+            setCoreSiegeActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
+      </Suspense>
+
       {/* Title Screen & Character Select */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && (
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && (
         <div
           data-sv-menu-overlay="true"
           className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
@@ -3081,6 +3198,18 @@ export default function App() {
                     engineRef.current?.audio.unlock();
                     setBossPlayInitialId(null);
                     setBossPlayActive(true);
+                  }}
+                  onLaunchArenaForge={() => {
+                    engineRef.current?.audio.unlock();
+                    setArenaForgeActive(true);
+                  }}
+                  onLaunchVectorBrawl={() => {
+                    engineRef.current?.audio.unlock();
+                    setVectorBrawlActive(true);
+                  }}
+                  onLaunchCoreSiege={() => {
+                    engineRef.current?.audio.unlock();
+                    setCoreSiegeActive(true);
                   }}
                 />
               </div>
@@ -5458,6 +5587,8 @@ export default function App() {
         </div>
       )}
 
+      <Suspense fallback={null}>
+      {leaderboardOpen && (
       <LeaderboardModal
         open={leaderboardOpen}
         initialCategory={leaderboardCategory}
@@ -5481,7 +5612,13 @@ export default function App() {
         onDeleteLocalRun={handleDeleteLocalRun}
         onClearSyncedRuns={handleClearSyncedRuns}
         onDbStatusDetected={(available) => setDbAvailable(available)}
+        onCloudSyncComplete={() => {
+          setRecords(loadRecords());
+          setBossCompendium(loadBossCompendium());
+        }}
       />
+      )}
+      </Suspense>
 
       <MenuThemeModal
         open={!shutdownComplete && themeModalOpen && gameState === 'TITLE_MENU'}
@@ -5511,8 +5648,10 @@ export default function App() {
         }}
       />
 
+      {!shutdownComplete && musicJukeboxOpen && gameState === 'TITLE_MENU' && (
+      <Suspense fallback={null}>
       <MusicJukeboxModal
-        open={!shutdownComplete && musicJukeboxOpen && gameState === 'TITLE_MENU'}
+        open={true}
         muted={records.muted}
         selectedBank={musicPreference}
         activeTheme={hud.musicTheme ?? 'arcade'}
@@ -5544,9 +5683,13 @@ export default function App() {
         }}
         onClose={() => setMusicJukeboxOpen(false)}
       />
+      </Suspense>
+      )}
 
+      {!shutdownComplete && dailyModalOpen && gameState === 'TITLE_MENU' && (
+      <Suspense fallback={null}>
       <DailyChallengesModal
-        open={!shutdownComplete && dailyModalOpen && gameState === 'TITLE_MENU'}
+        open={true}
         audio={engineRef.current?.audio ?? null}
         reducedFlashing={isReducedFlashing}
         onClose={() => {
@@ -5555,6 +5698,8 @@ export default function App() {
         }}
         onStateUpdated={setDailyState}
       />
+      </Suspense>
+      )}
 
       <BossAvatarModal
         open={!shutdownComplete && bossAvatarModalOpen && gameState === 'TITLE_MENU'}
@@ -5569,8 +5714,10 @@ export default function App() {
         onClose={() => setBossStatsModalOpen(false)}
       />
 
+      {!shutdownComplete && bossGalleryModalOpen && gameState === 'TITLE_MENU' && (
+      <Suspense fallback={null}>
       <BossGalleryModal
-        open={!shutdownComplete && bossGalleryModalOpen && gameState === 'TITLE_MENU'}
+        open={true}
         muted={records.muted}
         compendium={bossCompendium}
         playingBossId={galleryPlayingBossId}
@@ -5585,9 +5732,13 @@ export default function App() {
           setGalleryPlayingBossId(null);
           engineRef.current?.clearBossThemePreview(menuTab);
         }}
-        onPlayShoutChime={() => {
+        onPlayShoutChime={(entry) => {
           engineRef.current?.audio.unlock();
-          engineRef.current?.audio.playSlotTick();
+          if (entry) {
+            engineRef.current?.audio.playVoiceSignature(entry.name, getBossGalleryPrimaryMode(entry));
+          } else {
+            engineRef.current?.audio.playSlotTick();
+          }
         }}
         onToggleMute={handleToggleMute}
         onLaunchRhythmDuel={(bossId) => {
@@ -5614,6 +5765,8 @@ export default function App() {
           }
         }}
       />
+      </Suspense>
+      )}
 
       <AboutEasterEggModal
         open={!shutdownComplete && aboutModalOpen && gameState === 'TITLE_MENU'}
