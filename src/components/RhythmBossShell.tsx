@@ -1,0 +1,798 @@
+import { ArrowLeft, Music2, Play, RotateCcw, Sparkles, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AudioEngine } from '../game/audio';
+import { BOSS_CATALOG } from '../game/bossCatalog';
+import { getBossThemeTrack } from '../game/musicTracks';
+import {
+  LANE_COLORS,
+  LANE_KEYS_LABEL,
+  TIMING_WINDOWS,
+  buildRhythmChartFromTrack,
+  computeRhythmGrade,
+  getFeaturedRhythmBosses,
+  judgeTimingOffset,
+  scoreForJudgment,
+  type RhythmChart,
+  type RhythmDifficulty,
+  type RhythmGrade,
+  type RhythmJudgment,
+  type RhythmLane,
+} from '../game/rhythmLogic';
+import { loadRhythmScores, saveRhythmScore } from '../lib/crossModeProfile';
+
+interface RhythmBossShellProps {
+  initialBossId?: string | null;
+  audio: AudioEngine | null;
+  muted: boolean;
+  onToggleMute: () => void;
+  onExitToMenu: () => void;
+}
+
+type Phase = 'select' | 'playing' | 'results';
+
+interface RunStats {
+  score: number;
+  combo: number;
+  maxCombo: number;
+  perfects: number;
+  greats: number;
+  goods: number;
+  misses: number;
+  playerHp: number;
+  maxPlayerHp: number;
+  grade: RhythmGrade;
+}
+
+const KEY_TO_LANE: Record<string, RhythmLane> = {
+  d: 0,
+  arrowleft: 0,
+  f: 1,
+  arrowdown: 1,
+  j: 2,
+  arrowup: 2,
+  k: 3,
+  arrowright: 3,
+};
+
+export function RhythmBossShell({
+  initialBossId,
+  audio,
+  muted,
+  onToggleMute,
+  onExitToMenu,
+}: RhythmBossShellProps) {
+  const presets = useMemo(() => getFeaturedRhythmBosses(), []);
+  const [phase, setPhase] = useState<Phase>('select');
+  const [difficulty, setDifficulty] = useState<RhythmDifficulty>('normal');
+  const [selectedBossId, setSelectedBossId] = useState<string>(
+    () => initialBossId ?? presets[0]?.boss.id ?? 'shoeonhead',
+  );
+  const [categoryFilter, setCategoryFilter] = useState<'All' | 'Creators' | 'Anime' | 'Dark Souls' | 'Gaming'>('All');
+  const [scoresMap, setScoresMap] = useState(() => loadRhythmScores());
+  const [stats, setStats] = useState<RunStats>({
+    score: 0,
+    combo: 0,
+    maxCombo: 0,
+    perfects: 0,
+    greats: 0,
+    goods: 0,
+    misses: 0,
+    playerHp: 100,
+    maxPlayerHp: 100,
+    grade: 'C',
+  });
+  const [lastJudgment, setLastJudgment] = useState<{ label: RhythmJudgment; id: number } | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [laneFlash, setLaneFlash] = useState<[number, number, number, number]>([0, 0, 0, 0]);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasSizeRef = useRef<{ w: number; h: number }>({ w: 1080, h: 580 });
+  const hitBurstsRef = useRef<
+    Array<{ lane: RhythmLane; color: string; age: number; maxAge: number; label: RhythmJudgment }>
+  >([]);
+  const chartRef = useRef<RhythmChart | null>(null);
+  const startTimeRef = useRef<number>(0);
+  const rafRef = useRef<number | null>(null);
+  const statsRef = useRef<RunStats>(stats);
+  const laneFlashRef = useRef<[number, number, number, number]>([0, 0, 0, 0]);
+  const judgmentSeqRef = useRef(0);
+
+  const selectedEntry = useMemo(() => {
+    const foundPreset = presets.find((p) => p.boss.id === selectedBossId);
+    if (foundPreset) return foundPreset;
+    const anyBoss = BOSS_CATALOG.find((b) => b.id === selectedBossId);
+    if (anyBoss) {
+      const tr = getBossThemeTrack(anyBoss.id, anyBoss.modes[0] ?? 'story', anyBoss.name);
+      if (tr) return { boss: anyBoss, track: tr, category: 'Gaming' as const };
+    }
+    return presets[0];
+  }, [presets, selectedBossId]);
+
+  const stopMusic = useCallback(() => {
+    audio?.setBossThemeOverride(null);
+    audio?.unlockMenuMusic();
+  }, [audio]);
+
+  useEffect(() => {
+    document.body.dataset.state = phase === 'playing' ? 'playing' : 'paused';
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      stopMusic();
+    };
+  }, [phase, stopMusic]);
+
+  const finishSong = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    stopMusic();
+    const cur = statsRef.current;
+    const grade = computeRhythmGrade(cur.perfects, cur.greats, cur.goods, cur.misses);
+    const finalStats = { ...cur, grade };
+    statsRef.current = finalStats;
+    setStats(finalStats);
+    const chart = chartRef.current;
+    if (chart) {
+      setScoresMap(saveRhythmScore(chart.trackId, finalStats.score, finalStats.maxCombo, grade));
+    }
+    setPhase('results');
+  }, [stopMusic]);
+
+  const triggerLane = useCallback((lane: RhythmLane) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    laneFlashRef.current[lane] = 1;
+    setLaneFlash([...laneFlashRef.current] as [number, number, number, number]);
+
+    const nowSec = (performance.now() - startTimeRef.current) / 1000;
+    let bestIdx = -1;
+    let bestDiff = 99;
+    for (let i = 0; i < chart.notes.length; i += 1) {
+      const n = chart.notes[i];
+      if (n.hit || n.missed || n.lane !== lane) continue;
+      const diff = Math.abs(n.timeSec - nowSec);
+      if (diff <= TIMING_WINDOWS.GOOD && diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) return;
+
+    const note = chart.notes[bestIdx];
+    const j = judgeTimingOffset(bestDiff);
+    if (!j) return;
+
+    note.hit = true;
+    const cur = statsRef.current;
+    const nextCombo = cur.combo + 1;
+    const gained = scoreForJudgment(j, cur.combo);
+    const next: RunStats = {
+      ...cur,
+      score: cur.score + gained,
+      combo: nextCombo,
+      maxCombo: Math.max(cur.maxCombo, nextCombo),
+      perfects: cur.perfects + (j === 'PERFECT' ? 1 : 0),
+      greats: cur.greats + (j === 'GREAT' ? 1 : 0),
+      goods: cur.goods + (j === 'GOOD' ? 1 : 0),
+      playerHp: Math.min(cur.maxPlayerHp, cur.playerHp + (j === 'PERFECT' ? 2 : 0)),
+    };
+    statsRef.current = next;
+    setStats(next);
+    judgmentSeqRef.current += 1;
+    setLastJudgment({ label: j, id: judgmentSeqRef.current });
+    hitBurstsRef.current.push({
+      lane,
+      color: j === 'PERFECT' ? '#fde047' : LANE_COLORS[lane],
+      age: 0,
+      maxAge: 0.34,
+      label: j,
+    });
+    if (hitBurstsRef.current.length > 24) {
+      hitBurstsRef.current.splice(0, hitBurstsRef.current.length - 24);
+    }
+    audio?.playImpact(j === 'PERFECT', j === 'PERFECT');
+  }, [audio]);
+
+  const startDuel = useCallback(() => {
+    if (!selectedEntry) return;
+    const chart = buildRhythmChartFromTrack(selectedEntry.boss, selectedEntry.track, difficulty, 2);
+    chartRef.current = chart;
+    const initStats: RunStats = {
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      perfects: 0,
+      greats: 0,
+      goods: 0,
+      misses: 0,
+      playerHp: 100,
+      maxPlayerHp: 100,
+      grade: 'C',
+    };
+    statsRef.current = initStats;
+    setStats(initStats);
+    setLastJudgment(null);
+    setElapsedSec(0);
+    laneFlashRef.current = [0, 0, 0, 0];
+    hitBurstsRef.current = [];
+    startTimeRef.current = performance.now();
+    setPhase('playing');
+
+    audio?.unlock();
+    audio?.unlockMenuMusic();
+    audio?.setBossThemeOverride(selectedEntry.track);
+  }, [selectedEntry, difficulty, audio]);
+
+  // Keyboard listener for 4-lane play
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        stopMusic();
+        setPhase('select');
+        return;
+      }
+      const lane = KEY_TO_LANE[e.key.toLowerCase()];
+      if (lane !== undefined) {
+        e.preventDefault();
+        triggerLane(lane);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, triggerLane, stopMusic]);
+
+  // Main imperative Canvas loop for full-viewport, DPR-sharp 60fps 4-lane highway
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const canvas = canvasRef.current;
+    const wrap = canvasWrapRef.current;
+    const chart = chartRef.current;
+    if (!canvas || !wrap || !chart) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const syncSize = () => {
+      const rect = wrap.getBoundingClientRect();
+      const w = Math.max(360, Math.floor(rect.width));
+      const h = Math.max(320, Math.floor(rect.height));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvasSizeRef.current = { w, h };
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(wrap);
+
+    const approachSec = difficulty === 'easy' ? 1.55 : difficulty === 'normal' ? 1.25 : 0.98;
+    let lastFrameSec = 0;
+
+    const tick = () => {
+      const nowSec = (performance.now() - startTimeRef.current) / 1000;
+      const dt = Math.max(0.001, Math.min(0.06, nowSec - lastFrameSec));
+      lastFrameSec = nowSec;
+      setElapsedSec(nowSec);
+
+      // Mark missed notes passing strike window
+      let missedNow = false;
+      for (const n of chart.notes) {
+        if (!n.hit && !n.missed && nowSec - n.timeSec > TIMING_WINDOWS.GOOD) {
+          n.missed = true;
+          missedNow = true;
+          const cur = statsRef.current;
+          const next: RunStats = {
+            ...cur,
+            combo: 0,
+            misses: cur.misses + 1,
+            playerHp: Math.max(0, cur.playerHp - 6),
+          };
+          statsRef.current = next;
+          setStats(next);
+          judgmentSeqRef.current += 1;
+          setLastJudgment({ label: 'MISS', id: judgmentSeqRef.current });
+        }
+      }
+      if (missedNow && statsRef.current.playerHp <= 0) {
+        finishSong();
+        return;
+      }
+      if (nowSec >= chart.durationSec) {
+        finishSong();
+        return;
+      }
+
+      // Decay lane flashes & hit bursts
+      let laneEnergySum = 0;
+      for (let i = 0; i < 4; i += 1) {
+        laneFlashRef.current[i] = Math.max(0, laneFlashRef.current[i] - dt * 4.8);
+        laneEnergySum += laneFlashRef.current[i];
+      }
+      const bursts = hitBurstsRef.current;
+      for (let i = bursts.length - 1; i >= 0; i -= 1) {
+        bursts[i].age += dt;
+        if (bursts[i].age >= bursts[i].maxAge) bursts.splice(i, 1);
+      }
+
+      const { w: W, h: H } = canvasSizeRef.current;
+      const trackW = Math.min(Math.max(360, W * 0.54), 760);
+      const laneW = trackW / 4;
+      const trackX = (W - trackW) / 2;
+      const strikeY = H - Math.max(58, Math.min(92, H * 0.13));
+
+      // Background with beat-reactive stage lighting!
+      const beatFrac = (nowSec * (chart.bpm / 60)) % 1;
+      const pulse = Math.pow(1 - beatFrac, 3);
+      ctx.fillStyle = '#060a14';
+      ctx.fillRect(0, 0, W, H);
+
+      const topGlow = ctx.createRadialGradient(
+        W / 2,
+        H * 0.16,
+        20,
+        W / 2,
+        H * 0.16,
+        Math.max(W, H) * 0.52 + pulse * 90,
+      );
+      topGlow.addColorStop(0, `${chart.accentHex}${Math.round(38 + pulse * 44).toString(16).padStart(2, '0')}`);
+      topGlow.addColorStop(0.5, `${chart.accentHex}12`);
+      topGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topGlow;
+      ctx.fillRect(0, 0, W, H);
+
+      // Flanking beat-reactive equalizer wings (fill wide screen sides with stage energy!)
+      const sideMargin = Math.max(0, trackX - 24);
+      if (sideMargin > 48) {
+        const barCount = Math.min(18, Math.max(8, Math.floor(sideMargin / 18)));
+        const barGap = sideMargin / barCount;
+        const barW = Math.max(5, barGap * 0.6);
+        for (let i = 0; i < barCount; i += 1) {
+          const phaseOffset = i * 0.45 + nowSec * 5.2;
+          const distFade = 1 - i / barCount;
+          const amp =
+            (0.18 + 0.52 * pulse + laneEnergySum * 0.08) *
+            (0.5 + 0.5 * Math.abs(Math.sin(phaseOffset))) *
+            (0.45 + 0.55 * distFade);
+          const barH = Math.max(10, Math.min(H * 0.72, amp * H * 0.68));
+          const by = H / 2 - barH / 2;
+          const alphaHex = Math.round(42 + distFade * 70)
+            .toString(16)
+            .padStart(2, '0');
+          ctx.fillStyle = i % 2 === 0 ? `${chart.accentHex}${alphaHex}` : `${LANE_COLORS[i % 4]}${alphaHex}`;
+          // Left wing (closest to track = tallest)
+          const lx = trackX - 18 - (i + 1) * barGap;
+          ctx.fillRect(lx, by, barW, barH);
+          // Right wing
+          const rx = trackX + trackW + 18 + i * barGap;
+          ctx.fillRect(rx, by, barW, barH);
+        }
+      }
+
+      // Highway bed with subtle vertical gradient
+      const bedGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bedGrad.addColorStop(0, 'rgba(10, 15, 28, 0.88)');
+      bedGrad.addColorStop(0.75, 'rgba(15, 23, 42, 0.94)');
+      bedGrad.addColorStop(1, 'rgba(20, 30, 52, 0.98)');
+      ctx.fillStyle = bedGrad;
+      ctx.fillRect(trackX, 0, trackW, H);
+
+      // Boss watermark title at top of highway
+      ctx.save();
+      ctx.font = `900 ${Math.max(14, Math.min(26, Math.round(trackW * 0.04)))}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(255,255,255,${0.08 + pulse * 0.07})`;
+      ctx.fillText(chart.bossName.toUpperCase(), W / 2, Math.max(36, H * 0.08));
+      ctx.font = `600 ${Math.max(10, Math.min(13, Math.round(trackW * 0.02)))}px ui-monospace, monospace`;
+      ctx.fillStyle = `rgba(203,213,225,${0.18 + pulse * 0.08})`;
+      ctx.fillText(`${chart.bpm} BPM · ${chart.title}`, W / 2, Math.max(54, H * 0.08 + 20));
+      ctx.restore();
+
+      // Horizontal beat measure bars
+      const beatSec = 60 / chart.bpm;
+      const firstBeat = Math.floor(nowSec / beatSec);
+      for (let b = firstBeat; b <= firstBeat + 8; b += 1) {
+        const bt = b * beatSec - nowSec;
+        if (bt < -0.2 || bt > approachSec) continue;
+        const by = strikeY - (bt / approachSec) * (strikeY + 28);
+        ctx.fillStyle = b % 4 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(148,163,184,0.12)';
+        ctx.fillRect(trackX, by, trackW, b % 4 === 0 ? 2.5 : 1);
+      }
+
+      // Vertical lane dividers + active flash + receptor pads + key glyphs
+      const padH = Math.max(26, Math.min(38, laneW * 0.24));
+      for (let lane = 0; lane < 4; lane += 1) {
+        const lx = trackX + lane * laneW;
+        if (laneFlashRef.current[lane] > 0.02) {
+          const laneGrad = ctx.createLinearGradient(0, strikeY, 0, 0);
+          const a = Math.round(laneFlashRef.current[lane] * 92)
+            .toString(16)
+            .padStart(2, '0');
+          laneGrad.addColorStop(0, `${LANE_COLORS[lane]}${a}`);
+          laneGrad.addColorStop(1, `${LANE_COLORS[lane]}00`);
+          ctx.fillStyle = laneGrad;
+          ctx.fillRect(lx, 0, laneW, H);
+        }
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, H);
+        ctx.stroke();
+
+        // Strike receptor pad
+        const activeFlash = laneFlashRef.current[lane] > 0.16;
+        ctx.fillStyle = activeFlash ? LANE_COLORS[lane] : 'rgba(30,41,59,0.92)';
+        ctx.strokeStyle = LANE_COLORS[lane];
+        ctx.lineWidth = activeFlash ? 3.5 : 2.5;
+        ctx.fillRect(lx + 10, strikeY - padH / 2, laneW - 20, padH);
+        ctx.strokeRect(lx + 10, strikeY - padH / 2, laneW - 20, padH);
+
+        // Key glyph inside receptor
+        ctx.save();
+        ctx.font = `800 ${Math.max(11, Math.min(15, Math.round(laneW * 0.1)))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = activeFlash ? '#0b1120' : 'rgba(226,232,240,0.65)';
+        ctx.fillText(LANE_KEYS_LABEL[lane], lx + laneW / 2, strikeY);
+        ctx.restore();
+      }
+
+      // Outer glowing neon highway rails
+      ctx.save();
+      ctx.strokeStyle = chart.accentHex;
+      ctx.lineWidth = 3 + pulse * 1.5;
+      ctx.shadowColor = chart.accentHex;
+      ctx.shadowBlur = 12 + pulse * 10;
+      ctx.beginPath();
+      ctx.moveTo(trackX, 0);
+      ctx.lineTo(trackX, H);
+      ctx.moveTo(trackX + trackW, 0);
+      ctx.lineTo(trackX + trackW, H);
+      ctx.stroke();
+      ctx.restore();
+
+      // Strike horizon line
+      ctx.strokeStyle = `rgba(255,255,255,${0.25 + pulse * 0.25})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(trackX, strikeY);
+      ctx.lineTo(trackX + trackW, strikeY);
+      ctx.stroke();
+
+      // Falling glowing notes scaled to lane size
+      const noteH = Math.max(20, Math.min(28, laneW * 0.19));
+      for (const n of chart.notes) {
+        if (n.hit || n.missed) continue;
+        const dtNote = n.timeSec - nowSec;
+        if (dtNote > approachSec || dtNote < -0.2) continue;
+        const ny = strikeY - (dtNote / approachSec) * (strikeY + 28);
+        const nx = trackX + n.lane * laneW + 12;
+        const nw = laneW - 24;
+        const col = LANE_COLORS[n.lane];
+
+        ctx.save();
+        ctx.shadowColor = n.isAccent ? '#fde047' : col;
+        ctx.shadowBlur = n.isAccent ? 14 : 9;
+        ctx.fillStyle = col;
+        ctx.fillRect(nx, ny - noteH / 2, nw, noteH);
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.fillRect(nx + 5, ny - noteH * 0.24, nw - 10, Math.max(4, noteH * 0.2));
+        if (n.isAccent) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(nx - 2, ny - noteH / 2 - 2, nw + 4, noteH + 4);
+        }
+        ctx.restore();
+      }
+
+      // Hit burst shockwave rings on receptors
+      for (const b of bursts) {
+        const t = b.age / b.maxAge;
+        const cx = trackX + (b.lane + 0.5) * laneW;
+        const radius = 22 + t * (laneW * 0.62);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - t);
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = Math.max(1.5, (1 - t) * 6);
+        ctx.beginPath();
+        ctx.arc(cx, strikeY, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      ro.disconnect();
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [phase, difficulty, finishSong]);
+
+  const filteredPresets =
+    categoryFilter === 'All'
+      ? presets
+      : presets.filter((p) => p.category === categoryFilter);
+
+  const chart = chartRef.current;
+  const totalNotes = chart?.notes.length ?? 1;
+  const bossHpPct = Math.max(
+    0,
+    Math.round(100 - ((stats.perfects + stats.greats + stats.goods) / Math.max(1, totalNotes)) * 100),
+  );
+  const progressPct = chart ? Math.min(100, Math.round((elapsedSec / chart.durationSec) * 100)) : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#060913] text-slate-100 select-none">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              stopMusic();
+              onExitToMenu();
+            }}
+            className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Menu</span>
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-sm font-black tracking-wide text-white uppercase">
+              <Music2 className="w-4 h-4 text-purple-400" />
+              <span>Rhythm Boss Duel</span>
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">
+              Beat-synced parry duels powered by all sequenced boss soundtracks
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
+        >
+          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+          <span>{muted ? 'Muted' : 'Audio'}</span>
+        </button>
+      </div>
+
+      {phase === 'select' && (
+        <div className="flex-1 overflow-y-auto p-5 max-w-5xl mx-auto w-full space-y-5">
+          <div className="sv-surface-card rounded-2xl border border-purple-400/35 bg-gradient-to-br from-slate-900/95 via-slate-900/85 to-purple-950/55 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-[11px] uppercase tracking-widest text-purple-300 font-bold">
+                Selected Duel
+              </div>
+              <div className="text-2xl font-black text-white">
+                {selectedEntry?.boss.name ?? 'BOSS'} — {selectedEntry?.track.title ?? 'Theme'}
+              </div>
+              <div className="text-xs text-slate-300">
+                {selectedEntry?.track.bpm ?? 120} BPM · Controls: <span className="font-mono text-sky-300">D F J K</span> or <span className="font-mono text-sky-300">← ↓ ↑ →</span> or click lanes
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {(['easy', 'normal', 'hyper'] as RhythmDifficulty[]).map((diff) => (
+                <button
+                  key={diff}
+                  type="button"
+                  onClick={() => setDifficulty(diff)}
+                  className={`sv-btn-bevel px-3 py-2 rounded-lg text-xs font-bold uppercase cursor-pointer border ${
+                    difficulty === diff
+                      ? 'bg-purple-600 text-white border-purple-300/70'
+                      : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                  }`}
+                >
+                  {diff}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={startDuel}
+                className="sv-btn-bevel inline-flex items-center gap-2 rounded-xl border border-amber-300/60 bg-gradient-to-r from-purple-600 to-pink-600 px-5 py-2.5 text-sm font-black uppercase text-white shadow-lg hover:brightness-110 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Start Duel</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(['All', 'Creators', 'Anime', 'Dark Souls', 'Gaming'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  categoryFilter === cat
+                    ? 'bg-slate-800 text-white border-sky-400/60'
+                    : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredPresets.map(({ boss, track, category }) => {
+              const key = `${boss.id}:${track.id}`;
+              const best = scoresMap[key];
+              const active = boss.id === selectedBossId;
+              return (
+                <button
+                  key={boss.id}
+                  type="button"
+                  onClick={() => setSelectedBossId(boss.id)}
+                  className={`sv-surface-card text-left rounded-xl border p-4 transition-all cursor-pointer space-y-1.5 ${
+                    active
+                      ? 'border-purple-400 bg-purple-950/35 ring-1 ring-purple-400/50'
+                      : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-white text-sm truncate">{boss.name}</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-300">
+                      {track.bpm} BPM
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400 truncate">{track.title}</div>
+                  <div className="flex items-center justify-between text-[11px] pt-1">
+                    <span className="text-purple-300/90 font-semibold">{category}</span>
+                    {best ? (
+                      <span className="text-amber-300 font-mono font-bold">
+                        Best {best.bestGrade} · {best.bestScore.toLocaleString()}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Unplayed</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {phase === 'playing' && (
+        <div className="flex-1 flex flex-col items-center justify-between px-3 py-2 sm:px-5 sm:py-2.5 gap-2 overflow-hidden min-h-0">
+          <div className="w-full max-w-[1440px] shrink-0 grid grid-cols-3 gap-4 items-center">
+            <div>
+              <div className="text-[11px] uppercase font-mono text-rose-300 font-bold">
+                BOSS: {chart?.bossName} ({bossHpPct}%)
+              </div>
+              <div className="h-3 rounded-full bg-slate-900 border border-slate-700 overflow-hidden mt-1">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-150"
+                  style={{ width: `${bossHpPct}%` }}
+                />
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-2xl sm:text-3xl font-black font-mono text-white leading-none">
+                {stats.score.toLocaleString()}
+              </div>
+              <div className="text-xs font-bold text-amber-300 mt-0.5">
+                {stats.combo} COMBO · {progressPct}%
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] uppercase font-mono text-emerald-300 text-right font-bold">
+                GUARD HP ({stats.playerHp}%)
+              </div>
+              <div className="h-3 rounded-full bg-slate-900 border border-slate-700 overflow-hidden mt-1">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-150"
+                  style={{ width: `${stats.playerHp}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div
+            ref={canvasWrapRef}
+            className="relative flex-1 w-full max-w-[1440px] min-h-[360px] rounded-2xl border border-slate-700/80 shadow-2xl overflow-hidden bg-[#060a14]"
+          >
+            <canvas ref={canvasRef} className="block w-full h-full" />
+            {lastJudgment && (
+              <div
+                key={lastJudgment.id}
+                className={`pointer-events-none absolute top-[28%] left-1/2 -translate-x-1/2 text-4xl sm:text-5xl font-black tracking-widest drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)] ${
+                  lastJudgment.label === 'PERFECT'
+                    ? 'text-amber-300'
+                    : lastJudgment.label === 'GREAT'
+                    ? 'text-sky-300'
+                    : lastJudgment.label === 'GOOD'
+                    ? 'text-emerald-300'
+                    : 'text-rose-400'
+                }`}
+              >
+                {lastJudgment.label}
+              </div>
+            )}
+          </div>
+
+          {/* Click / Touch Lane Pads */}
+          <div className="w-full max-w-[760px] shrink-0 grid grid-cols-4 gap-2.5">
+            {([0, 1, 2, 3] as RhythmLane[]).map((lane) => (
+              <button
+                key={lane}
+                type="button"
+                onPointerDown={() => triggerLane(lane)}
+                className="rounded-xl border-2 py-2.5 text-xs sm:text-sm font-black font-mono text-white cursor-pointer active:scale-95 transition-transform"
+                style={{
+                  borderColor: LANE_COLORS[lane],
+                  backgroundColor: laneFlash[lane] > 0.2 ? `${LANE_COLORS[lane]}66` : '#0f172a',
+                }}
+              >
+                {LANE_KEYS_LABEL[lane]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {phase === 'results' && (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="sv-surface-card max-w-md w-full rounded-2xl border border-purple-400/40 bg-slate-900/95 p-6 text-center space-y-5 shadow-2xl">
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-purple-300">
+              <Trophy className="w-4 h-4 text-amber-300" />
+              <span>Duel Complete</span>
+            </div>
+            <div>
+              <div className="text-6xl font-black text-amber-300 drop-shadow">{stats.grade}</div>
+              <div className="text-lg font-bold text-white mt-1">
+                {stats.score.toLocaleString()} pts
+              </div>
+              <div className="text-xs text-slate-400">
+                {chart?.bossName} · {chart?.title} ({difficulty.toUpperCase()})
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+              <div className="sv-surface-inset rounded-lg p-2 border border-slate-800">
+                <span className="text-amber-300">PERFECT:</span> {stats.perfects}
+              </div>
+              <div className="sv-surface-inset rounded-lg p-2 border border-slate-800">
+                <span className="text-sky-300">GREAT:</span> {stats.greats}
+              </div>
+              <div className="sv-surface-inset rounded-lg p-2 border border-slate-800">
+                <span className="text-emerald-300">GOOD:</span> {stats.goods}
+              </div>
+              <div className="sv-surface-inset rounded-lg p-2 border border-slate-800">
+                <span className="text-rose-400">MISS:</span> {stats.misses}
+              </div>
+            </div>
+            <div className="flex items-center justify-center gap-2 text-xs text-slate-300">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>Max Combo: {stats.maxCombo}</span>
+            </div>
+            <div className="flex justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={startDuel}
+                className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-xl border border-purple-400/60 bg-purple-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhase('select')}
+                className="sv-btn-bevel rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-100 cursor-pointer"
+              >
+                Pick Track
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

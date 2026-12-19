@@ -1,0 +1,491 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0b0d12;
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes sv-marquee-flash {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes sv-reel-spin {
+  0% {
+    transform: translateY(-28%);
+    filter: blur(1.5px);
+  }
+  50% {
+    transform: translateY(22%);
+    filter: blur(2px);
+  }
+  100% {
+    transform: translateY(-28%);
+    filter: blur(1.5px);
+  }
+}
+
+@keyframes sv-jackpot-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(18px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.06) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sv-sweep-bar {
+  0% {
+    transform: translateX(-100%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+.animate-marquee-even {
+  animation: sv-marquee-flash 0.34s steps(2, end) infinite;
+}
+
+.animate-marquee-odd {
+  animation: sv-marquee-flash 0.34s steps(2, end) 0.17s infinite;
+}
+
+.animate-reel-spin {
+  animation: sv-reel-spin 0.12s linear infinite;
+}
+
+.animate-jackpot-pop {
+  animation: sv-jackpot-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sweep-bar {
+  animation: sv-sweep-bar 1.15s ease-in-out infinite;
+}
+
+.sv-menu-themed .bg-slate-900,
+.sv-menu-themed .bg-slate-900\/90,
+.sv-menu-themed .bg-slate-900\/80,
+.sv-menu-themed .bg-slate-900\/75,
+.sv-menu-themed .bg-slate-900\/65,
+.sv-menu-themed .bg-slate-900\/50,
+.sv-menu-themed .bg-slate-900\/40 {
+  background-color: var(--sv-card-bg);
+}
+
+.sv-menu-themed button.bg-slate-900,
+.sv-menu-themed select.bg-slate-900 {
+  background-color: var(--sv-control-bg);
+  color: var(--sv-control-text);
+}
+
+.sv-menu-themed .bg-slate-950,
+.sv-menu-themed .bg-slate-950\/75,
+.sv-menu-themed .bg-slate-950\/70,
+.sv-menu-themed .bg-slate-950\/60,
+.sv-menu-themed .bg-slate-950\/50 {
+  background-color: var(--sv-inset-bg);
+}
+
+.sv-menu-themed .bg-slate-800,
+.sv-menu-themed .bg-slate-800\/90 {
+  background-color: var(--sv-tab-active-bg);
+}
+
+.sv-menu-themed .border-slate-800,
+.sv-menu-themed .border-slate-800\/90,
+.sv-menu-themed .border-slate-800\/80,
+.sv-menu-themed .border-slate-700,
+.sv-menu-themed .border-slate-600 {
+  border-color: var(--sv-border);
+}
+
+.sv-menu-themed .text-white {
+  color: var(--sv-heading);
+}
+
+.sv-menu-themed .text-slate-100,
+.sv-menu-themed .text-slate-200,
+.sv-menu-themed .text-slate-300 {
+  color: var(--sv-body);
+}
+
+.sv-menu-themed .text-slate-400,
+.sv-menu-themed .text-slate-500 {
+  color: var(--sv-muted);
+}
+
+.sv-menu-themed .text-sky-400,
+.sv-menu-themed .text-sky-300 {
+  color: var(--sv-accent);
+}
+
+.sv-menu-themed .text-amber-300,
+.sv-menu-themed .text-amber-400,
+.sv-menu-themed .text-rose-400,
+.sv-menu-themed .text-rose-300 {
+  color: var(--sv-secondary);
+}
+
+.sv-menu-themed .border-sky-400,
+.sv-menu-themed .border-sky-500\/70 {
+  border-color: var(--sv-accent);
+}
+
+.sv-menu-themed .border-amber-400,
+.sv-menu-themed .border-amber-400\/70,
+.sv-menu-themed .border-rose-400\/70,
+.sv-menu-themed .border-rose-500\/60 {
+  border-color: var(--sv-secondary);
+}
+
+.sv-menu-themed .sv-tab-active {
+  background-color: var(--sv-tab-active-bg);
+  color: var(--sv-tab-active-text);
+  border-color: var(--sv-accent);
+}
+
+.sv-menu-themed .sv-cta-primary {
+  background-color: var(--sv-accent);
+  color: var(--sv-cta-text);
+}
+
+.sv-menu-themed .sv-cta-primary:hover {
+  filter: brightness(1.08);
+}
+
+.sv-menu-themed .sv-cta-secondary {
+  background-color: var(--sv-secondary);
+  color: var(--sv-cta-text);
+}
+
+.sv-menu-themed .sv-cta-secondary:hover {
+  filter: brightness(1.08);
+}
+
+[data-gamepad-focus="true"] {
+  outline: 3px solid #38bdf8 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.28), 0 0 18px rgba(56, 189, 248, 0.45) !important;
+  position: relative;
+  z-index: 2;
+}
+
+/* ── Phase 6B: Unified 2.5D Beveled Glass Arcade UI & Accessibility System ── */
+
+@keyframes sv-panel-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.986);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sv-panel-enter {
+  animation: sv-panel-enter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sv-surface-glass {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.015) 18%,
+    rgba(6, 9, 16, 0.14) 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48),
+    0 18px 46px -18px rgba(0, 0, 0, 0.85);
+}
+
+.sv-surface-card {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
+    0 10px 28px -14px rgba(0, 0, 0, 0.72);
+}
+
+.sv-surface-inset {
+  box-shadow:
+    inset 0 1.5px 3px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.sv-bar-track {
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.sv-bar-fill {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+}
+
+.sv-btn-bevel {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 4px 12px -6px rgba(0, 0, 0, 0.7);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    filter 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.sv-btn-bevel:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.sv-btn-bevel:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+/* Global Modal Surface Polish across all menus & secondary dialogs */
+.sv-ui-shell [data-sv-menu-overlay="true"] > div,
+.sv-ui-shell .bg-\[\#0e1118\] {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.01) 14%,
+    rgba(4, 7, 14, 0.22) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 24px 56px -20px rgba(0, 0, 0, 0.88);
+}
+
+.sv-ui-shell button:focus-visible,
+.sv-ui-shell select:focus-visible,
+.sv-ui-shell input:focus-visible,
+.sv-ui-shell a:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Custom-styled beveled <select> dropdowns everywhere */
+.sv-ui-shell select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23cbd5e1' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(0, 0, 0, 0.2) 100%);
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 0.65rem center, 0 0;
+  background-size: 13px 13px, 100% 100%;
+  padding-right: 2.15rem !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 3px 10px -5px rgba(0, 0, 0, 0.65);
+  transition: border-color 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+  cursor: pointer;
+}
+
+.sv-ui-shell select:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: rgba(148, 163, 184, 0.72);
+}
+
+.sv-ui-shell select:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.sv-ui-shell select option,
+.sv-ui-shell select optgroup {
+  background-color: #0d121d;
+  color: #e2e8f0;
+}
+
+/* Custom-styled range sliders inside settings/jukebox/MMTM panels */
+.sv-ui-shell input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.sv-ui-shell input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 100%);
+  border: 2px solid #0b0f18;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 120ms ease;
+}
+
+.sv-ui-shell input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+}
+
+.sv-ui-shell input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 100%);
+  border: 2px solid #0b0f18;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 120ms ease;
+}
+
+/* Clean dark arcade scrollbars */
+.sv-ui-shell * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.45) transparent;
+}
+
+.sv-ui-shell *::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.sv-ui-shell *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sv-ui-shell *::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+
+.sv-ui-shell *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.65);
+}
+
+/* South Park Mode: strictly matte construction-paper styling — zero blur, zero neon/glow */
+.sv-paper-mode .sv-surface-glass,
+.sv-paper-mode .sv-surface-card,
+.sv-paper-mode [data-sv-menu-overlay="true"] > div,
+.sv-paper-mode .bg-\[\#0e1118\] {
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-width: 2px !important;
+  border-color: #0f172a !important;
+  box-shadow: 4px 4px 0 rgba(15, 23, 42, 0.48) !important;
+}
+
+.sv-paper-mode .sv-bar-track,
+.sv-paper-mode .sv-bar-fill,
+.sv-paper-mode .sv-surface-inset {
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+.sv-paper-mode .sv-btn-bevel {
+  box-shadow: 2px 2px 0 rgba(15, 23, 42, 0.52) !important;
+}
+
+.sv-paper-mode .sv-btn-bevel:hover:not(:disabled) {
+  filter: none !important;
+  transform: translate(-1px, -1px);
+}
+
+.sv-paper-mode select {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23e2e8f0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  box-shadow: 2px 2px 0 rgba(15, 23, 42, 0.45) !important;
+}
+
+.sv-paper-mode [data-gamepad-focus="true"] {
+  outline: 3px solid #facc15 !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 3px #0f172a !important;
+}
+
+/* Reduced Flashing & OS Reduced Motion compliance */
+.sv-reduced-motion .animate-marquee-even,
+.sv-reduced-motion .animate-marquee-odd,
+.sv-reduced-motion .animate-reel-spin,
+.sv-reduced-motion .animate-sweep-bar,
+.sv-reduced-motion .animate-pulse {
+  animation: none !important;
+}
+
+.sv-reduced-motion .sv-panel-enter {
+  animation: none !important;
+}
+
+.sv-reduced-motion [data-gamepad-focus="true"] {
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-panel-enter,
+  .animate-marquee-even,
+  .animate-marquee-odd,
+  .animate-reel-spin,
+  .animate-sweep-bar,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .sv-btn-bevel,
+  .sv-btn-bevel:hover:not(:disabled),
+  .sv-btn-bevel:active:not(:disabled) {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
