@@ -718,7 +718,7 @@ export function BossPlayShell({
                 else queuedRef.current.primary = true;
               }}
               onContextMenu={(e) => e.preventDefault()}
-              className="block w-full h-full cursor-crosshair"
+              className="block w-full h-full cursor-crosshair touch-none select-none"
             />
 
             {/* Boss Vital Bar overlay */}
@@ -802,17 +802,19 @@ export function BossPlayShell({
           </div>
 
           {/* Bottom Action Bar */}
-          <footer className="border-t border-slate-800 bg-[#080d1a] px-4 py-2 shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <footer className="border-t border-slate-800 bg-[#080d1a] px-3 sm:px-4 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-1.5 text-slate-400 font-mono">
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">A/D</kbd> Move ·
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">Space</kbd> Jump ·
+              <span className="hidden sm:inline">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">A/D</kbd> Move ·{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">Space</kbd> Jump ·{' '}
+              </span>
               <span>{hud.heroesLeft} Heroes Left</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => { queuedRef.current.primary = true; }}
-                className="h-8 px-3 rounded-lg bg-slate-900 border border-slate-600 hover:border-slate-400 font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] sm:min-h-[32px] px-3 rounded-lg bg-slate-900 border border-slate-600 hover:border-slate-400 font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation"
               >
                 <Swords className="w-3.5 h-3.5 text-slate-200" />
                 <span>Cleave (Z/J)</span>
@@ -820,7 +822,7 @@ export function BossPlayShell({
               <button
                 type="button"
                 onClick={() => { queuedRef.current.special = true; }}
-                className={`h-8 px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.specialCd <= 0
                     ? 'bg-sky-500/20 border-sky-400/70 text-sky-100'
                     : 'bg-slate-900 border-slate-800 text-slate-500'
@@ -832,7 +834,7 @@ export function BossPlayShell({
               <button
                 type="button"
                 onClick={() => { queuedRef.current.dash = true; }}
-                className={`h-8 px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.dashCd <= 0
                     ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100'
                     : 'bg-slate-900 border-slate-800 text-slate-500'
@@ -844,7 +846,7 @@ export function BossPlayShell({
               <button
                 type="button"
                 onClick={() => { queuedRef.current.phase2 = true; }}
-                className={`h-8 px-3 rounded-lg border font-black uppercase flex items-center gap-1.5 cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-black uppercase flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.rage >= 100 && !hud.phase2Active
                     ? 'bg-rose-500 border-rose-300 text-white'
                     : 'bg-slate-900 border-slate-800 text-slate-500'

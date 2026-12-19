@@ -11,8 +11,8 @@ import {
 } from './finale3DBossManifest';
 
 describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
-  test('registers the 7 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
-    assert.equal(FINALE_3D_BOSS_LIST.length, 7);
+  test('registers the 14 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
+    assert.equal(FINALE_3D_BOSS_LIST.length, 14);
     for (const spec of FINALE_3D_BOSS_LIST) {
       assert.ok(
         spec.modelPath.startsWith('./assets/models/') && spec.modelPath.endsWith('.glb'),
@@ -33,6 +33,13 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(FINALE_3D_BOSS_SPECS.bowser.maxTriangles, 24_000);
     assert.equal(FINALE_3D_BOSS_SPECS.cyberdemon.maxTriangles, 26_000);
     assert.equal(FINALE_3D_BOSS_SPECS.adam_smasher.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.jjk_boss_sukuna.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.hk_boss_hollow_knight.maxTriangles, 22_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.sg_boss_metal_sonic.maxTriangles, 22_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.db_boss_frieza.maxTriangles, 24_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.sg_boss_eggman.maxTriangles, 24_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.hd_boss_hades.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.kny_boss_muzan.maxTriangles, 26_000);
   });
 
   test('matches exact catalog IDs and boss names cleanly without false positives', () => {
@@ -47,6 +54,13 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(matchFinale3DBossId('nin_boss_bowser', 'Bowser'), 'bowser');
     assert.equal(matchFinale3DBossId('dm_boss_cyberdemon', 'Cyberdemon'), 'cyberdemon');
     assert.equal(matchFinale3DBossId('cp_boss_smasher', 'Adam Smasher'), 'adam_smasher');
+    assert.equal(matchFinale3DBossId('jjk_boss_sukuna', 'Ryomen Sukuna'), 'jjk_boss_sukuna');
+    assert.equal(matchFinale3DBossId('hk_boss_hollow_knight', 'The Hollow Knight'), 'hk_boss_hollow_knight');
+    assert.equal(matchFinale3DBossId('sg_boss_metal_sonic', 'Metal Sonic'), 'sg_boss_metal_sonic');
+    assert.equal(matchFinale3DBossId('db_boss_frieza', 'FRIEZA (100% FINAL FORM)'), 'db_boss_frieza');
+    assert.equal(matchFinale3DBossId('sg_boss_eggman', 'DR. IVO EGGMAN'), 'sg_boss_eggman');
+    assert.equal(matchFinale3DBossId('hd_boss_hades', 'LORD HADES'), 'hd_boss_hades');
+    assert.equal(matchFinale3DBossId('kny_boss_muzan', 'MUZAN KIBUTSUJI'), 'kny_boss_muzan');
     assert.equal(matchFinale3DBossId('nin_boss_kirby', 'Kirby'), null);
   });
 

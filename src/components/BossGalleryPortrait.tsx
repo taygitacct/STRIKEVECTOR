@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BossCatalogEntry } from '../game/bossCatalog';
 import { getBossPortraitPainting } from '../game/bossPortraits';
 import {
+  computePoseFrameState,
+  type GalleryPoseId,
+} from '../game/bossGalleryHelpers';
+import {
   buildBossRigAppearance,
   createSettledRig,
   drawRigToCanvas,
@@ -14,6 +18,10 @@ interface BossGalleryPortraitProps {
   enlarged?: boolean;
   /** Defaults to rendering the actual in-game boss asset directly in the picture frame */
   displayMode?: 'asset' | 'painting';
+  /** Active combat pose shown by the live in-game rig (defaults to 'idle') */
+  pose?: GalleryPoseId;
+  /** Exposes the rendered canvas or oil-painting image element for trading-card PNG export */
+  onMediaRef?: (el: HTMLCanvasElement | HTMLImageElement | null) => void;
 }
 
 function hashSeed(input: string): number {
@@ -304,13 +312,31 @@ export function BossGalleryPortrait({
   className = '',
   enlarged = false,
   displayMode = 'asset',
+  pose = 'idle',
+  onMediaRef,
 }: BossGalleryPortraitProps) {
   const painting = getBossPortraitPainting(entry.id);
   const [imgFailed, setImgFailed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const poseRef = useRef<GalleryPoseId>(pose);
+  const poseElapsedRef = useRef(0);
+
+  useEffect(() => {
+    if (poseRef.current !== pose) {
+      poseRef.current = pose;
+      poseElapsedRef.current = 0;
+    }
+  }, [pose]);
 
   const seed = useMemo(() => hashSeed(entry.id + ':' + entry.name), [entry.id, entry.name]);
   const showPainting = displayMode === 'painting' && Boolean(painting) && !imgFailed;
+
+  useEffect(() => {
+    if (!onMediaRef) return;
+    onMediaRef(showPainting ? imgRef.current : canvasRef.current);
+    return () => onMediaRef(null);
+  }, [onMediaRef, showPainting, entry.id]);
 
   useEffect(() => {
     if (showPainting) return;
@@ -336,7 +362,9 @@ export function BossGalleryPortrait({
     const startPhase = (seed % 1000) / 160;
     const rig = createSettledRig(feetX, feetY, 1, appearance, 'idle', startPhase);
 
-    const renderFrame = (timeSec: number, dt: number) => {
+    const renderFrame = (timeSec: number, poseTimeSec: number, dt: number) => {
+      const frame = computePoseFrameState(poseRef.current, poseTimeSec);
+      const glowBase = isPaperCutout ? 0 : Math.max(0.08, Math.min(0.82, 0.34 + frame.glowBoost));
       ctx.save();
       ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
       ctx.clearRect(0, 0, W, H);
@@ -346,21 +374,22 @@ export function BossGalleryPortrait({
         x: feetX,
         y: feetY,
         facing: 1,
-        action: 'idle',
-        actionProgress: 0.5,
-        runPhase: 0,
+        action: frame.action,
+        actionProgress: frame.actionProgress,
+        runPhase: frame.runPhase,
         vy: 0,
         time: timeSec,
         dt,
         appearance,
-        glowAlpha: isPaperCutout ? 0 : 0.34,
+        isWindup: frame.isWindup,
+        glowAlpha: glowBase,
       });
       drawFrameChrome(ctx, W, H, entry, isPaperCutout);
       ctx.restore();
     };
 
     // Draw initial crisp frame immediately
-    renderFrame(startPhase, 0.016);
+    renderFrame(startPhase, poseElapsedRef.current, 0.016);
 
     // Only animate the single enlarged detail exhibit to keep gallery wall at 60fps
     if (!enlarged) return;
@@ -372,7 +401,8 @@ export function BossGalleryPortrait({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
       lastMs = now;
       elapsed += dt;
-      renderFrame(elapsed, dt);
+      poseElapsedRef.current += dt;
+      renderFrame(elapsed, poseElapsedRef.current, dt);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -383,10 +413,12 @@ export function BossGalleryPortrait({
     return (
       <div className={`relative aspect-[3/4] w-full overflow-hidden bg-stone-950 ${className}`}>
         <img
+          ref={imgRef}
           src={painting.src}
           alt={`Commissioned museum oil portrait of ${entry.name}`}
           referrerPolicy="no-referrer"
           loading="lazy"
+          crossOrigin="anonymous"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
         />

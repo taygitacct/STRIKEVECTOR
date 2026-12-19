@@ -193,7 +193,8 @@ export function computeSiegeWavePlan(wave: number) {
   const spawnInterval = Math.max(0.32, 1.15 - safeWave * 0.065);
   const enemyHp = Math.round(34 + safeWave * 14 + Math.pow(safeWave, 1.25) * 4);
   const enemySpeed = Math.min(138, 56 + safeWave * 4.5);
-  const bossHp = Math.round(enemyHp * (5.2 + safeWave * 0.35));
+  const bossHpMult = Math.min(8.5, 5.2 + safeWave * 0.35);
+  const bossHp = Math.round(enemyHp * bossHpMult);
   return {
     wave: safeWave,
     theme,

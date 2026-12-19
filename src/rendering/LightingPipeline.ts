@@ -266,7 +266,7 @@ export class LightingPipeline {
     this.bloomFilter.blur = blur;
   }
 
-  private allocateRenderTextures(): void {
+  private allocateRenderTextures(): RenderTexture[] {
     this.fullWidth = Math.max(1, Math.floor(this.app.screen.width));
     this.fullHeight = Math.max(1, Math.floor(this.app.screen.height));
     this.giWidth = Math.max(1, Math.floor(this.fullWidth * this.config.resolutionScale));
@@ -289,16 +289,18 @@ export class LightingPipeline {
         antialias: false,
       });
 
-    this.emissiveOccluderRT?.destroy(true);
-    this.normalRT?.destroy(true);
-    this.jfaRT_A?.destroy(true);
-    this.jfaRT_B?.destroy(true);
-    this.sdfRT?.destroy(true);
-    this.sdfDebugRT?.destroy(true);
-    this.cascadeRT_A?.destroy(true);
-    this.cascadeRT_B?.destroy(true);
-    this.irradianceRT?.destroy(true);
-    this.giDebugRT?.destroy(true);
+    const stale = [
+      this.emissiveOccluderRT,
+      this.normalRT,
+      this.jfaRT_A,
+      this.jfaRT_B,
+      this.sdfRT,
+      this.sdfDebugRT,
+      this.cascadeRT_A,
+      this.cascadeRT_B,
+      this.irradianceRT,
+      this.giDebugRT,
+    ].filter(Boolean) as RenderTexture[];
 
     this.emissiveOccluderRT = makeRT(this.giWidth, this.giHeight, true, dataFormat);
     this.normalRT = makeRT(this.fullWidth, this.fullHeight, true, 'rgba8unorm');
@@ -322,6 +324,8 @@ export class LightingPipeline {
       this.giDebugSprite.width = this.fullWidth;
       this.giDebugSprite.height = this.fullHeight;
     }
+
+    return stale;
   }
 
   private createShaders(): void {
@@ -452,7 +456,7 @@ export class LightingPipeline {
   /** Reallocate render targets & rebind shader texture sources after viewport resize. */
   public resize(): void {
     if (this.destroyed) return;
-    this.allocateRenderTextures();
+    const stale = this.allocateRenderTextures();
     const aspectX = this.giWidth / this.giHeight;
 
     this.jfaSeedShader.resources.uTexture = this.emissiveOccluderRT.source;
@@ -483,6 +487,10 @@ export class LightingPipeline {
 
     this.compositeFilter.resources.uIrradiance = this.irradianceRT.source;
     this.compositeFilter.resources.uNormalMap = this.normalRT.source;
+
+    for (const rt of stale) {
+      rt.destroy(true);
+    }
   }
 
   /**

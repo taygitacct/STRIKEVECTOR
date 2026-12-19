@@ -5904,6 +5904,10 @@ export default function App() {
             engineRef.current?.audio.playSlotTick();
           }
         }}
+        onPlayTransformSfx={(tier) => {
+          engineRef.current?.audio.unlock();
+          engineRef.current?.audio.playTransformationAwaken(tier);
+        }}
         onToggleMute={handleToggleMute}
         onLaunchRhythmDuel={(bossId) => {
           setBossGalleryModalOpen(false);

@@ -402,6 +402,14 @@ export class VectormonEngine {
     maxLife: number;
     color: string;
   }> = [];
+  private footprints: Array<{
+    x: number;
+    y: number;
+    life: number;
+    maxLife: number;
+    color: string;
+  }> = [];
+  private stepToggle = false;
 
   // Dialog
   private dialogSpeaker = '';
@@ -1406,8 +1414,10 @@ export class VectormonEngine {
     this.followerInit = true;
 
     const map = this.getCurrentMap();
+    const stoodTile = map.tiles[this.save.playerY]?.[this.save.playerX];
+    this.stepToggle = !this.stepToggle;
     // Spawn crisp tall-grass rustle leaf particles when stepping through wild grass
-    if (map.tiles[this.save.playerY]?.[this.save.playerX] === 'tall_grass') {
+    if (stoodTile === 'tall_grass') {
       const tip = map.palette.tallGrassTip;
       for (let i = 0; i < 6; i += 1) {
         const ang = (Math.PI * 2 * i) / 6 + Math.random() * 0.6;
@@ -1420,6 +1430,30 @@ export class VectormonEngine {
           life: 0.38 + Math.random() * 0.16,
           maxLife: 0.54,
           color: i % 2 === 0 ? tip : map.palette.tallGrass,
+        });
+      }
+    } else if (stoodTile === 'sand' || stoodTile === 'snow') {
+      // Alternating fading boot imprints in soft sand and snow
+      const offX = this.stepToggle ? 8 : 14;
+      this.footprints.push({
+        x: this.save.playerX * TILE + offX,
+        y: this.save.playerY * TILE + 17,
+        life: 2.6,
+        maxLife: 2.6,
+        color: stoodTile === 'snow' ? '#7c9cb8' : '#b48744',
+      });
+      if (this.footprints.length > 24) this.footprints.shift();
+    } else if (stoodTile === 'path' || stoodTile === 'stone') {
+      // Tiny subtle stride dust puff on cobblestone paths
+      for (let i = 0; i < 2; i += 1) {
+        this.rustleParticles.push({
+          x: this.save.playerX * TILE + 10 + i * 4,
+          y: this.save.playerY * TILE + 20,
+          vx: (i === 0 ? -1 : 1) * (8 + Math.random() * 8),
+          vy: -6 - Math.random() * 5,
+          life: 0.24,
+          maxLife: 0.24,
+          color: map.palette.pathEdge,
         });
       }
     }
@@ -1502,6 +1536,7 @@ export class VectormonEngine {
     this.moveIsHop = false;
     this.followerInit = false;
     this.rustleParticles = [];
+    this.footprints = [];
 
     if (dest.kind === 'town' && !this.save.visitedTowns.includes(dest.id)) {
       this.save.visitedTowns.push(dest.id);
@@ -2621,6 +2656,25 @@ export class VectormonEngine {
       }
     }
 
+    // Advance overworld tall-grass rustle leaves, dust puffs & fading footprints (fixed: previously trapped inside battle block)
+    if (this.rustleParticles.length > 0) {
+      for (let i = this.rustleParticles.length - 1; i >= 0; i -= 1) {
+        const rp = this.rustleParticles[i];
+        rp.x += rp.vx * dt;
+        rp.y += rp.vy * dt;
+        rp.vy += 45 * dt;
+        rp.life -= dt;
+        if (rp.life <= 0) this.rustleParticles.splice(i, 1);
+      }
+    }
+    if (this.footprints.length > 0) {
+      for (let i = this.footprints.length - 1; i >= 0; i -= 1) {
+        const fp = this.footprints[i];
+        fp.life -= dt;
+        if (fp.life <= 0) this.footprints.splice(i, 1);
+      }
+    }
+
     // Battle anim decay + smooth Red/Blue HP drain + tick & low-HP chime
     if (this.battle) {
       const b = this.battle;
@@ -2641,18 +2695,6 @@ export class VectormonEngine {
       if (b.ballThrow > 0) {
         b.ballThrow = Math.max(0, b.ballThrow - dt);
         b.enemyAlpha = b.ballThrow > 0.35 ? 0 : b.ballCaught ? 0 : 1;
-      }
-
-      // Advance tall-grass rustle leaf particles
-      if (this.rustleParticles.length > 0) {
-        for (let i = this.rustleParticles.length - 1; i >= 0; i -= 1) {
-          const rp = this.rustleParticles[i];
-          rp.x += rp.vx * dt;
-          rp.y += rp.vy * dt;
-          rp.vy += 45 * dt;
-          rp.life -= dt;
-          if (rp.life <= 0) this.rustleParticles.splice(i, 1);
-        }
       }
 
       const pLead = this.getPlayerLead();
@@ -2789,8 +2831,18 @@ export class VectormonEngine {
       ctx.fillText('▶ START ADVENTURE', 90, boxY + 24);
     }
 
+    // Subtle drifting title sparkles around showcase pedestal
+    for (let i = 0; i < 8; i += 1) {
+      const spx = VIEW_W / 2 + Math.cos(this.time * 0.9 + i * 0.8) * (66 + (i % 3) * 14);
+      const spy = 148 + Math.sin(this.time * 1.4 + i * 1.1) * 24;
+      ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#38bdf8';
+      ctx.globalAlpha = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(this.time * 3 + i));
+      ctx.fillRect(Math.round(spx), Math.round(spy), 2, 2);
+    }
+    ctx.globalAlpha = 1;
+
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = Math.sin(this.time * 3.8) > -0.2 ? '#e2e8f0' : '#64748b';
     ctx.font = '9px monospace';
     ctx.fillText('PRESS A / ENTER TO BEGIN', VIEW_W / 2, 280);
   }
@@ -2818,6 +2870,19 @@ export class VectormonEngine {
         if (sx < -TILE || sy < -TILE || sx > VIEW_W || sy > VIEW_H) continue;
         drawWorldTileV2(ctx, map, col, row, sx, sy, this.time);
       }
+    }
+
+    // Fading boot footprints on sand & snow tiles
+    for (const fp of this.footprints) {
+      const fx = Math.round(fp.x - camX);
+      const fy = Math.round(fp.y - camY);
+      if (fx < -4 || fy < -4 || fx > VIEW_W + 4 || fy > VIEW_H + 4) continue;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (fp.life / fp.maxLife) * 0.65);
+      ctx.fillStyle = fp.color;
+      ctx.fillRect(fx, fy, 3, 2);
+      ctx.fillRect(fx + 1, fy + 2, 2, 1);
+      ctx.restore();
     }
 
     // Building Labels in Towns
@@ -2890,6 +2955,11 @@ export class VectormonEngine {
         // wooden sign already drawn on tile
         continue;
       } else {
+        // Grounded soft shadow beneath every standing NPC
+        ctx.fillStyle = 'rgba(7, 10, 19, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(sx + 12, sy + 21, 7, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
         this.drawCharacterSprite(
           ctx,
           sx,
@@ -3058,13 +3128,25 @@ export class VectormonEngine {
     fg: string,
     bg: string,
   ): void {
+    const x = Math.round(cx - 19);
+    const y = Math.round(cy - 6);
+    // Cast drop shadow behind mounted roof plaque
+    ctx.fillStyle = 'rgba(7, 10, 19, 0.45)';
+    ctx.fillRect(x + 1, y + 2, 38, 10);
+    // Plaque body + top highlight bevel
     ctx.fillStyle = bg;
-    ctx.fillRect(cx - 18, cy - 5, 36, 9);
+    ctx.fillRect(x, y, 38, 10);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(x + 1, y + 1, 36, 1);
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1;
-    ctx.strokeRect(cx - 18, cy - 5, 36, 9);
+    ctx.strokeRect(x + 0.5, y + 0.5, 37, 9);
+    // Tiny corner brass rivets
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(x + 2, y + 2, 1, 1);
+    ctx.fillRect(x + 35, y + 2, 1, 1);
     ctx.fillStyle = fg;
-    ctx.fillText(text, cx, cy + 2);
+    ctx.fillText(text, Math.round(cx), Math.round(cy + 2));
   }
 
   private drawVectorBallTile(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string): void {

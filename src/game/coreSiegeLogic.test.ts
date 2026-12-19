@@ -62,5 +62,11 @@ describe('Core Siege Hybrid Mode Logic (Section 2.7)', () => {
     assert.equal(ocOk.ok, true);
     assert.equal(ocOk.remainingScrap, 10);
     assert.equal(ocOk.nextCoreHp, 132);
+
+    const w18 = computeSiegeWavePlan(18);
+    assert.ok(
+      w18.bossHp <= Math.round(w18.enemyHp * 8.5) + 1,
+      `wave 18 bossHp multiplier exceeded 8.5x (${w18.bossHp}/${w18.enemyHp})`,
+    );
   });
 });

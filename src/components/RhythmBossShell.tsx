@@ -677,7 +677,10 @@ export function RhythmBossShell({
       </div>
 
       {phase === 'select' && (
-        <div className="flex-1 overflow-y-auto p-5 max-w-5xl mx-auto w-full space-y-5">
+        <div
+          data-sv-menu-overlay="true"
+          className="flex-1 overflow-y-auto p-5 max-w-5xl mx-auto w-full space-y-5"
+        >
           <div className="sv-surface-card rounded-2xl border border-purple-400/35 bg-gradient-to-br from-slate-900/95 via-slate-900/85 to-purple-950/55 p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-[11px] uppercase tracking-widest text-purple-300 font-bold">
@@ -812,7 +815,7 @@ export function RhythmBossShell({
             ref={canvasWrapRef}
             className="relative flex-1 w-full max-w-[1440px] min-h-[360px] rounded-2xl border border-slate-700/80 shadow-2xl overflow-hidden bg-[#060a14]"
           >
-            <canvas ref={canvasRef} className="block w-full h-full" />
+            <canvas ref={canvasRef} className="block w-full h-full touch-none select-none" />
             {lastJudgment && (
               <div
                 key={lastJudgment.id}
@@ -832,13 +835,13 @@ export function RhythmBossShell({
           </div>
 
           {/* Click / Touch Lane Pads */}
-          <div className="w-full max-w-[760px] shrink-0 grid grid-cols-4 gap-2.5">
+          <div className="w-full max-w-[760px] shrink-0 grid grid-cols-4 gap-2 sm:gap-2.5 pb-[env(safe-area-inset-bottom)]">
             {([0, 1, 2, 3] as RhythmLane[]).map((lane) => (
               <button
                 key={lane}
                 type="button"
                 onPointerDown={() => triggerLane(lane)}
-                className="rounded-xl border-2 py-2.5 text-xs sm:text-sm font-black font-mono text-white cursor-pointer active:scale-95 transition-transform"
+                className="min-h-[52px] sm:min-h-[44px] rounded-xl border-2 py-3 sm:py-2.5 text-xs sm:text-sm font-black font-mono text-white cursor-pointer active:scale-95 transition-transform touch-manipulation"
                 style={{
                   borderColor: LANE_COLORS[lane],
                   backgroundColor: laneFlash[lane] > 0.2 ? `${LANE_COLORS[lane]}66` : '#0f172a',

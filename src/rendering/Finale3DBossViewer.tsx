@@ -29,6 +29,10 @@ interface GlbInspectionStats {
 interface Finale3DBossViewerProps {
   bossId: Finale3DBossId;
   bossName: string;
+  /** Compact 3:4 frameless turntable mode used for Side-by-Side comparison in Boss Gallery */
+  compact?: boolean;
+  /** Optional externally driven animation clip (syncs 3D pose with 2D rig Pose Picker) */
+  externalClip?: Finale3DClipName;
 }
 
 type LightingPreset = 'studio' | 'dramatic' | 'wireframe';
@@ -78,11 +82,16 @@ function measureObjectStats(
  * Interactive 3D Boss Turntable & local `.glb` Drop-In Inspector.
  * Lazy-loaded inside BossGalleryModal so zero Three.js code enters initial page load.
  */
-export function Finale3DBossViewer({ bossId, bossName }: Finale3DBossViewerProps) {
+export function Finale3DBossViewer({
+  bossId,
+  bossName,
+  compact = false,
+  externalClip,
+}: Finale3DBossViewerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [clip, setClip] = useState<Finale3DClipName>('idle');
+  const [clip, setClip] = useState<Finale3DClipName>(externalClip ?? 'idle');
   const [enraged, setEnraged] = useState(false);
   const [autoRotate, setAutoRotate] = useState(true);
   const [lighting, setLighting] = useState<LightingPreset>('studio');
@@ -109,6 +118,12 @@ export function Finale3DBossViewer({ bossId, bossName }: Finale3DBossViewerProps
     loadArrayBuffer: (buf: ArrayBuffer, fileName: string) => Promise<void>;
     resetToProcedural: () => void;
   } | null>(null);
+
+  useEffect(() => {
+    if (externalClip) {
+      setClip(externalClip);
+    }
+  }, [externalClip]);
 
   useEffect(() => {
     stateRef.current.clip = clip;
@@ -494,10 +509,16 @@ export function Finale3DBossViewer({ bossId, bossName }: Finale3DBossViewerProps
   const spec = getFinale3DBossSpec(bossId);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-amber-200/30 bg-[#0c0c12]">
+    <div
+      className={
+        compact
+          ? 'overflow-hidden border border-stone-700/80 bg-[#0c0c12]'
+          : 'overflow-hidden rounded-lg border border-amber-200/30 bg-[#0c0c12]'
+      }
+    >
       {/* Viewport (isolated canvas, zero backdrop-blur overlays) */}
       <div
-        className={`relative aspect-[4/5] w-full select-none ${
+        className={`relative w-full select-none ${compact ? 'aspect-[3/4]' : 'aspect-[4/5]'} ${
           dragActive ? 'ring-2 ring-inset ring-amber-300' : ''
         }`}
         onDragOver={(e) => {
@@ -544,12 +565,15 @@ export function Finale3DBossViewer({ bossId, bossName }: Finale3DBossViewerProps
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
 
-        <div className="pointer-events-none absolute bottom-2 left-2.5 text-[10px] tracking-wide text-stone-400">
-          Drag to orbit · Scroll to zoom · Drop a .glb file to preview
-        </div>
+        {!compact && (
+          <div className="pointer-events-none absolute bottom-2 left-2.5 text-[10px] tracking-wide text-stone-400">
+            Drag to orbit · Scroll to zoom · Drop a .glb file to preview
+          </div>
+        )}
       </div>
 
       {/* Collapsible Matte Control Dock Below Viewport */}
+      {!compact && (
       <div className="space-y-2.5 border-t border-stone-800 bg-[#121218] p-3 text-xs">
         {/* Animation Clips */}
         <div className="flex flex-wrap gap-1.5">
@@ -678,6 +702,7 @@ export function Finale3DBossViewer({ bossId, bossName }: Finale3DBossViewerProps
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

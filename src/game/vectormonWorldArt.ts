@@ -205,7 +205,7 @@ function drawGrassTile(
   ctx.fillStyle = lightenHex(base, 1.12);
   ctx.fillRect(x + ((h >> 4) % 16) + 2, y + ((h >> 1) % 16) + 2, 2, 1);
 
-  // Delicate animated grass tufts on selected cells
+  // Delicate animated grass tufts + tiny clover dots on selected cells
   if (h % 4 === 0) {
     const sway = Math.round(Math.sin(time * 2.1 + h * 0.1) * 0.6);
     const gx = x + 5 + (h % 11);
@@ -215,6 +215,16 @@ function drawGrassTile(
     ctx.fillStyle = lightenHex(pal.grassAlt, 1.2);
     ctx.fillRect(gx + sway, gy, 1, 3);
     ctx.fillRect(gx + 2 + sway, gy - 1, 1, 4);
+  } else if (h % 7 === 0) {
+    const cx = x + 4 + (h % 14);
+    const cy = y + 4 + ((h >> 3) % 14);
+    ctx.fillStyle = lightenHex(pal.grass, 1.26);
+    ctx.fillRect(cx, cy, 2, 2);
+    ctx.fillRect(cx + 2, cy + 1, 1, 1);
+  } else if (h % 13 === 0) {
+    // Tiny stray pebble speck for organic ground variation
+    ctx.fillStyle = mixHex(pal.pathEdge, pal.grass, 0.5);
+    ctx.fillRect(x + 3 + (h % 16), y + 4 + ((h >> 2) % 15), 2, 1);
   }
 
   // Soft cast shadow from tall buildings/trees/ledges immediately north
@@ -295,8 +305,12 @@ function drawPathTile(
   ctx.fillRect(x + 4 + (h % 5), y + 5, 2, 2);
   ctx.fillRect(x + 14 + ((h >> 3) % 5), y + 16, 2, 2);
 
-  // Auto-tiled beveled curb edges where path meets grass/terrain
-  if (n !== 'path' && n !== 'door') {
+  // Auto-tiled beveled curb edges + rounded inner corners where path meets grass/terrain
+  const edgeN = n !== 'path' && n !== 'door' && n !== 'bridge';
+  const edgeS = s !== 'path' && s !== 'bridge';
+  const edgeW = w !== 'path' && w !== 'bridge';
+  const edgeE = e !== 'path' && e !== 'bridge';
+  if (edgeN) {
     ctx.fillStyle = pal.pathEdge;
     ctx.fillRect(x, y, TILE, 2);
     if (n === 'wall') {
@@ -304,17 +318,42 @@ function drawPathTile(
       ctx.fillRect(x, y, TILE, 5);
     }
   }
-  if (s !== 'path') {
+  if (edgeS) {
     ctx.fillStyle = shadeHex(pal.pathEdge, 0.82);
     ctx.fillRect(x, y + TILE - 2, TILE, 2);
   }
-  if (w !== 'path') {
+  if (edgeW) {
     ctx.fillStyle = pal.pathEdge;
     ctx.fillRect(x, y, 2, TILE);
   }
-  if (e !== 'path') {
+  if (edgeE) {
     ctx.fillStyle = shadeHex(pal.pathEdge, 0.85);
     ctx.fillRect(x + TILE - 2, y, 2, TILE);
+  }
+  // Soften outer corners with grass-colored 2px notches
+  if (edgeN && edgeW) {
+    ctx.fillStyle = pal.grass;
+    ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = pal.pathEdge;
+    ctx.fillRect(x + 2, y + 2, 1, 1);
+  }
+  if (edgeN && edgeE) {
+    ctx.fillStyle = pal.grass;
+    ctx.fillRect(x + TILE - 2, y, 2, 2);
+    ctx.fillStyle = pal.pathEdge;
+    ctx.fillRect(x + TILE - 3, y + 2, 1, 1);
+  }
+  if (edgeS && edgeW) {
+    ctx.fillStyle = pal.grass;
+    ctx.fillRect(x, y + TILE - 2, 2, 2);
+    ctx.fillStyle = shadeHex(pal.pathEdge, 0.82);
+    ctx.fillRect(x + 2, y + TILE - 3, 1, 1);
+  }
+  if (edgeS && edgeE) {
+    ctx.fillStyle = pal.grass;
+    ctx.fillRect(x + TILE - 2, y + TILE - 2, 2, 2);
+    ctx.fillStyle = shadeHex(pal.pathEdge, 0.82);
+    ctx.fillRect(x + TILE - 3, y + TILE - 3, 1, 1);
   }
 }
 
@@ -364,6 +403,14 @@ function drawSnowTile(
   ctx.fillStyle = '#b8cde0';
   ctx.fillRect(x + 2, y + 5 + (h % 5), 11, 1);
   ctx.fillRect(x + (h % 17) + 2, y + ((h >> 2) % 17) + 2, 2, 2);
+  // Subtle crystalline snow sparkle glints
+  if (h % 3 === 0) {
+    const sx = x + 3 + (h % 16);
+    const sy = y + 3 + ((h >> 3) % 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx, sy, 2, 1);
+    ctx.fillRect(sx, sy + 1, 1, 1);
+  }
   if (n === 'wall' || n === 'pine' || n === 'tree') {
     ctx.fillStyle = 'rgba(30, 58, 95, 0.18)';
     ctx.fillRect(x, y, TILE, 5);
@@ -486,6 +533,31 @@ function drawWaterTile(
     ctx.fillStyle = '#e0f2fe';
     ctx.fillRect(x + TILE - 2 - foamOff, y, 2, TILE);
   }
+
+  // Deterministic lily pads on select calm water tiles + periodic sun glint
+  const wh = hashCell(col, row);
+  if (!isEdge && wh % 17 === 0) {
+    const bob = Math.round(Math.sin(time * 2.4 + wh) * 0.6);
+    const lx = x + 7 + (wh % 6);
+    const ly = y + 8 + ((wh >> 3) % 6) + bob;
+    ctx.fillStyle = 'rgba(7, 10, 19, 0.22)';
+    ctx.fillRect(lx, ly + 2, 9, 6);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(lx, ly, 9, 6);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(lx + 1, ly, 6, 2);
+    ctx.fillStyle = pal.water;
+    ctx.fillRect(lx + 5, ly + 2, 4, 2); // notch
+    if (wh % 34 === 0) {
+      ctx.fillStyle = '#fda4af';
+      ctx.fillRect(lx + 2, ly + 1, 3, 2);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(lx + 3, ly + 1, 1, 1);
+    }
+  } else if (Math.sin(time * 3.8 + col * 1.9 + row * 2.7) > 0.92) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 6 + (wh % 12), y + 5 + ((wh >> 2) % 12), 2, 1);
+  }
 }
 
 function drawLavaTile(
@@ -520,6 +592,14 @@ function drawLavaTile(
   if (s !== 'lava') ctx.fillRect(x, y + TILE - 2, TILE, 2);
   if (w !== 'lava') ctx.fillRect(x, y, 2, TILE);
   if (e !== 'lava') ctx.fillRect(x + TILE - 2, y, 2, TILE);
+  // Animated rising lava bubble pop
+  const bPhase = (time * 1.4 + col * 0.7 + row * 0.5) % 1;
+  if (bPhase < 0.35 && hashCell(col, row) % 3 === 0) {
+    const bx = x + 6 + (hashCell(col, row) % 10);
+    const by = y + 8 + ((hashCell(col, row) >> 2) % 8);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(bx, by, bPhase > 0.18 ? 4 : 2, bPhase > 0.18 ? 3 : 2);
+  }
 }
 
 function drawBridgeTile(
@@ -553,10 +633,16 @@ function drawBridgeTile(
       ctx.fillRect(x + px + 2, y + 5, 1, 1);
       ctx.fillRect(x + px + 2, y + 18, 1, 1);
     }
-    // Rail posts
+    // Rail posts & corner bollards
     ctx.fillStyle = '#451a03';
     ctx.fillRect(x, y + 1, TILE, 2);
     ctx.fillRect(x, y + TILE - 3, TILE, 2);
+    ctx.fillStyle = '#ca8a04';
+    ctx.fillRect(x + 1, y, 3, 3);
+    ctx.fillRect(x + TILE - 4, y, 3, 3);
+    // Cast bridge drop shadow onto water
+    ctx.fillStyle = 'rgba(7, 10, 19, 0.25)';
+    ctx.fillRect(x, y + TILE - 1, TILE, 2);
   } else {
     ctx.fillStyle = '#78350f';
     ctx.fillRect(x + 1, y, TILE - 2, TILE);
@@ -565,10 +651,16 @@ function drawBridgeTile(
       ctx.fillRect(x + 3, y + py + 1, TILE - 6, 4);
       ctx.fillStyle = '#ca8a04';
       ctx.fillRect(x + 3, y + py + 1, TILE - 6, 1);
+      ctx.fillStyle = '#3f2008';
+      ctx.fillRect(x + 5, y + py + 2, 1, 1);
+      ctx.fillRect(x + 18, y + py + 2, 1, 1);
     }
     ctx.fillStyle = '#451a03';
     ctx.fillRect(x + 1, y, 2, TILE);
     ctx.fillRect(x + TILE - 3, y, 2, TILE);
+    ctx.fillStyle = '#ca8a04';
+    ctx.fillRect(x, y + 1, 3, 3);
+    ctx.fillRect(x + TILE - 3, y + 1, 3, 3);
   }
 }
 
@@ -907,7 +999,7 @@ function drawRoofTile(
     ctx.fillRect(x + 11, y + 8, 2, 4);
   }
 
-  // Cute stone chimney on top-right corner of home roofs
+  // Cute stone chimney + animated drifting smoke puffs on top-right corner of home roofs
   if (style === 'home' && topEdge && rightEdge) {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(x + 13, y + 1, 7, 10);
@@ -915,6 +1007,18 @@ function drawRoofTile(
     ctx.fillRect(x + 14, y + 2, 5, 8);
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(x + 12, y, 9, 2);
+    // Gentle rising cozy smoke puffs
+    for (let i = 0; i < 3; i += 1) {
+      const sp = (time * 0.65 + i * 0.33) % 1;
+      const sx = x + 15 + Math.round(sp * 7 + Math.sin(time * 2 + i) * 1.5);
+      const sy = y - 2 - Math.round(sp * 11);
+      const sz = 2 + Math.round(sp * 3);
+      ctx.save();
+      ctx.globalAlpha = (1 - sp) * 0.58;
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(sx, sy, sz, sz);
+      ctx.restore();
+    }
   }
 }
 
@@ -975,9 +1079,19 @@ function drawWallTile(
     ctx.fillStyle = '#78350f';
     ctx.fillRect(x + 11, y + 7, 2, 9);
     ctx.fillRect(x + 6, y + 11, 12, 1);
-    // Beveled stone windowsill
+    // Beveled stone windowsill + tiny flower planter box on outdoor brick windows
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(x + 4, y + 16, 16, 2);
+    if ((col + row) % 3 === 0) {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 5, y + 17, 14, 3);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(x + 6, y + 16, 12, 2);
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(x + 7, y + 15, 2, 2);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + 13, y + 15, 2, 2);
+    }
   }
 
   // Interior Gym pillar wall accents
@@ -1100,6 +1214,12 @@ function drawFloorCenter(
   ctx.fillStyle = '#fecdd3';
   ctx.fillRect(x, y + TILE - 1, TILE, 1);
   ctx.fillRect(x + TILE - 1, y, 1, TILE);
+  // Subtle diagonal ceramic floor sheen
+  if ((col + row) % 2 === 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillRect(x + 3, y + 3, 5, 2);
+    ctx.fillRect(x + 4, y + 5, 2, 2);
+  }
   if (n === 'wall') {
     ctx.fillStyle = 'rgba(7,10,19,0.2)';
     ctx.fillRect(x, y, TILE, 5);
@@ -1382,19 +1502,50 @@ export function renderOverworldLightingV2(
     ctx.fillRect(0, 0, viewW, viewH);
   }
 
-  // 3. Drifting atmospheric motes (outdoor maps only)
+  // 3. Soft drifting outdoor cloud shadows (subtle depth across sunny towns & routes)
+  if ((map.kind === 'town' || map.kind === 'route') && ti !== 6 && ti !== 9) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.065)';
+    for (let c = 0; c < 3; c += 1) {
+      const cw = 96 + (c % 2) * 32;
+      const ch = 44 + c * 10;
+      const cx = ((c * 145 + time * 9 - camX * 0.4) % (viewW + cw * 2) + (viewW + cw * 2)) % (viewW + cw * 2) - cw;
+      const cy = ((c * 102 + 28 - camY * 0.4) % (viewH + ch * 2) + (viewH + ch * 2)) % (viewH + ch * 2) - ch;
+      ctx.beginPath();
+      ctx.ellipse(cx + cw * 0.5, cy + ch * 0.5, cw * 0.5, ch * 0.42, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 4. Drifting atmospheric motes (outdoor maps only)
   if (map.kind === 'town' || map.kind === 'route') {
-    const count = ti === 5 || ti === 8 ? 18 : 10;
+    const count = ti === 5 || ti === 8 ? 20 : 12;
     for (let i = 0; i < count; i += 1) {
       const seed = i * 97.3;
       const speedX = fallDown ? 12 + (i % 5) * 3 : 7 + (i % 4) * 2;
       const speedY = fallDown ? 16 + (i % 4) * 5 : -8 - (i % 3) * 3;
-      const px = ((seed * 3.1 + time * speedX - camX * 0.25) % viewW + viewW) % viewW;
+      const swayX = ti === 8 ? Math.sin(time * 2.4 + seed) * 6 : 0;
+      const px = ((seed * 3.1 + time * speedX + swayX - camX * 0.25) % viewW + viewW) % viewW;
       const py = ((seed * 2.7 + time * speedY - camY * 0.25) % viewH + viewH) % viewH;
       const size = i % 3 === 0 ? 2 : 1;
       ctx.fillStyle = particleCol;
-      ctx.globalAlpha = 0.35 + 0.3 * Math.sin(time * 3 + seed);
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(time * 3 + seed);
       ctx.fillRect(Math.round(px), Math.round(py), size, size);
+    }
+    // Gentle warm fireflies during evening/night hours
+    const hr = new Date().getHours();
+    if (hr >= 18 || hr < 6) {
+      for (let i = 0; i < 6; i += 1) {
+        const fx = ((i * 73 + Math.sin(time * 1.1 + i * 2) * 18 - camX * 0.35) % viewW + viewW) % viewW;
+        const fy = ((i * 59 + Math.cos(time * 0.9 + i * 3) * 14 - camY * 0.35) % viewH + viewH) % viewH;
+        const glow = Math.max(0, Math.sin(time * 3.2 + i * 1.7));
+        if (glow > 0.25) {
+          ctx.fillStyle = '#fef08a';
+          ctx.globalAlpha = glow * 0.7;
+          ctx.fillRect(Math.round(fx), Math.round(fy), 2, 2);
+        }
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -1479,6 +1630,13 @@ export function renderBattleBackdropV2(
     }
   }
 
+  // Far atmospheric haze mountain ridge (subtle depth layer behind near ridge)
+  ctx.fillStyle = isGymLeader ? 'rgba(15, 23, 42, 0.55)' : 'rgba(255, 255, 255, 0.22)';
+  for (let mx = 0; mx < viewW; mx += 28) {
+    const mh = 26 + ((mx * 11 + ti * 13) % 30);
+    ctx.fillRect(mx, 102 - mh, 28, mh + 12);
+  }
+
   // Distant voxel mountain/pillar horizon silhouette
   ctx.fillStyle = isGymLeader ? '#0d1424' : shadeHex(pal.treeDark, 0.9);
   for (let mx = 0; mx < viewW; mx += 20) {
@@ -1489,7 +1647,7 @@ export function renderBattleBackdropV2(
     ctx.fillStyle = isGymLeader ? '#0d1424' : shadeHex(pal.treeDark, 0.9);
   }
 
-  // Ground field plane with horizontal depth strips
+  // Ground field plane with horizontal depth strips + subtle grass blade texture
   const groundGrad = ctx.createLinearGradient(0, 102, 0, 192);
   groundGrad.addColorStop(0, isGymLeader ? '#1e293b' : pal.grassAlt);
   groundGrad.addColorStop(1, isGymLeader ? '#0f172a' : shadeHex(pal.grass, 0.78));
@@ -1497,11 +1655,20 @@ export function renderBattleBackdropV2(
   ctx.fillRect(0, 102, viewW, 90);
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
   ctx.fillRect(0, 102, viewW, 2);
+  if (!isGymLeader) {
+    ctx.fillStyle = lightenHex(pal.grassAlt, 1.18);
+    for (let i = 0; i < 16; i += 1) {
+      const tx = (i * 23 + ti * 9) % (viewW - 6);
+      const ty = 114 + ((i * 19) % 62);
+      ctx.fillRect(tx, ty, 3, 2);
+      ctx.fillRect(tx + 1, ty - 2, 1, 2);
+    }
+  }
 
-  // Dramatic volumetric spotlights for Gym Leader battles
+  // Dramatic volumetric spotlights for Gym Leader battles, soft diagonal sunbeams outdoors
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   if (isGymLeader) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.14;
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
@@ -1511,8 +1678,21 @@ export function renderBattleBackdropV2(
     ctx.lineTo(168, 128);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
+  } else if (ti !== 6 && ti !== 9) {
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = '#fef9c3';
+    for (let b = 0; b < 2; b += 1) {
+      const bx = 28 + b * 112;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 36, 0);
+      ctx.lineTo(bx + 92, 128);
+      ctx.lineTo(bx + 44, 128);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
+  ctx.restore();
 
   // Beveled 3D battle arena pedestals (enemy upper-right, player lower-left)
   drawArenaPad(ctx, 234, 110, 62, 16, isGymLeader ? '#334155' : pal.path, isGymLeader ? '#facc15' : pal.pathEdge);

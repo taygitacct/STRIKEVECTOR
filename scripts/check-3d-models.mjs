@@ -62,6 +62,48 @@ const EXPECTED_MODELS = [
     maxFileSizeBytes: 3_200_000,
     anchorNodes: ['OpticHead', 'BallisticTorso', 'MissilePod', 'AutocannonArm'],
   },
+  {
+    id: 'jjk_boss_sukuna',
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+    anchorNodes: ['CursedTorso', 'HeadMask', 'ShrineRing', 'CleaveArc'],
+  },
+  {
+    id: 'hk_boss_hollow_knight',
+    maxTriangles: 22_000,
+    maxFileSizeBytes: 2_800_000,
+    anchorNodes: ['CloakShell', 'VesselMask', 'InfectionCore', 'NailBlade'],
+  },
+  {
+    id: 'sg_boss_metal_sonic',
+    maxTriangles: 22_000,
+    maxFileSizeBytes: 2_800_000,
+    anchorNodes: ['JetCore', 'OpticVisor', 'OverdriveThruster'],
+  },
+  {
+    id: 'db_boss_frieza',
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+    anchorNodes: ['BioArmorTorso', 'CranialDome', 'DeathBallOrb', 'TailRoot'],
+  },
+  {
+    id: 'sg_boss_eggman',
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+    anchorNodes: ['EggMobileHull', 'EggmanPilot', 'LeftCannon', 'RightCannon'],
+  },
+  {
+    id: 'hd_boss_hades',
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+    anchorNodes: ['SovereignTorso', 'LaurelCrown', 'BidentSpear'],
+  },
+  {
+    id: 'kny_boss_muzan',
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+    anchorNodes: ['BloodTorso', 'PaleCrown', 'WhipCluster'],
+  },
 ];
 
 const LIMITS = {

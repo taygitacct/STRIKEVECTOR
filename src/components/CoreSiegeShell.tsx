@@ -1046,7 +1046,7 @@ export function CoreSiegeShell({
 
   return (
     <div className="fixed inset-0 z-40 bg-[#07090f] text-slate-100 select-none overflow-hidden font-sans">
-      <canvas ref={canvasRef} className="w-full h-full block cursor-crosshair" />
+      <canvas ref={canvasRef} className="w-full h-full block cursor-crosshair touch-none select-none" />
 
       {/* Top HUD */}
       <div className="fixed top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
@@ -1090,7 +1090,7 @@ export function CoreSiegeShell({
 
       {/* Bottom Turret Bar */}
       {hud.phase === 'playing' && (
-        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5">
+        <div className="fixed bottom-3 pb-[env(safe-area-inset-bottom)] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[96vw]">
           {hud.nearestPadPrompt && (
             <div className="px-3 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/70 text-[11px] font-black text-cyan-200 tracking-wide">
               {hud.nearestPadPrompt}
@@ -1104,7 +1104,7 @@ export function CoreSiegeShell({
                   key={t.kind}
                   type="button"
                   onClick={() => selectTurretKind(t.kind)}
-                  className={`px-3 py-1.5 rounded border text-left transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-3 py-1.5 rounded border text-left transition-colors cursor-pointer touch-manipulation ${
                     selected
                       ? 'bg-slate-800 border-cyan-400 text-white'
                       : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500'
@@ -1122,7 +1122,7 @@ export function CoreSiegeShell({
               type="button"
               onClick={tryOvercharge}
               disabled={hud.scrap < SIEGE_OVERCHARGE_COST}
-              className="px-3 py-1.5 rounded border border-sky-400/70 bg-sky-500/15 hover:bg-sky-500/30 disabled:opacity-40 text-left cursor-pointer"
+              className="min-h-[44px] px-3 py-1.5 rounded border border-sky-400/70 bg-sky-500/15 hover:bg-sky-500/30 disabled:opacity-40 text-left cursor-pointer touch-manipulation"
             >
               <div className="text-[11px] font-black text-sky-200 flex items-center gap-1">
                 <Zap className="w-3 h-3" />
@@ -1131,7 +1131,7 @@ export function CoreSiegeShell({
               <div className="text-[10px] font-mono-num text-amber-300">{SIEGE_OVERCHARGE_COST} Scrap</div>
             </button>
           </div>
-          <div className="text-[10px] text-slate-400">
+          <div className="hidden sm:block text-[10px] text-slate-400">
             WASD/Arrows Move · Space Dash · Click Pad or [E] Build/Upgrade · [1–4] Turret · [R] Overcharge
           </div>
         </div>
@@ -1139,7 +1139,10 @@ export function CoreSiegeShell({
 
       {/* Lobby Overlay */}
       {hud.phase === 'lobby' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/80">
+        <div
+          data-sv-menu-overlay="true"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/80"
+        >
           <div className="w-full max-w-xl bg-slate-950 border border-cyan-500/50 rounded-xl p-6 shadow-2xl">
             <div className="flex items-center gap-2 text-xs font-black tracking-widest text-cyan-300 uppercase mb-1">
               <Flame className="w-4 h-4" />
@@ -1179,7 +1182,10 @@ export function CoreSiegeShell({
 
       {/* Game Over Overlay */}
       {hud.phase === 'gameover' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/85">
+        <div
+          data-sv-menu-overlay="true"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/85"
+        >
           <div className="w-full max-w-md bg-slate-950 border border-rose-500/60 rounded-xl p-6 text-center shadow-2xl">
             <div className="text-xs font-black tracking-widest text-rose-400 uppercase">Core Breached</div>
             <h2 className="font-display text-3xl font-black text-white mt-1">SIEGE ENDED</h2>

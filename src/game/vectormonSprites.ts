@@ -1,5 +1,8 @@
 import { BOSS_CATALOG, type BossCatalogEntry } from './bossCatalog';
 import { BESPOKE_SPRITES_EXTRA } from './vectormonSpritesExtra';
+import { BESPOKE_SPRITES_EXPANSION } from './vectormonSpritesExpansion';
+import { BESPOKE_SPRITES_BATCH4 } from './vectormonSpritesBatch4';
+import { BESPOKE_SPRITES_BATCH5 } from './vectormonSpritesBatch5';
 import type { FacingDir, VectormonSpecies } from './vectormonTypes';
 
 const BOSS_BY_ID: Record<string, BossCatalogEntry> = Object.fromEntries(
@@ -1605,6 +1608,11 @@ const BESPOKE_SPRITES: Record<
   op_boss_doflamingo: drawDoflamingo,
   // Expanded Iconic Bosses & Creators (Batch 2: +25 -> 52 total bespoke 1:1 sprites!)
   ...BESPOKE_SPRITES_EXTRA,
+  // Expanded Iconic Bosses Across Remaining Universes (Batch 3: +25 -> 77 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_EXPANSION,
+  // Creators, VTubers, Dark Souls & Matte South Park (Batch 4: +25 -> 102 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH4,
+  ...BESPOKE_SPRITES_BATCH5,
 };
 
 export function getBespokeSpriteIds(): string[] {

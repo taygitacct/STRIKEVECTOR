@@ -841,7 +841,7 @@ export function VectorBrawlShell({
 
       {/* Setup Screen */}
       {phase === 'setup' && (
-        <div className="flex-1 overflow-y-auto p-4 md:p-6">
+        <div data-sv-menu-overlay="true" className="flex-1 overflow-y-auto p-4 md:p-6">
           <div className="max-w-6xl mx-auto space-y-5">
             {/* Records + Match Rules */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -1066,7 +1066,7 @@ export function VectorBrawlShell({
       {phase === 'playing' && (
         <div className="flex-1 flex flex-col min-h-0">
           <div ref={wrapRef} className="flex-1 min-h-0 relative bg-[#060912]">
-            <canvas ref={canvasRef} className="w-full h-full block" />
+            <canvas ref={canvasRef} className="w-full h-full block touch-none select-none" />
           </div>
 
           {/* Smash-style Bottom Percent HUD */}

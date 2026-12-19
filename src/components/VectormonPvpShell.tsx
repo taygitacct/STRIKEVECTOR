@@ -474,7 +474,7 @@ export function VectormonPvpShell({ audio, reducedFlashing = false, onExit }: Ve
                   ref={canvasRef}
                   width={640}
                   height={250}
-                  className="w-full h-auto block"
+                  className="w-full h-auto block touch-none select-none"
                 />
                 {step === 'handoff' && (
                   <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center gap-3 p-4">

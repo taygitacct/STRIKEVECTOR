@@ -80,6 +80,14 @@ export class Finale3DBossLayer {
   private height = 1;
   private elapsed = 0;
   private lastDrawMs = 0;
+  private prevHpRatio = 1;
+  private prevClip: Finale3DClipName = 'idle';
+  private enrageVfxTimer = 0;
+  private cameraShakeAmp = 0;
+  private readonly enrageRingMesh: THREE.Mesh;
+  private readonly enrageRingMat: THREE.MeshBasicMaterial;
+  private readonly enragePillarMesh: THREE.Mesh;
+  private readonly enragePillarMat: THREE.MeshBasicMaterial;
   private contextLost = false;
   private disposed = false;
   private readonly onContextLost = (e: Event): void => {
@@ -153,6 +161,37 @@ export class Finale3DBossLayer {
     this.rimLight = new THREE.DirectionalLight(0xc084fc, 1.45);
     this.rimLight.position.set(-340, 260, -280);
     this.scene.add(this.rimLight);
+
+    // Pre-allocated Phase II enrage shockwave ring + pillar burst (zero GC per frame)
+    this.enrageRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.enrageRingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(68, 4.5, 8, 48),
+      this.enrageRingMat,
+    );
+    this.enrageRingMesh.rotation.x = Math.PI * 0.42;
+    this.enrageRingMesh.visible = false;
+    this.scene.add(this.enrageRingMesh);
+
+    this.enragePillarMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.enragePillarMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(42, 68, 420, 20, 1, true),
+      this.enragePillarMat,
+    );
+    this.enragePillarMesh.visible = false;
+    this.scene.add(this.enragePillarMesh);
   }
 
   private syncCameraToViewport(w: number, h: number): void {
@@ -185,6 +224,12 @@ export class Finale3DBossLayer {
     const spec = getFinale3DBossSpec(id);
     this.keyLight.color.setHex(spec.keyColorHex);
     this.rimLight.color.setHex(spec.rimColorHex);
+    this.enrageRingMat.color.setHex(spec.rimColorHex);
+    this.enragePillarMat.color.setHex(spec.emissiveHex);
+    this.prevHpRatio = 1;
+    this.prevClip = 'idle';
+    this.enrageVfxTimer = 0;
+    this.cameraShakeAmp = 0;
 
     // Mount rich procedural 3D rig immediately so there is zero load gap or 404 console spam
     const proc = createProceduralFinale3DBoss(id);
@@ -265,7 +310,19 @@ export class Finale3DBossLayer {
       disposeObject3DTree(this.glbRig.root);
       this.glbRig = null;
     }
+    this.enrageRingMesh.visible = false;
+    this.enragePillarMesh.visible = false;
+    this.enrageVfxTimer = 0;
+    this.cameraShakeAmp = 0;
     this.activeBossId = null;
+  }
+
+  /** Fires an expanding 3D shockwave ring, vertical energy pillar, and decaying camera shake. */
+  public triggerEnrageVfx(strength = 1): void {
+    this.enrageVfxTimer = 1.1;
+    this.cameraShakeAmp = Math.max(this.cameraShakeAmp, 14 * strength);
+    this.enrageRingMesh.visible = true;
+    this.enragePillarMesh.visible = true;
   }
 
   public syncAndRender(dt: number, state: Finale3DBossFrameState): void {
@@ -335,11 +392,57 @@ export class Finale3DBossLayer {
       );
     }
 
+    // Detect Phase II crossing (< 50% HP) and slam impact transitions
+    if (this.prevHpRatio >= 0.5 && state.hpRatio < 0.5) {
+      this.triggerEnrageVfx(1.0);
+    }
+    if (this.prevClip !== 'slam' && clip === 'slam') {
+      this.cameraShakeAmp = Math.max(this.cameraShakeAmp, 8.5);
+    }
+    this.prevHpRatio = state.hpRatio;
+    this.prevClip = clip;
+
+    // Update Phase II enrage shockwave ring + pillar burst
+    if (this.enrageVfxTimer > 0) {
+      this.enrageVfxTimer = Math.max(0, this.enrageVfxTimer - safeDt);
+      const p = 1 - this.enrageVfxTimer / 1.1;
+      const ease = 1 - (1 - p) * (1 - p);
+      this.enrageRingMesh.position.set(worldX, worldY + 28 * state.worldScale, 16);
+      this.enrageRingMesh.scale.setScalar((0.7 + ease * 3.1) * Math.max(0.5, state.worldScale));
+      this.enrageRingMat.opacity = Math.max(0, (1 - p) * 0.85);
+      this.enragePillarMesh.position.set(worldX, worldY + 140 * state.worldScale, -12);
+      this.enragePillarMesh.scale.set(
+        (0.85 + ease * 1.35) * Math.max(0.5, state.worldScale),
+        (0.6 + ease * 0.7) * Math.max(0.5, state.worldScale),
+        (0.85 + ease * 1.35) * Math.max(0.5, state.worldScale),
+      );
+      this.enragePillarMat.opacity = Math.max(0, (1 - p) * 0.5);
+      if (this.enrageVfxTimer === 0) {
+        this.enrageRingMesh.visible = false;
+        this.enragePillarMesh.visible = false;
+      }
+    }
+
+    // Decaying 3D camera shake (zero GC)
+    const baseDist = (this.height * 0.5) / CAMERA_HALF_FOV_TAN;
+    if (this.cameraShakeAmp > 0.05) {
+      const shakeX = Math.sin(this.elapsed * 58) * this.cameraShakeAmp;
+      const shakeY = Math.cos(this.elapsed * 49) * this.cameraShakeAmp * 0.75;
+      this.camera.position.set(shakeX, shakeY, baseDist);
+      this.camera.lookAt(0, 0, 0);
+      this.cameraShakeAmp = THREE.MathUtils.damp(this.cameraShakeAmp, 0, 9, safeDt);
+    } else {
+      this.cameraShakeAmp = 0;
+      this.camera.position.set(0, 0, baseDist);
+      this.camera.lookAt(0, 0, 0);
+    }
+
     // Dynamic Phase II enrage lighting intensification
     const rage = state.hpRatio < 0.5 ? (0.5 - state.hpRatio) * 2 : 0;
     const pulse = rage > 0 ? Math.sin(this.elapsed * 5.2) * 0.16 * rage : 0;
-    this.keyLight.intensity = 1.9 + rage * 0.42 + pulse;
-    this.rimLight.intensity = 1.45 + rage * 0.95 + pulse * 1.4;
+    const burstFlash = this.enrageVfxTimer > 0 ? (this.enrageVfxTimer / 1.1) * 1.6 : 0;
+    this.keyLight.intensity = 1.9 + rage * 0.42 + pulse + burstFlash * 0.6;
+    this.rimLight.intensity = 1.45 + rage * 0.95 + pulse * 1.4 + burstFlash;
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -348,6 +451,10 @@ export class Finale3DBossLayer {
     if (this.disposed) return;
     this.disposed = true;
     this.clearCurrentBoss();
+    this.enrageRingMesh.geometry.dispose();
+    this.enrageRingMat.dispose();
+    this.enragePillarMesh.geometry.dispose();
+    this.enragePillarMat.dispose();
     if (this.envTexture) {
       this.envTexture.dispose();
     }

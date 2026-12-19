@@ -123,5 +123,8 @@ describe('Vector Chess Auto-Battler Logic', () => {
         `${mode} battle should deal damage`,
       );
     }
+
+    assert.equal(generateEnemyWave(2, '3v3', makeRng(7)).length, 2);
+    assert.equal(generateEnemyWave(3, '3v3', makeRng(7)).length, 3);
   });
 });

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Copy,
   Dices,
   Save,
@@ -24,6 +25,8 @@ import {
 } from '../game/vectormonEngine';
 import { formatDirArrow } from '../game/vectormonLogic';
 import type { FacingDir, VectormonHudSnapshot } from '../game/vectormonTypes';
+
+const LazyHd2dDioramaPreview = lazy(() => import('../render3d/Hd2dDioramaPreview'));
 
 type HandheldStyle = 'gamegear' | 'gameboy';
 type ShellColorId = 'carbon' | 'berry' | 'teal' | 'amber';
@@ -88,6 +91,8 @@ export function VectormonShell({
   const [activeNote, setActiveNote] = useState<string>('');
   const [nowPlaying, setNowPlaying] = useState<string>('');
   const [extrasOpen, setExtrasOpen] = useState<boolean>(false);
+  const [hd2dPreviewOpen, setHd2dPreviewOpen] = useState<boolean>(false);
+  const closeHd2dPreview = useCallback(() => setHd2dPreviewOpen(false), []);
   const [endgame, setEndgame] = useState({
     nuzlocke: false,
     randomizerSeed: null as number | null,
@@ -228,6 +233,16 @@ export function VectormonShell({
               Classic
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setHd2dPreviewOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-sky-100 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch Phase 1 HD-2D 3D diorama preview (experimental)"
+          >
+            <Box className="w-3.5 h-3.5 text-sky-300" />
+            <span className="hidden md:inline">HD-2D</span>
+          </button>
 
           <div className="relative">
             <button
@@ -457,7 +472,7 @@ export function VectormonShell({
                 <canvas
                   ref={canvasRef}
                   data-testid="vectormon-canvas"
-                  className="w-full h-full block [image-rendering:pixelated]"
+                  className="w-full h-full block [image-rendering:pixelated] touch-none select-none"
                 />
               </div>
             </div>
@@ -634,6 +649,20 @@ export function VectormonShell({
           </div>
         </aside>
       </main>
+      {hd2dPreviewOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080d18] text-sm font-semibold text-sky-200">
+              Loading HD-2D diorama preview…
+            </div>
+          }
+        >
+          <LazyHd2dDioramaPreview
+            initialMapId={hud?.mapId || 'town_1'}
+            onClose={closeHd2dPreview}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

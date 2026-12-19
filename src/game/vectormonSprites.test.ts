@@ -3,11 +3,23 @@ import test from 'node:test';
 import { VECTORMON_DEX } from './vectormonData';
 import { getBespokeSpriteCount, getBespokeSpriteIds } from './vectormonSprites';
 import { BESPOKE_SPRITES_EXTRA } from './vectormonSpritesExtra';
+import { BESPOKE_SPRITES_EXPANSION } from './vectormonSpritesExpansion';
+import { BESPOKE_SPRITES_BATCH4 } from './vectormonSpritesBatch4';
+import { BESPOKE_SPRITES_BATCH5 } from './vectormonSpritesBatch5';
 
-test('bespoke Vectormon sprite registry reaches 52+ iconic 1:1 sprites', () => {
+test('bespoke Vectormon sprite registry reaches 127+ iconic 1:1 sprites', () => {
   const count = getBespokeSpriteCount();
-  assert.ok(count >= 52, `expected >= 52 bespoke sprites, got ${count}`);
-  assert.equal(Object.keys(BESPOKE_SPRITES_EXTRA).length, 25);
+  assert.ok(count >= 127, `expected >= 127 bespoke sprites, got ${count}`);
+  const extraIds = Object.keys(BESPOKE_SPRITES_EXTRA);
+  const expansionIds = Object.keys(BESPOKE_SPRITES_EXPANSION);
+  const batch4Ids = Object.keys(BESPOKE_SPRITES_BATCH4);
+  const batch5Ids = Object.keys(BESPOKE_SPRITES_BATCH5);
+  assert.equal(extraIds.length, 25);
+  assert.equal(expansionIds.length, 25);
+  assert.equal(batch4Ids.length, 25);
+  assert.equal(batch5Ids.length, 25);
+  const combined = [...extraIds, ...expansionIds, ...batch4Ids, ...batch5Ids];
+  assert.equal(new Set(combined).size, combined.length, 'overlapping sprite IDs across expansion packs');
 });
 
 test('every bespoke sprite ID exists in VECTORMON_DEX with no dead keys', () => {

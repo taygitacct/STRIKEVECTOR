@@ -45,4 +45,10 @@ test('Draft perk stats and Elo rating helpers compute bounded values', () => {
   assert.ok(computeEloDelta(1000, 1000, false) < 0);
   assert.equal(getRankBadgeForRating(1550).label, 'GRANDMASTER');
   assert.equal(getRankBadgeForRating(900).label, 'BRONZE');
+
+  const board = createInitialDraftBoard();
+  const choiceA = pickAiDraftChoice(board, () => 0.05);
+  const choiceB = pickAiDraftChoice(board, () => 0.95);
+  assert.ok(choiceA && choiceB);
+  assert.notEqual(choiceA, choiceB, 'seeded RNG should vary AI draft choices');
 });

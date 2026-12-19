@@ -13,6 +13,17 @@ import {
   buildBowserRig,
   buildCyberdemonRig,
 } from './finale3DBossModelsExtra';
+import {
+  buildHollowKnightRig,
+  buildMetalSonicRig,
+  buildSukunaRig,
+} from './finale3DBossModelsFinale';
+import {
+  buildEggmanRig,
+  buildFriezaRig,
+  buildHadesRig,
+  buildMuzanRig,
+} from './finale3DBossModelsBatch2';
 
 export interface ProceduralBossRig {
   id: Finale3DBossId;
@@ -925,5 +936,19 @@ export function createProceduralFinale3DBoss(id: Finale3DBossId): ProceduralBoss
       return buildCyberdemonRig(disposeObject3DTree);
     case 'adam_smasher':
       return buildAdamSmasherRig(disposeObject3DTree);
+    case 'jjk_boss_sukuna':
+      return buildSukunaRig(disposeObject3DTree);
+    case 'hk_boss_hollow_knight':
+      return buildHollowKnightRig(disposeObject3DTree);
+    case 'sg_boss_metal_sonic':
+      return buildMetalSonicRig(disposeObject3DTree);
+    case 'db_boss_frieza':
+      return buildFriezaRig(disposeObject3DTree);
+    case 'sg_boss_eggman':
+      return buildEggmanRig(disposeObject3DTree);
+    case 'hd_boss_hades':
+      return buildHadesRig(disposeObject3DTree);
+    case 'kny_boss_muzan':
+      return buildMuzanRig(disposeObject3DTree);
   }
 }

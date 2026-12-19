@@ -143,7 +143,7 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
       return;
     }
     const timer = window.setTimeout(() => {
-      const choice = pickAiDraftChoice(board);
+      const choice = pickAiDraftChoice(board, Math.random);
       if (!choice) return;
       const next = applyDraftSelection(board, choice);
       if (!next) return;
@@ -1005,7 +1005,7 @@ export function DraftArenaShell({ audio, reducedFlashing = false, onExit }: Draf
                 ref={canvasRef}
                 width={ARENA_W}
                 height={ARENA_H}
-                className="w-full h-auto block"
+                className="w-full h-auto block touch-none select-none"
               />
 
               {phase === 'round_over' && (

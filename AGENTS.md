@@ -49,7 +49,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `electron-builder.json` | Windows Electron x64 Portable & NSIS Setup `.exe` build config (wired to tracked `electron/icon.ico`) | Changing desktop packaging metadata/targets |
 | `electron/` | Desktop host (`main.cjs`, `preload.cjs`, `icon.ico`, `icon.png`): borderless fullscreen default matching desktop resolution, persisted `display-settings.json` IPC (`Native/480p/720p/1080p/1440p/2560p` + borderless toggle), `F11`/`Alt+Enter`, offline `dist-electron/` boot | Window behavior, IPC settings, or desktop icons |
 | `firebase-applet-config.json` | Client Firebase project config for optional auth/leaderboard sign-in | Firebase project configuration |
-| `docs/ACTION-PLAN.md` | Living ranked feature roadmap (`docs/visual-lighting-spec/` holds shader/lighting specs) | Planning and tracking upcoming iterations |
+| `docs/TODO.md` | Living ranked feature backlog (`docs/completed/ACTION-PLAN.md` and `docs/completed/visual-lighting-spec/` archive completed plans and shader/lighting specs) | Planning and tracking upcoming iterations |
 
 ### Core Game Modules (`src/game/`)
 | Module | Responsibility |
@@ -63,7 +63,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `southParkExtras.ts` | Canadian DLC / Imaginationland stages (`canada_border`, `scotts_igloo`, `imagination_citadel`), matte comic speech-bubble callouts, cardboard-flap wobble physics, and flat scissors-cut stage props |
 | `bossCatalog.ts` | Unified **324-boss** compendium (`BOSS_CATALOG`), `localStorage` persistence (`strikevector_boss_compendium_v1`), kill tracking across all **24** `BossGameModeCategory` tabs, `getBossAvatarShoutLines`, and zero-spoiler `getModeBossStats` masking |
 | `bossCatchphrasesCore.ts` / `SouthPark.ts` / `Themed.ts` / `FandomsA.ts` / `FandomsB.ts` | Catchphrase banks wired into `getBossAvatarShoutLines()` for all 324 bosses |
-| `bossPortraits.ts` | 6 commissioned oil-painting museum portrait mappings + deterministic archival plate specs for Boss Gallery Museum |
+| `bossPortraits.ts` & `bossGalleryHelpers.ts` | 6 commissioned oil-painting museum portrait mappings, archival plate specs, pose frame driver, compare-pair rules, and `750×1050` PNG trading-card export for Boss Gallery Museum |
 | `weapons.ts` | Standard arsenal (`10` `MELEE_WEAPONS`, `8` `RANGED_WEAPONS`) and South Park episode weapons (`SOUTH_PARK_MELEE_WEAPONS`, `SOUTH_PARK_RANGED_WEAPONS`, `SOUTH_PARK_BOY_SIGNATURE_LOADOUTS`) |
 | `combat.ts` | Frame data, hitboxes, knockback, and combo attack curves (`PLAYER_MOVES`) |
 | `coreUpgrades.ts` | Boss Phase II transitions (`<=50%` HP), destructible stage props/capped floor decals, 6 Perk Draft Synergy Evolutions, and 5 persisted Ascension Mutators |
@@ -81,7 +81,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `sideScrollEngine.ts` | Canvas 2D side-scrolling platformer & boss-rush engine (`SideScrollEngine`): bouncing Slimes, Hold-Jump flight, Buster/Spin-Stomp/stolen weapons, paused centered boss-arena intro with dual shutters, 324 boss AI encounters, auto-vacuumed drops, rings/coins, highest level, DBZ auras, Vault unlocks, and split emission |
 | `vectormonTypes.ts` / `vectormonLogic.ts` | Shared types and pure unit-tested battle rules (`ELEMENT_COLORS`, `getTypeEffectiveness`, `computeStat`, `calculateMoveDamage`, `computeCritChance`, status conditions, `attemptCatch`, `grantXpToInstance`, `computeBadgeMultiplier`, `computeBlackoutMoneyLoss`, `STRUGGLE_MOVE`, BFS waypoint route finder) |
 | `vectormonData.ts` / `vectormonWorld.ts` | `VECTORMON_DEX` (all **324 bosses**), `VECTORMON_ITEMS`, `34` `VECTORMON_MOVES`, `STARTER_SPECIES` triangle, `VECTORMON_TOWNS` (10 distinct towns & Gym Leaders), and `VECTORMON_MAPS` (**42** connected maps + 19-node World Map) |
-| `vectormonSprites.ts` / `vectormonSpritesExtra.ts` / `vectormonWorldArt.ts` | 52 bespoke namesake pixel sprites (incl. *Shoe0nHead*, *Vaelor*, *Artorias*, *DIO*, *Mewtwo*, *Zentreya*, *Shylily*, *PewDiePie*, *Markiplier*), quantized 2-frame idle animation, Collector Battle Portrait Cards, and upgraded tile/building/water/foliage/lighting art |
+| `vectormonSprites.ts` / `vectormonSpritesExtra.ts` / `vectormonSpritesExpansion.ts` / `vectormonSpritesBatch4.ts` / `vectormonSpritesBatch5.ts` / `vectormonWorldArt.ts` | 127 bespoke namesake pixel sprites (creators, VTubers, Dark Souls, Dragon Ball, One Piece, PlayStation/Xbox, Matrix, Cyberpunk, Streets of Rage, anime, gaming icons, and matte South Park cutouts), quantized 2-frame idle animation, Collector Battle Portrait Cards, and upgraded tile/building/water/foliage/lighting art |
 | `vectormonEndgame.ts` | Battle Tower (`F1+`, shiny boss every 5th floor), Nuzlocke rules toggle, deterministic Randomizer Seed, and `SVTM1:` Team Export Code |
 | `vectormonEngine.ts` | Imperative `320×288` pixel-art Canvas 2D handheld RPG engine (`VectormonEngine`): Red/Blue loop, PC Box storage, curtain wipes, move VFX/shake/faint drop, follow-along companion, tall-grass sparkles, dusk/night wash, Shiny Charm boost, synthesized `RetroSfx`, and `localStorage` auto-save (`strikevector_vectormon_save_v1`) |
 | `musicArrangements.ts` | 13 hardware/genre `MusicVoiceProfile` definitions, `midiToHz`/`phrase`/`chords` helpers, 20 drum groove masks, `VOICE_PROFILE_BY_MODE`, and 8-bar (`128`-step) `MODE_ARRANGEMENTS` |
@@ -89,7 +89,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `musicCatalog.ts` | Searchable unified catalog of all **240 tracks / 27 soundtracks** powering `MusicJukeboxModal.tsx` and full-catalog main menu skip |
 | `arenaForgeLogic.ts` | **Arena Forge** data model, 3 starter presets, sanitization, `stageLoader.ts` JSON converter, `SVAF1:` share-code codec, and `strikevector_arena_forge_v1` persistence |
 | `brawlLogic.ts` | **Vector Brawl** 1–4P Smash-style stock fighter engine: percent knockback math, 4 archetypes, 4 stages, spikes, shields, air-dodge, CPU recovery AI, and `strikevector_brawl_records_v1` records |
-| `audio.ts` & `audioDynamic.ts` | `AudioEngine`: procedural Web Audio SFX + 13-profile multi-bar step-sequencer with dynamic layered stems (`calm`/`combat`/`tension`/`victory`), low-HP/Phase II heartbeat tension pulse, equal-power crossfades, and 10 archetype-matched voice-blip signatures (`playVoiceBlip` / `playVoiceSignature`) |
+| `audio.ts`, `audioDynamic.ts` & `transformAudioProfile.ts` | `AudioEngine`: procedural Web Audio SFX, 13-profile multi-bar step-sequencer with dynamic layered stems, equal-power crossfades, 10 voice-blip signatures, and 6-layer anime DBZ transformation synthesis profiles (`Tiers I–X`) |
 | `stats.ts` / `difficulty.ts` / `colors.ts` | Stat modifier aggregation, `DIFFICULTY_CONFIGS` / Dark Souls presets, and `FIGHTER_COLORS` |
 | `dailyChallenges.ts` | Seeded daily mission generator, 60-day history archive, and 3-reel casino gacha reward payouts (`localStorage`) |
 | `gamepad.ts` / `keyBindings.ts` / `displaySettings.ts` | XInput/Gamepad polling, customizable keyboard bindings, and persisted display/resolution presets |
@@ -107,7 +107,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `src/rendering/graphicsQuality.ts` | `localStorage`-persisted presets (`Classic`, `High / GI`, `Ultra`) |
 | `src/rendering/CombatJuice.ts` | Zero-alloc `pixi-filters` v6.x post-FX (`ShockwaveFilter`, `RGBSplitFilter`) disabled in South Park & Reduced Flashing |
 | `src/rendering/SyncedAnimatedSprite.ts`, `entityAtlasRegistry.ts` & `entityAtlasManifest.ts` | Relative-path (`./assets/entities/<id>/`) 3-pass sprite atlas loader with HDR `emissiveScale`, South Park/Reduced Flashing gating, optional `vectorBevel.frag` fallback, and cached non-blocking fallback to Tier 1/2 rigs |
-| `src/rendering/Finale3DBossLayer.ts`, `finale3DBossModels.ts` & `finale3DBossManifest.ts` | Lazy-loaded (`vendor-three`) transparent Three.js overlay for *Master Hand*, *Chaos Zero*, and *Malakor, Soul of Cinder* with multi-part procedural PBR rigs, `.glb` auto-upgrade (`docs/GLB-3D-MODEL-SPEC.md`, `scripts/check-3d-models.mjs`), South Park/Reduced Flashing bypass, and immediate WebGL teardown |
+| `src/rendering/Finale3DBossLayer.ts`, `finale3DBossModels.ts`, `finale3DBossModelsExtra.ts`, `finale3DBossModelsFinale.ts` & `finale3DBossManifest.ts` | Lazy-loaded (`vendor-three`) transparent Three.js overlay for **10 flagship bosses** (*Master Hand*, *Chaos Zero*, *Malakor*, *Knight Artorias*, *Bowser*, *Cyberdemon*, *Adam Smasher*, *Ryomen Sukuna*, *The Hollow Knight*, *Metal Sonic*) with multi-part procedural PBR rigs, zero-GC Phase II enrage shockwave/pillar VFX + camera shake, `.glb` auto-upgrade (`docs/GLB-3D-MODEL-SPEC.md`, `scripts/check-3d-models.mjs`), South Park/Reduced Flashing bypass, and immediate WebGL teardown |
 | `src/rendering/shaders/` | GLSL ES 3.0 shaders (`fullscreenQuad.vert`, `jfaSeed.frag`, `jfaStep.frag`, `sdfGenerate.frag`, `sdfDebug.frag`, `radianceCascade.frag`, `irradianceResolve.frag`, `giDebug.frag`, `lightComposite.frag`, `vectorBevel.frag`) |
 | `tools/render_spritesheet_passes.py` & `tools/README.md` | Headless Blender 4.x/5.x 3-pass sprite-sheet exporter |
 
@@ -118,8 +118,8 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `MainMenuHub.tsx` | Clean multi-hub main menu views: `CoreModeStrip` (core modes only — no MMTM), searchable categorized `ModesBrowserView` (Arcade, Special, Core, 19+ Universes), `VaultHubView`, and `VisualsAudioHub` (dedicated home for MMTM, GFX, Display & Audio) |
 | `src/index.css` | Tailwind v4 base + beveled glass design tokens (`.sv-surface-glass`, `.sv-btn-bevel`, `.sv-bar-track`), custom `<select>`/range/scrollbar styling, `.sv-paper-mode`, and `.sv-reduced-motion` |
 | `BossAvatarModal.tsx` & `BossStatsModal.tsx` | Zero-spoiler unlocked boss model selector and per-mode boss kill tracker (`???` masking) |
-| `BossGalleryModal.tsx` & `BossGalleryPortrait.tsx` | Museum exhibition for defeated bosses with oil-painting/archival plates, theme play, catchphrase button, Accession Detail view, Rhythm Duel & Training Lab launchers |
-| `BossTrainingLab.tsx` | Interactive Canvas dummy sandbox with Freeze Frame / Step +1f hitbox inspection and rolling 3s DPS telemetry |
+| `BossGalleryModal.tsx` & `BossGalleryPortrait.tsx` | Museum exhibition for defeated bosses with oil-painting/live-rig plates, Pose/Action picker (`Idle`/`Attack`/`Windup`/`Powerup`/`Staggered`), Side-by-Side Compare (`Rig`/`Oil`/`3D`), Trading Card PNG export, theme play, catchphrase button, Rhythm Duel & Training Lab launchers |
+| `BossTrainingLab.tsx` | Interactive Canvas sandbox with *Parry/Dodge* boss attack practice, Fighter Skin/Weapon/Transform loadout + SFX audition, Freeze Frame / Step +1f hitbox inspection, live DPS/streak telemetry, and synced `2D Rig / 3D .GLB` toggle |
 | `RhythmBossShell.tsx` | Responsive full-viewport beat-synced 4-lane Canvas rhythm game shell |
 | `VectorChessShell.tsx` | Full-viewport **Vector Chess** 3v3/5v5 auto-battler shell with responsive Canvas grid, synergy rail, bench, 5-card shop, and How to Play modal |
 | `ArenaForgeShell.tsx` | Full-viewport **Arena Forge** SVG drag-and-drop custom stage editor with resize handles, grid snap, light anchors, zero-spoiler boss picker, music selector, `SVAF1:` share/JSON import-export, and **Play Arena** launch |
@@ -174,12 +174,13 @@ npm run build
 # Server bundle check (required whenever editing server.ts or src/server/)
 npm run build:server
 
-# Run all 27 unit & security rule test suites
+# Run all 30 unit & security rule test suites
 npx --yes tsx --test \
   firestore.rules.test.ts \
   src/game/arenaForgeLogic.test.ts \
   src/game/audioDynamic.test.ts \
   src/game/bossCatalog.test.ts \
+  src/game/bossGalleryHelpers.test.ts \
   src/game/bossPlayLogic.test.ts \
   src/game/brawlLogic.test.ts \
   src/game/contentPacks.test.ts \
@@ -189,6 +190,8 @@ npx --yes tsx --test \
   src/game/packValidator.test.ts \
   src/game/sideScrollLogic.test.ts \
   src/game/southParkExtras.test.ts \
+  src/game/trainingLabLogic.test.ts \
+  src/game/transformAudioProfile.test.ts \
   src/game/universeMechanics.test.ts \
   src/game/vectorChessLogic.test.ts \
   src/game/vectormonEndgame.test.ts \

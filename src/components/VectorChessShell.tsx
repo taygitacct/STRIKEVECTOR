@@ -1175,7 +1175,7 @@ export function VectorChessShell({
           <canvas
             ref={canvasRef}
             onClick={handleCanvasClick}
-            className={`block w-full h-full ${phase === 'prep' ? 'cursor-pointer' : 'cursor-default'}`}
+            className={`block w-full h-full touch-none select-none ${phase === 'prep' ? 'cursor-pointer' : 'cursor-default'}`}
           />
 
           {/* Merge / Warning Toast */}

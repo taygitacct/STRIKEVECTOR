@@ -85,6 +85,7 @@ import {
   type DifficultyId,
 } from './difficulty';
 import { GamepadPoller, parseGamepadIndex, type InputSourceId } from './gamepad';
+import { triggerGamepadRumble } from './gamepadHaptics';
 import { recordDailyCombatStats } from './dailyChallenges';
 import { getBossThemeTrack } from './musicTracks';
 import { numberToHex } from './mmtm';
@@ -1076,8 +1077,9 @@ export class StickFighterEngine {
   public setMmtmCanvas(canvas: HTMLCanvasElement | null): void {
     if (this.mmtmCanvas === canvas) return;
     this.mmtmCanvas = canvas;
+    this.mmtmSprite.texture = Texture.EMPTY;
     if (this.mmtmTexture) {
-      this.mmtmTexture.destroy(false);
+      this.mmtmTexture.destroy(true);
       this.mmtmTexture = null;
     }
     if (canvas) {
@@ -1243,8 +1245,12 @@ export class StickFighterEngine {
     this.destroyed = true;
     this.unbindEvents();
     this.audio.destroy();
+    this.worldContainer.filters = null;
+    this.bloomFxContainer.filters = null;
+    this.glowBlurContainer.filters = null;
+    this.mmtmSprite.texture = Texture.EMPTY;
     if (this.mmtmTexture) {
-      this.mmtmTexture.destroy(false);
+      this.mmtmTexture.destroy(true);
       this.mmtmTexture = null;
     }
     if (this.trailPool) {
@@ -6162,6 +6168,12 @@ export class StickFighterEngine {
       const isHeavy = move.damageMult >= 1.4 || isCrit;
       this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? move.hitstop * 1.2 : move.hitstop);
       this.audio.playImpact(isHeavy, isCrit);
+      if (isCrit) {
+        triggerGamepadRumble(isOvercrit ? 'overcrit' : 'crit', {
+          padIndex: parseGamepadIndex(attacker.inputSource),
+          reducedMotion: this.reducedFlashing,
+        });
+      }
       this.addCameraShake(dir * (isHeavy ? 9 : 4.5), isHeavy ? 5 : 2.5);
 
       const kbMult = attacker.stats.getStat('knockback');
@@ -6429,6 +6441,10 @@ export class StickFighterEngine {
 
     this.fireTriggers(attacker, 'onHit', e.x, e.y - 36, e);
     if (isCrit) {
+      triggerGamepadRumble(isOvercrit ? 'overcrit' : 'crit', {
+        padIndex: parseGamepadIndex(attacker.inputSource),
+        reducedMotion: this.reducedFlashing,
+      });
       this.fireTriggers(attacker, 'onCrit', e.x, e.y - 36, e);
     }
 
@@ -7308,6 +7324,10 @@ export class StickFighterEngine {
       } else {
         this.audio.playParry();
       }
+      triggerGamepadRumble('parry', {
+        padIndex: parseGamepadIndex(p.inputSource),
+        reducedMotion: this.reducedFlashing,
+      });
       this.emitRing(p.x + p.facing * 20, p.y - 36, 0xfbbf24, 105);
       this.emitSparks(p.x + p.facing * 20, p.y - 36, 0xfef08a, 18, 360);
       this.spawnFloatingText(
@@ -8009,7 +8029,7 @@ export class StickFighterEngine {
     this.mmtmSprite.scale.set(vw / texW, groundScreenY / texH);
     const modeScale = this.mmtmMode === 'theater' ? 0.65 : 0.72;
     this.mmtmSprite.alpha = Math.max(0.28, Math.min(0.78, this.mmtmOverlayOpacity * modeScale));
-    this.mmtmSprite.filters = [];
+    this.mmtmSprite.filters = null;
   }
 
   private renderColorRainOverlay(): void {

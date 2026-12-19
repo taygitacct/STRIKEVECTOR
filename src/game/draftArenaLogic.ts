@@ -227,7 +227,10 @@ export function applyDraftSelection(
   };
 }
 
-export function pickAiDraftChoice(board: DraftBoardState): DraftPerkId | null {
+export function pickAiDraftChoice(
+  board: DraftBoardState,
+  rng?: () => number,
+): DraftPerkId | null {
   const available = DRAFT_PERK_POOL.filter((p) => !isPerkUnavailable(board, p.id));
   if (available.length === 0) return null;
   const step = getCurrentDraftStep(board);
@@ -237,10 +240,14 @@ export function pickAiDraftChoice(board: DraftBoardState): DraftPerkId | null {
     step.phase === 'ban'
       ? ['vampiric', 'storm_blade', 'crit_edge', 'overclock', 'titan_poise', 'iron_ward', 'rapid_fire', 'blink_step']
       : ['overclock', 'titan_poise', 'vampiric', 'crit_edge', 'storm_blade', 'iron_ward', 'blink_step', 'rapid_fire'];
-  for (const id of priority) {
-    if (available.some((a) => a.id === id)) return id;
+  const ranked = priority.filter((id) => available.some((a) => a.id === id));
+  if (ranked.length === 0) return available[0]!.id;
+  if (rng && ranked.length > 1) {
+    const topPool = ranked.slice(0, Math.min(3, ranked.length));
+    const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * topPool.length);
+    return topPool[idx] ?? ranked[0]!;
   }
-  return available[0]!.id;
+  return ranked[0]!;
 }
 
 export interface DraftArenaRecords {

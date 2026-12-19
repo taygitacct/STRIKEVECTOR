@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { triggerGamepadRumble } from '../game/gamepadHaptics';
 import type { GameState } from '../game/types';
 
 export type GamepadMenuDir = 'up' | 'down' | 'left' | 'right';
@@ -309,6 +310,9 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
       focusedEl = next;
       if (focusedEl) {
         focusedEl.setAttribute('data-gamepad-focus', 'true');
+        if (lastPadIdx !== null) {
+          triggerGamepadRumble('ui_tick', { padIndex: lastPadIdx, intensityScale: 0.55 });
+        }
         if (scroll) {
           try {
             focusedEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -565,6 +569,9 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
             // showPicker may be blocked without trusted gesture; focus + Left/Right still works
           }
           return;
+        }
+        if (lastPadIdx !== null) {
+          triggerGamepadRumble('ui_tick', { padIndex: lastPadIdx, intensityScale: 0.85 });
         }
         focusedEl.click();
       }

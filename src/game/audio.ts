@@ -18,6 +18,7 @@ import {
   type AudioStemState,
   type VoiceArchetype,
 } from './audioDynamic';
+import { getTransformAudioProfile } from './transformAudioProfile';
 import type { PickupType } from './types';
 import type { RangedWeaponId } from './weapons';
 
@@ -2285,62 +2286,231 @@ export class AudioEngine {
   }
 
   public playTransformationAwaken(tier: number): void {
-    this.triggerVisualPulse(1.4);
+    const profile = getTransformAudioProfile(tier);
+    this.triggerVisualPulse(1.15 + profile.intensity * 0.45);
     if (this.muted || !this.ctx || !this.master) return;
-    const now = this.ctx.currentTime;
 
-    // Dramatic sub-bass sky-beam rumble
-    const sub = this.ctx.createOscillator();
+    const ctx = this.ctx;
+    const dest = this.master;
+    const now = ctx.currentTime;
+    const ig = now + profile.ignitionSec;
+    const end = now + profile.totalDurationSec;
+    const vol = Math.min(1.22, profile.intensity);
+
+    // 1. Fluttering LFO-modulated Aura Noise Roar (classic anime flame-turbine whoosh)
+    if (this.noiseBuffer) {
+      const auraSrc = ctx.createBufferSource();
+      auraSrc.buffer = this.noiseBuffer;
+      auraSrc.loop = true;
+
+      const auraFilter = ctx.createBiquadFilter();
+      auraFilter.type = 'bandpass';
+      auraFilter.Q.setValueAtTime(profile.family === 'ultra_instinct' ? 2.4 : 1.4, now);
+      auraFilter.frequency.setValueAtTime(profile.noiseStartHz, now);
+      auraFilter.frequency.exponentialRampToValueAtTime(profile.noisePeakHz, ig);
+      auraFilter.frequency.exponentialRampToValueAtTime(profile.noiseTailHz, end);
+
+      const auraGain = ctx.createGain();
+      auraGain.gain.setValueAtTime(0.001, now);
+      auraGain.gain.linearRampToValueAtTime(0.16 * vol, ig * 0.99);
+      auraGain.gain.linearRampToValueAtTime(0.28 * vol, ig + 0.03);
+      auraGain.gain.exponentialRampToValueAtTime(0.09 * vol, ig + 0.48);
+      auraGain.gain.exponentialRampToValueAtTime(0.001, end);
+
+      // Tremolo flutter modulation (the unmistakable pulsing "vwwwhh-shhh" aura beat)
+      const flutterLfo = ctx.createOscillator();
+      flutterLfo.type = 'triangle';
+      flutterLfo.frequency.setValueAtTime(profile.auraFlutterHz * 0.8, now);
+      flutterLfo.frequency.linearRampToValueAtTime(profile.auraFlutterHz * 1.15, ig);
+      flutterLfo.frequency.linearRampToValueAtTime(profile.auraFlutterHz * 0.92, end);
+
+      const flutterDepth = ctx.createGain();
+      flutterDepth.gain.setValueAtTime(0.075 * vol, now);
+      flutterDepth.gain.linearRampToValueAtTime(0.11 * vol, ig);
+      flutterDepth.gain.exponentialRampToValueAtTime(0.015 * vol, end);
+
+      flutterLfo.connect(flutterDepth);
+      flutterDepth.connect(auraGain.gain);
+
+      auraSrc.connect(auraFilter);
+      auraFilter.connect(auraGain);
+      auraGain.connect(dest);
+      if (this.reverbSend) auraGain.connect(this.reverbSend);
+
+      auraSrc.start(now);
+      auraSrc.stop(end + 0.08);
+      flutterLfo.start(now);
+      flutterLfo.stop(end + 0.08);
+    }
+
+    // 2. Dual Detuned Rising Ki Harmonic Swell (charge-up tension before shatter)
+    const kiDetunes = [-11, 11];
+    kiDetunes.forEach((cents, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.detune.setValueAtTime(cents, now);
+      osc.frequency.setValueAtTime(profile.kiStartHz, now);
+      osc.frequency.exponentialRampToValueAtTime(profile.kiPeakHz, ig);
+      osc.frequency.exponentialRampToValueAtTime(profile.kiPeakHz * 0.82, ig + 0.24);
+
+      const kf = ctx.createBiquadFilter();
+      kf.type = 'lowpass';
+      kf.Q.setValueAtTime(3.2, now);
+      kf.frequency.setValueAtTime(480, now);
+      kf.frequency.exponentialRampToValueAtTime(profile.noisePeakHz * 0.85, ig);
+      kf.frequency.exponentialRampToValueAtTime(1100, ig + 0.35);
+
+      const kg = ctx.createGain();
+      kg.gain.setValueAtTime(0.001, now);
+      kg.gain.linearRampToValueAtTime((idx === 0 ? 0.14 : 0.11) * vol, ig - 0.02);
+      kg.gain.exponentialRampToValueAtTime(0.001, ig + 0.42);
+
+      osc.connect(kf);
+      kf.connect(kg);
+      kg.connect(this.panNode(dest, idx === 0 ? -0.22 : 0.22));
+      osc.start(now);
+      osc.stop(ig + 0.46);
+    });
+
+    // 3. Optional Kaioken / SSJ3 / Omni rising pressure whistle
+    if (profile.screamHz) {
+      const [sStart, sPeak] = profile.screamHz;
+      const whistle = ctx.createOscillator();
+      whistle.type = 'sine';
+      whistle.frequency.setValueAtTime(sStart, now + 0.02);
+      whistle.frequency.exponentialRampToValueAtTime(sPeak, ig + 0.04);
+      whistle.frequency.exponentialRampToValueAtTime(sPeak * 0.72, ig + 0.52);
+
+      const wg = ctx.createGain();
+      wg.gain.setValueAtTime(0.001, now + 0.02);
+      wg.gain.linearRampToValueAtTime(0.085 * vol, ig);
+      wg.gain.exponentialRampToValueAtTime(0.001, ig + 0.56);
+
+      whistle.connect(wg);
+      wg.connect(dest);
+      if (this.reverbSend) wg.connect(this.reverbSend);
+      whistle.start(now + 0.02);
+      whistle.stop(ig + 0.6);
+    }
+
+    // 4. Explosive Sub-Bass Seismic Drop & Ignition Shatter at `ig`
+    const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(92, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 1.45);
-    const subG = this.ctx.createGain();
+    sub.frequency.setValueAtTime(profile.subStartHz, ig - 0.02);
+    sub.frequency.exponentialRampToValueAtTime(profile.subEndHz, end - 0.08);
+    const subG = ctx.createGain();
     subG.gain.setValueAtTime(0.001, now);
-    subG.gain.linearRampToValueAtTime(0.36, now + 0.12);
-    subG.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+    subG.gain.linearRampToValueAtTime(0.11 * vol, ig - 0.02);
+    subG.gain.linearRampToValueAtTime(0.38 * vol, ig + 0.02);
+    subG.gain.exponentialRampToValueAtTime(0.001, end);
     sub.connect(subG);
-    subG.connect(this.master);
+    subG.connect(dest);
     sub.start(now);
-    sub.stop(now + 1.6);
+    sub.stop(end + 0.05);
 
-    // Rising power-up aura sweep
-    const sweep = this.ctx.createOscillator();
-    sweep.type = 'sawtooth';
-    sweep.frequency.setValueAtTime(140, now);
-    sweep.frequency.exponentialRampToValueAtTime(580 + tier * 65, now + 1.15);
+    if (this.noiseBuffer) {
+      const burst = ctx.createBufferSource();
+      burst.buffer = this.noiseBuffer;
+      const bf = ctx.createBiquadFilter();
+      bf.type = 'highpass';
+      bf.frequency.setValueAtTime(520, ig);
+      bf.frequency.exponentialRampToValueAtTime(1850, ig + 0.34);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.001, ig);
+      bg.gain.linearRampToValueAtTime(0.29 * vol, ig + 0.012);
+      bg.gain.exponentialRampToValueAtTime(0.001, ig + 0.44);
+      burst.connect(bf);
+      bf.connect(bg);
+      bg.connect(dest);
+      if (this.reverbSend) bg.connect(this.reverbSend);
+      burst.start(ig);
+      burst.stop(ig + 0.48);
+    }
 
-    const f = this.ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.setValueAtTime(550, now);
-    f.frequency.exponentialRampToValueAtTime(4800, now + 1.05);
+    // 5. Bio-Electric Stereo Lightning Crackles (SSJ2+, SSJ3, God, UI, Omni)
+    for (let i = 0; i < profile.lightningBursts; i += 1) {
+      const t = ig + 0.02 + i * 0.145 + (i % 2 === 0 ? 0.0 : 0.035);
+      if (t >= end - 0.12) break;
+      const pan = (i % 2 === 0 ? -1 : 1) * (0.28 + ((i * 37) % 50) / 100);
+      const out = this.panNode(dest, pan);
 
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.24, now + 0.14);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+      // Sharp electric arc zap
+      const zap = ctx.createOscillator();
+      zap.type = 'sawtooth';
+      const baseZap = 1850 + ((i * 521) % 1400);
+      zap.frequency.setValueAtTime(baseZap, t);
+      zap.frequency.exponentialRampToValueAtTime(240 + ((i * 113) % 180), t + 0.085);
 
-    sweep.connect(f);
-    f.connect(g);
-    g.connect(this.master);
-    sweep.start(now);
-    sweep.stop(now + 1.45);
+      const zf = ctx.createBiquadFilter();
+      zf.type = 'bandpass';
+      zf.frequency.setValueAtTime(baseZap * 0.9, t);
+      zf.Q.setValueAtTime(2.6, t);
 
-    const chord = [440, 659.25, 880, 1108.73, 1318.5];
-    chord.forEach((freq, idx) => {
-      if (!this.ctx || !this.master) return;
-      const t = now + 0.25 + idx * 0.08;
-      const o = this.ctx.createOscillator();
-      o.type = 'triangle';
+      const zg = ctx.createGain();
+      zg.gain.setValueAtTime(0.001, t);
+      zg.gain.linearRampToValueAtTime(0.11 * vol, t + 0.004);
+      zg.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+
+      zap.connect(zf);
+      zf.connect(zg);
+      zg.connect(out);
+      if (this.reverbSend) zg.connect(this.reverbSend);
+      zap.start(t);
+      zap.stop(t + 0.11);
+
+      // Crisp static snap click paired with each lightning fork
+      if (this.noiseBuffer) {
+        const snap = ctx.createBufferSource();
+        snap.buffer = this.noiseBuffer;
+        const sf = ctx.createBiquadFilter();
+        sf.type = 'highpass';
+        sf.frequency.setValueAtTime(3400, t);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.14 * vol, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+        snap.connect(sf);
+        sf.connect(sg);
+        sg.connect(out);
+        snap.start(t);
+        snap.stop(t + 0.055);
+      }
+    }
+
+    // 6. Signature Anime Harmonic Chord Bed & Divine / Ultra Instinct Glassy Bells
+    profile.chordHz.forEach((freq, idx) => {
+      const t = ig + idx * 0.032;
+      const o = ctx.createOscillator();
+      o.type = profile.family === 'ultra_instinct' || profile.family === 'god' ? 'sine' : 'triangle';
       o.frequency.setValueAtTime(freq, t);
-      const og = this.ctx.createGain();
-      og.gain.setValueAtTime(0.15, t);
-      og.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
-      const out = this.panNode(this.master, (idx - 2) * 0.22);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.001, t);
+      og.gain.linearRampToValueAtTime((profile.family === 'ultra_instinct' ? 0.085 : 0.11) * vol, t + 0.04);
+      og.gain.exponentialRampToValueAtTime(0.001, end);
+      const span = Math.max(1, profile.chordHz.length - 1);
+      const out = this.panNode(dest, (idx / span - 0.5) * 0.8);
       o.connect(og);
       og.connect(out);
       if (this.reverbSend) og.connect(this.reverbSend);
       o.start(t);
-      o.stop(t + 1.2);
+      o.stop(end + 0.05);
+    });
+
+    profile.bellHz.forEach((freq, idx) => {
+      const t = ig + 0.01 + idx * 0.055;
+      const bell = ctx.createOscillator();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(freq, t);
+      const bg = ctx.createGain();
+      const peakGain = profile.family === 'ultra_instinct' ? 0.14 : 0.095;
+      bg.gain.setValueAtTime(0.001, t);
+      bg.gain.linearRampToValueAtTime(peakGain * vol, t + 0.008);
+      bg.gain.exponentialRampToValueAtTime(0.001, Math.min(end + 0.25, t + 1.55));
+      const pan = profile.bellHz.length > 1 ? (idx / (profile.bellHz.length - 1) - 0.5) * 0.68 : 0;
+      bell.connect(bg);
+      bg.connect(this.panNode(dest, pan));
+      if (this.reverbSend) bg.connect(this.reverbSend);
+      bell.start(t);
+      bell.stop(Math.min(end + 0.3, t + 1.6));
     });
   }
 

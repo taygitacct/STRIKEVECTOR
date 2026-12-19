@@ -1,7 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Box,
+  Check,
+  Columns2,
+  Download,
   Frame,
   Play,
   Search,
@@ -34,6 +37,21 @@ import {
   getBossPortraitPainting,
 } from '../game/bossPortraits';
 import { getBossThemeTrack } from '../game/musicTracks';
+import {
+  GALLERY_POSES,
+  computePoseFrameState,
+  exportBossTradingCardPng,
+  getGalleryComparePairs,
+  getGalleryRepLabel,
+  mapGalleryPoseTo3DClip,
+  type GalleryPoseId,
+  type GalleryRepresentationId,
+} from '../game/bossGalleryHelpers';
+import {
+  buildBossRigAppearance,
+  createSettledRig,
+  drawRigToCanvas,
+} from '../rendering/canvas2dRigAdapter';
 import { BossGalleryPortrait } from './BossGalleryPortrait';
 
 interface BossGalleryModalProps {
@@ -45,6 +63,7 @@ interface BossGalleryModalProps {
   onPlayBossTheme: (entry: BossCatalogEntry) => void;
   onStopBossTheme: () => void;
   onPlayShoutChime: (entry?: BossCatalogEntry) => void;
+  onPlayTransformSfx?: (tier: number) => void;
   onLaunchRhythmDuel?: (bossId: string, bossName: string) => void;
   onLaunchBossPlay?: (bossId: string) => void;
   onToggleMute: () => void;
@@ -70,6 +89,7 @@ export function BossGalleryModal({
   onPlayBossTheme,
   onStopBossTheme,
   onPlayShoutChime,
+  onPlayTransformSfx,
   onLaunchRhythmDuel,
   onLaunchBossPlay,
   onToggleMute,
@@ -78,11 +98,28 @@ export function BossGalleryModal({
   const [filter, setFilter] = useState<GalleryFilterId>('all');
   const [query, setQuery] = useState('');
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const [inspectMode, setInspectMode] = useState<'asset' | 'painting' | '3d'>('asset');
+  const [inspectMode, setInspectMode] = useState<'asset' | 'painting' | '3d' | 'compare'>('asset');
+  const [inspectPose, setInspectPose] = useState<GalleryPoseId>('idle');
+  const [comparePairId, setComparePairId] = useState<string>('');
+  const [exportState, setExportState] = useState<'idle' | 'saved' | 'error'>('idle');
   const [labOpen, setLabOpen] = useState(false);
   const [labBossId, setLabBossId] = useState<string | null>(null);
   const [activeQuotes, setActiveQuotes] = useState<Record<string, BossShoutLine>>({});
   const lastQuoteRef = useRef<Record<string, string>>({});
+  const exportMediaRef = useRef<HTMLCanvasElement | HTMLImageElement | null>(null);
+  const exportTimerRef = useRef<number | null>(null);
+
+  const handleExportMediaRef = useCallback((el: HTMLCanvasElement | HTMLImageElement | null) => {
+    exportMediaRef.current = el;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current !== null) {
+        window.clearTimeout(exportTimerRef.current);
+      }
+    };
+  }, []);
 
   const unlockedEntries = useMemo(
     () => getUnlockedBossEntries(compendium),
@@ -184,12 +221,131 @@ export function BossGalleryModal({
   const inspected3DBossId = inspectedEntry
     ? matchFinale3DBossId(inspectedEntry.id, inspectedEntry.name)
     : null;
+  const comparePairs = getGalleryComparePairs(Boolean(inspectedPainting), Boolean(inspected3DBossId));
+  const activeComparePair =
+    comparePairs.find((p) => p.id === comparePairId) ?? comparePairs[0] ?? null;
   const inspectedLines = inspectedEntry ? getBossAvatarShoutLines(inspectedEntry.id) : [];
   const inspectedPrimaryMode = inspectedEntry ? getBossGalleryPrimaryMode(inspectedEntry) : 'story';
   const inspectedTheme = inspectedEntry
     ? getBossThemeTrack(inspectedEntry.id, inspectedPrimaryMode, inspectedEntry.name)
     : null;
   const inspectedRecord = inspectedEntry ? compendium.defeated[inspectedEntry.id] : undefined;
+
+  const renderFallbackBossRigCanvas = (entry: BossCatalogEntry, pose: GalleryPoseId) => {
+    const c = document.createElement('canvas');
+    c.width = 450;
+    c.height = 600;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const isPaperCutout = Boolean(entry.southParkSpec);
+    ctx.fillStyle = isPaperCutout ? '#1e293b' : '#0b0b11';
+    ctx.fillRect(0, 0, c.width, c.height);
+    const appearance = buildBossRigAppearance(entry, 3.6, false);
+    const frame = computePoseFrameState(pose, 0.35);
+    const rig = createSettledRig(c.width * 0.5, 492, 1, appearance, frame.action, 0.45);
+    drawRigToCanvas(ctx, {
+      rig,
+      x: c.width * 0.5,
+      y: 492,
+      facing: 1,
+      action: frame.action,
+      actionProgress: frame.actionProgress,
+      runPhase: frame.runPhase,
+      vy: 0,
+      time: 0.45,
+      dt: 0.016,
+      appearance,
+      isWindup: frame.isWindup,
+      glowAlpha: isPaperCutout ? 0 : Math.min(0.8, 0.34 + frame.glowBoost),
+    });
+    return c;
+  };
+
+  const handleExportCard = (entry: BossCatalogEntry) => {
+    const activeQuote = activeQuotes[entry.id]?.text ?? inspectedLines[0]?.text ?? null;
+    const killsLabel = inspectedRecord
+      ? `${inspectedRecord.kills} ${inspectedRecord.kills === 1 ? 'Defeat' : 'Defeats'}`
+      : 'Secret Unlock';
+    const mediumLabel = entry.southParkSpec
+      ? 'Paper Cutout'
+      : inspectMode === 'painting' && inspectedPainting
+        ? 'Oil Painting'
+        : inspectMode === '3d'
+          ? '3D Showcase'
+          : 'In-Game Rig';
+    const poseLabel =
+      inspectMode === 'painting'
+        ? null
+        : GALLERY_POSES.find((p) => p.id === inspectPose)?.label ?? 'Idle';
+    const artworkSource =
+      exportMediaRef.current ?? renderFallbackBossRigCanvas(entry, inspectPose);
+    const ok = exportBossTradingCardPng({
+      name: entry.name,
+      subtitle: entry.subtitle,
+      accessionNumber: getBossAccessionNumber(entry),
+      sourceLabel: entry.sourceLabel,
+      mediumLabel,
+      accentHex: entry.accentHex || '#f5d08a',
+      isPaperCutout: Boolean(entry.southParkSpec),
+      killsLabel,
+      themeTitle: inspectedTheme?.title ?? null,
+      quote: activeQuote,
+      poseLabel,
+      artworkSource,
+    });
+    setExportState(ok ? 'saved' : 'error');
+    if (exportTimerRef.current !== null) {
+      window.clearTimeout(exportTimerRef.current);
+    }
+    exportTimerRef.current = window.setTimeout(() => setExportState('idle'), 2400);
+  };
+
+  const renderCompareSlot = (
+    rep: GalleryRepresentationId,
+    entry: BossCatalogEntry,
+    bindExport: boolean,
+  ) => {
+    if (rep === '3d' && inspected3DBossId) {
+      return (
+        <div className="space-y-1.5">
+          <div className="text-center text-[10px] font-semibold tracking-wider text-sky-300 uppercase">
+            {getGalleryRepLabel(rep)}
+          </div>
+          <Suspense
+            fallback={
+              <div className="flex aspect-[3/4] items-center justify-center border border-stone-800 bg-[#0c0c12] text-[11px] text-stone-400">
+                Loading 3D...
+              </div>
+            }
+          >
+            <LazyFinale3DBossViewer
+              bossId={inspected3DBossId}
+              bossName={entry.name}
+              compact
+              externalClip={mapGalleryPoseTo3DClip(inspectPose)}
+            />
+          </Suspense>
+        </div>
+      );
+    }
+    const isOil = rep === 'painting' && Boolean(inspectedPainting);
+    return (
+      <div className="space-y-1.5">
+        <div className="text-center text-[10px] font-semibold tracking-wider text-amber-200/85 uppercase">
+          {getGalleryRepLabel(isOil ? 'painting' : 'asset')}
+        </div>
+        <div className="border border-stone-700/80 bg-black p-1">
+          <BossGalleryPortrait
+            entry={entry}
+            enlarged
+            displayMode={isOil ? 'painting' : 'asset'}
+            pose={inspectPose}
+            onMediaRef={bindExport ? handleExportMediaRef : undefined}
+          />
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -228,11 +384,13 @@ export function BossGalleryModal({
                     <span>
                       {inspectedEntry.southParkSpec
                         ? 'Paper Cutout Asset'
-                        : inspectedPainting && inspectMode === 'painting'
-                          ? inspectedPainting.editionLabel
-                          : inspectMode === '3d'
-                            ? 'Interactive 3D / .GLB'
-                            : 'Live In-Game Rig'}
+                        : inspectMode === 'compare' && activeComparePair
+                          ? `Compare · ${activeComparePair.label}`
+                          : inspectedPainting && inspectMode === 'painting'
+                            ? inspectedPainting.editionLabel
+                            : inspectMode === '3d'
+                              ? 'Interactive 3D / .GLB'
+                              : 'Live In-Game Rig'}
                     </span>
                   </>
                 ) : (
@@ -317,18 +475,19 @@ export function BossGalleryModal({
             }
             availableBosses={unlockedEntries.length > 0 ? unlockedEntries : BOSS_CATALOG}
             onSelectBoss={(id) => setLabBossId(id)}
+            onPlayTransformSfx={onPlayTransformSfx}
           />
         ) : inspectedEntry ? (
           <div className="flex-1 overflow-y-auto px-6 py-7">
             <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
-              {/* Left: Enlarged In-Game Asset, Commissioned Oil Painting, or Interactive 3D / .GLB Turntable */}
-              <div className="md:col-span-5">
+              {/* Left: Enlarged In-Game Asset, Commissioned Oil Painting, 3D Turntable, or Side-by-Side Compare */}
+              <div className={inspectMode === 'compare' && activeComparePair ? 'md:col-span-6' : 'md:col-span-5'}>
                 {(inspectedPainting || inspected3DBossId) && (
-                  <div className="mb-3 flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-950 p-1">
+                  <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-stone-800 bg-stone-950 p-1">
                     <button
                       type="button"
                       onClick={() => setInspectMode('asset')}
-                      className={`flex flex-1 items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                         inspectMode === 'asset'
                           ? 'bg-amber-200/15 text-amber-100'
                           : 'text-stone-400 hover:text-stone-200'
@@ -341,7 +500,7 @@ export function BossGalleryModal({
                       <button
                         type="button"
                         onClick={() => setInspectMode('painting')}
-                        className={`flex flex-1 items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[56px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === 'painting'
                             ? 'bg-amber-200/15 text-amber-100'
                             : 'text-stone-400 hover:text-stone-200'
@@ -355,7 +514,7 @@ export function BossGalleryModal({
                       <button
                         type="button"
                         onClick={() => setInspectMode('3d')}
-                        className={`flex flex-1 items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[78px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === '3d'
                             ? 'bg-sky-500/20 text-sky-100'
                             : 'text-stone-400 hover:text-stone-200'
@@ -365,10 +524,55 @@ export function BossGalleryModal({
                         3D / .GLB
                       </button>
                     )}
+                    {comparePairs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!comparePairId && comparePairs[0]) {
+                            setComparePairId(comparePairs[0].id);
+                          }
+                          setInspectMode('compare');
+                        }}
+                        className={`flex flex-1 min-w-[82px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          inspectMode === 'compare'
+                            ? 'bg-emerald-500/20 text-emerald-100'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        <Columns2 className="h-3.5 w-3.5" />
+                        Compare
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {inspected3DBossId && inspectMode === '3d' ? (
+                {inspectMode === 'compare' && activeComparePair && comparePairs.length > 1 && (
+                  <div className="mb-2.5 flex items-center justify-center gap-1.5">
+                    {comparePairs.map((pair) => (
+                      <button
+                        key={pair.id}
+                        type="button"
+                        onClick={() => setComparePairId(pair.id)}
+                        className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                          activeComparePair.id === pair.id
+                            ? 'border-emerald-300/60 bg-emerald-500/15 text-emerald-100'
+                            : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                        }`}
+                      >
+                        {pair.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {inspectMode === 'compare' && activeComparePair ? (
+                  <div className="rounded-lg border border-amber-200/30 bg-[#181614] p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {renderCompareSlot(activeComparePair.left, inspectedEntry, true)}
+                      {renderCompareSlot(activeComparePair.right, inspectedEntry, false)}
+                    </div>
+                  </div>
+                ) : inspected3DBossId && inspectMode === '3d' ? (
                   <Suspense
                     fallback={
                       <div className="flex aspect-[4/5] items-center justify-center rounded-lg border border-stone-800 bg-[#0c0c12] text-xs text-stone-400">
@@ -388,22 +592,62 @@ export function BossGalleryModal({
                         entry={inspectedEntry}
                         enlarged
                         displayMode={inspectMode === 'painting' ? 'painting' : 'asset'}
+                        pose={inspectPose}
+                        onMediaRef={handleExportMediaRef}
                       />
                     </div>
                   </div>
                 )}
 
+                {/* Pose / Action Picker for live rig inspection (and synced 3D comparison) */}
+                {(inspectMode === 'asset' ||
+                  (inspectMode === 'compare' &&
+                    activeComparePair &&
+                    (activeComparePair.left === 'asset' ||
+                      activeComparePair.right === 'asset' ||
+                      activeComparePair.left === '3d' ||
+                      activeComparePair.right === '3d'))) && (
+                  <div className="mt-3 rounded-lg border border-stone-800/90 bg-stone-950/80 p-2">
+                    <div className="mb-1.5 flex items-center justify-between px-1">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-stone-400 uppercase">
+                        Pose / Action
+                      </span>
+                      <span className="text-[10px] text-stone-500">
+                        {GALLERY_POSES.find((p) => p.id === inspectPose)?.description}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {GALLERY_POSES.map((pose) => (
+                        <button
+                          key={pose.id}
+                          type="button"
+                          onClick={() => setInspectPose(pose.id)}
+                          className={`rounded border px-1.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            inspectPose === pose.id
+                              ? 'border-amber-200/70 bg-amber-200/15 text-amber-100'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          {pose.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <p className="mt-3 text-center text-xs italic text-stone-400">
-                  {inspected3DBossId && inspectMode === '3d'
-                    ? `Interactive PBR turntable · auto-upgrades with ./assets/models/${inspected3DBossId}.glb`
-                    : inspectMode === 'painting' && inspectedPainting
-                      ? inspectedPainting.artistNote
-                      : `Actual in-game ${inspectedEntry.southParkSpec ? 'construction-paper rig' : 'vector boss rig'} rendered live from ${inspectedEntry.sourceLabel}.`}
+                  {inspectMode === 'compare' && activeComparePair
+                    ? `Side-by-side comparison: ${getGalleryRepLabel(activeComparePair.left)} vs ${getGalleryRepLabel(activeComparePair.right)}`
+                    : inspected3DBossId && inspectMode === '3d'
+                      ? `Interactive PBR turntable · auto-upgrades with ./assets/models/${inspected3DBossId}.glb`
+                      : inspectMode === 'painting' && inspectedPainting
+                        ? inspectedPainting.artistNote
+                        : `Actual in-game ${inspectedEntry.southParkSpec ? 'construction-paper rig' : 'vector boss rig'} rendered live from ${inspectedEntry.sourceLabel}.`}
                 </p>
               </div>
 
               {/* Right: Accession Plaque, Controls & Quotes Ledger */}
-              <div className="space-y-6 md:col-span-7">
+              <div className={inspectMode === 'compare' && activeComparePair ? 'space-y-6 md:col-span-6' : 'space-y-6 md:col-span-7'}>
                 <div>
                   <div className="text-xs tracking-[0.16em] text-amber-200/80 uppercase">
                     {getBossAccessionNumber(inspectedEntry)}
@@ -482,6 +726,35 @@ export function BossGalleryModal({
                       !
                     </span>
                     Speak Catchphrase
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportCard(inspectedEntry)}
+                    title="Download framed 750×1050 PNG trading card"
+                    className={`flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      exportState === 'saved'
+                        ? 'border-emerald-400/70 bg-emerald-950/60 text-emerald-100'
+                        : exportState === 'error'
+                          ? 'border-rose-400/70 bg-rose-950/60 text-rose-100'
+                          : 'border-amber-200/40 bg-stone-900 text-amber-100 hover:border-amber-200/70 hover:bg-amber-200/15'
+                    }`}
+                  >
+                    {exportState === 'saved' ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        Card Saved
+                      </>
+                    ) : exportState === 'error' ? (
+                      <>
+                        <Download className="h-4 w-4" />
+                        Export Failed
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4" />
+                        Export Card
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -679,6 +952,9 @@ export function BossGalleryModal({
                             onClick={() => {
                               setInspectedId(entry.id);
                               setInspectMode('asset');
+                              setInspectPose('idle');
+                              setComparePairId('');
+                              setExportState('idle');
                             }}
                             title={`Inspect ${entry.name} in-game boss asset`}
                             className="relative block w-full overflow-hidden border border-stone-700/80 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 cursor-pointer"
@@ -701,6 +977,9 @@ export function BossGalleryModal({
                               onClick={() => {
                                 setInspectedId(entry.id);
                                 setInspectMode('3d');
+                                setInspectPose('idle');
+                                setComparePairId('');
+                                setExportState('idle');
                               }}
                               title={`Inspect ${entry.name} 3D / .GLB model`}
                               className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded border border-sky-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"

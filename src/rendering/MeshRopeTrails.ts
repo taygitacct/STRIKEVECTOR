@@ -1,4 +1,4 @@
-import { Container, MeshRope, Point, Texture } from 'pixi.js';
+import { CanvasSource, Container, MeshRope, Point, Texture } from 'pixi.js';
 
 export type RibbonKind = 'slash' | 'projectile';
 
@@ -9,10 +9,15 @@ interface PooledRibbon {
 
 const SLASH_NODE_COUNT = 8;
 const PROJ_NODE_COUNT = 4;
+const SLASH_WIDTH = 18;
+const SLASH_EMISSIVE_WIDTH = 16;
+const PROJ_WIDTH = 10;
+const PROJ_EMISSIVE_WIDTH = 9;
 
 /**
  * Generates a soft horizontal-tapered gradient texture (bright head -> feathered tail)
  * that can be tinted dynamically for smooth GPU-batched PixiJS v8 MeshRope ribbons.
+ * Uses an uncached CanvasSource so destroying the pool never collides with PixiJS Assets cache.
  */
 function createRibbonTexture(width = 96, height = 24): Texture {
   const canvas = document.createElement('canvas');
@@ -41,7 +46,8 @@ function createRibbonTexture(width = 96, height = 24): Texture {
     }
     ctx.putImageData(img, 0, 0);
   }
-  return Texture.from(canvas);
+  const source = new CanvasSource({ resource: canvas });
+  return new Texture({ source });
 }
 
 /**
@@ -53,7 +59,9 @@ export class MeshRopeTrailPool {
   public readonly emissiveContainer = new Container();
 
   private readonly slashTexture: Texture;
+  private readonly emissiveSlashTexture: Texture;
   private readonly projTexture: Texture;
+  private readonly emissiveProjTexture: Texture;
 
   private readonly slashPool: PooledRibbon[] = [];
   private readonly emissiveSlashPool: PooledRibbon[] = [];
@@ -70,20 +78,34 @@ export class MeshRopeTrailPool {
     this.container.blendMode = 'add';
     this.emissiveContainer.label = 'meshRopeEmissiveTrails';
 
-    this.slashTexture = createRibbonTexture(96, 22);
-    this.projTexture = createRibbonTexture(64, 12);
+    // Match each texture's height to its MeshRope width so PixiJS v8 MeshRope._render()
+    // never detects a width mismatch and rebuilds rope geometry every frame.
+    this.slashTexture = createRibbonTexture(96, SLASH_WIDTH);
+    this.emissiveSlashTexture = createRibbonTexture(96, SLASH_EMISSIVE_WIDTH);
+    this.projTexture = createRibbonTexture(64, PROJ_WIDTH);
+    this.emissiveProjTexture = createRibbonTexture(64, PROJ_EMISSIVE_WIDTH);
 
     for (let i = 0; i < maxSlashes; i++) {
-      this.slashPool.push(this.makeRibbon(this.slashTexture, SLASH_NODE_COUNT, 18, this.container));
+      this.slashPool.push(this.makeRibbon(this.slashTexture, SLASH_NODE_COUNT, SLASH_WIDTH, this.container));
       this.emissiveSlashPool.push(
-        this.makeRibbon(this.slashTexture, SLASH_NODE_COUNT, 16, this.emissiveContainer),
+        this.makeRibbon(
+          this.emissiveSlashTexture,
+          SLASH_NODE_COUNT,
+          SLASH_EMISSIVE_WIDTH,
+          this.emissiveContainer,
+        ),
       );
     }
 
     for (let i = 0; i < maxProjectiles; i++) {
-      this.projPool.push(this.makeRibbon(this.projTexture, PROJ_NODE_COUNT, 10, this.container));
+      this.projPool.push(this.makeRibbon(this.projTexture, PROJ_NODE_COUNT, PROJ_WIDTH, this.container));
       this.emissiveProjPool.push(
-        this.makeRibbon(this.projTexture, PROJ_NODE_COUNT, 9, this.emissiveContainer),
+        this.makeRibbon(
+          this.emissiveProjTexture,
+          PROJ_NODE_COUNT,
+          PROJ_EMISSIVE_WIDTH,
+          this.emissiveContainer,
+        ),
       );
     }
   }
@@ -219,6 +241,8 @@ export class MeshRopeTrailPool {
     this.container.destroy({ children: true });
     this.emissiveContainer.destroy({ children: true });
     this.slashTexture.destroy(true);
+    this.emissiveSlashTexture.destroy(true);
     this.projTexture.destroy(true);
+    this.emissiveProjTexture.destroy(true);
   }
 }

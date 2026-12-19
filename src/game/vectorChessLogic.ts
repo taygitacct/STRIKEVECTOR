@@ -409,7 +409,7 @@ export function generateEnemyWave(
   rng: () => number = Math.random,
 ): ChessRosterUnit[] {
   const cap = getTeamCap(mode);
-  const count = Math.min(cap, Math.max(2, mode === '3v3' ? (round <= 1 ? 2 : 3) : Math.min(5, 1 + Math.ceil(round * 0.75))));
+  const count = Math.min(cap, Math.max(2, mode === '3v3' ? (round <= 2 ? 2 : 3) : Math.min(5, 1 + Math.ceil(round * 0.75))));
   const featuredTrait = CHESS_TRAIT_LIST[Math.floor(rng() * CHESS_TRAIT_LIST.length) % CHESS_TRAIT_LIST.length].id;
 
   const themedPool = CHESS_UNIT_POOL.filter((u) => u.traits.includes(featuredTrait));

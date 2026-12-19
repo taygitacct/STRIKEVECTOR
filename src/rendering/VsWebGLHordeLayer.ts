@@ -317,7 +317,7 @@ export class VsWebGLHordeLayer {
       this.enemyPool[i]!.visible = false;
     }
 
-    this.app.renderer.render(this.app.stage);
+    this.app.renderer.render({ container: this.app.stage });
   }
 
   public destroy(): void {
@@ -325,6 +325,10 @@ export class VsWebGLHordeLayer {
     this.ready = false;
     this.enemyPool = [];
     this.gemPool = [];
+    if (this.app) {
+      this.app.destroy(false, { children: true, texture: false });
+      this.app = null;
+    }
     this.slimeTex?.destroy(true);
     this.miniBossTex?.destroy(true);
     this.bossTex?.destroy(true);
@@ -333,10 +337,6 @@ export class VsWebGLHordeLayer {
     this.miniBossTex = null;
     this.bossTex = null;
     this.gemTex = null;
-    if (this.app) {
-      this.app.destroy(false, { children: true, texture: false });
-      this.app = null;
-    }
     this.worldContainer = null;
     this.gemContainer = null;
     this.enemyContainer = null;
