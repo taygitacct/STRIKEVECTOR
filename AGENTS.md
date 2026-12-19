@@ -1,39 +1,163 @@
-# AGENTS.md — STRIKEVECTOR Developer & Coding-Agent Guide
+# AGENTS.md — STRIKEVECTOR Architecture, Maintainer & Coding-Agent Guide
 
-This file is the working manual for human engineers and AI coding agents modifying **STRIKEVECTOR**. Read it before editing engines, renderers, modes, bosses, soundtracks, or UI shells.
+This file is the single canonical engineering handbook for human developers, maintainers, and AI coding agents working on **STRIKEVECTOR**. Read it before editing engines, renderers, modes, bosses, soundtracks, UI shells, or packaging scripts.
+
+> For player-facing feature summaries, rosters, and controls, see `README.md`. For date-stamped history, see `CHANGELOG.md`. For the completed 6-phase visual/lighting roadmap, see `current-upgrade.md` and `upgrades-changelog.md`.
 
 ---
 
 ## 1. Architecture at a Glance
 
-STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application running four imperative game engines under a unified frontend shell and procedural Web Audio synthesizer:
+STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imperative simulation/rendering engines with a declarative React shell, procedural Web Audio synthesis, and optional backend/desktop targets:
 
 1. **Core Stickfighter Engine (`src/game/engine.ts` + `src/game/rig.ts` + `src/rendering/`)**
    - Rendered with **PixiJS v8** (WebGL2/WebGPU) using a three-channel `RenderLayers` pipeline (`albedo`, `normal`, `emissiveOccluder`, `postEffects`), procedural 2.5D IK stickfighters, South Park construction-paper cutouts, 19 themed universe rigs, multi-plane parallax `StageRenderer`, mode/fandom-themed `graffitiArt.ts`, half-res 2D Radiance Cascades GI (`LightingPipeline` + `graphicsQuality`), `CombatJuice` post-FX (`ShockwaveFilter`/`RGBSplitFilter`), and optional Blender 3-pass sprite atlases (`SyncedAnimatedSprite` + `tools/render_spritesheet_passes.py`).
+   - Supports dynamic Boss Phase II transitions, destructible stage props/floor decals, perk synergy evolutions, ascension mutators (`coreUpgrades.ts`), and data-driven signature universe mechanics across all 19 themed worlds (`universeMechanics.ts`).
    - Toggle debug buffers anytime with **`F1`–`F5`** (Albedo, Normals, Emissive/Occluder, SDF, GI Irradiance).
-   - Emits throttled read-only `HudSnapshot` and `GameState` updates up to `src/App.tsx`.
+   - Emits throttled read-only `HudSnapshot` and `GameState` events out to `src/App.tsx` via callbacks (`onHudUpdate`, `onStateChange`, `onGameOver`, `onDraftGamepadNav`).
 2. **Vampire Survivors Engine (`src/game/vampireSurvivorsEngine.ts` + `src/game/vampireSurvivorsData.ts` + `src/game/vsHelpers.ts`)**
-   - Rendered on **HTML5 Canvas 2D** inside `src/components/VampireSurvivorsShell.tsx` (selected via *Vampire Survivors Mode* in the Main Menu dropdown).
-   - Pulls playable characters from Core Stickfighters, South Park Boys, all 19 Themed Universes, and unlocked Compendium Boss Avatars; spawns enemies along the furthest on-screen perimeter (`computeFurthestOnScreenSpawn`) as bouncing Slimes alongside mini-bosses and all **323 bosses**, with 12 evolvable weapons, 13 passives, enlarged `215`px magnetic XP/item pickup pull (`stepMagnetPickup`), 20 per-stage Relics, and scaled DBZ-style Ascension forms.
+   - Rendered on **HTML5 Canvas 2D** (`1.25x` world zoom) inside `src/components/VampireSurvivorsShell.tsx` (selected via *Vampire Survivors Mode* in the Main Menu dropdown).
+   - Pulls playable characters from Core Stickfighters, South Park Boys, all 19 Themed Universes, and unlocked Compendium Boss Avatars; spawns bouncing Slimes along the furthest on-screen perimeter (`computeFurthestOnScreenSpawn`) alongside mini-bosses and all **324 bosses**, with 12 evolvable auto-weapons, 13 passives, enlarged `215`px magnetic XP/item pickup pull (`stepMagnetPickup`), deterministic solid world obstacles, 20 per-stage Relics, Gold PowerUps shop, scaled DBZ-style Ascension forms, and a live Escape-menu tactical radar (`VsTacticalMap.tsx`).
 3. **Mega & Sonic Side-Scroller Engine (`src/game/sideScrollEngine.ts` + `src/game/sideScrollLogic.ts`)**
-   - Rendered on **HTML5 Canvas 2D** inside `src/components/SideScrollShell.tsx` (selected via *Mega & Sonic Boss Rush (Side-Scroller)* in the Main Menu dropdown while preserving STRIKEVECTOR's native `sv-menu-themed` UI styling and hiding weapon dropdowns).
-   - Features Basic Player Select (*Mega Striker* Arm Buster vs *Sonic Dasher* Power Spin-Shoes), Hold-Jump short flight/hover, bouncing Slimes, guaranteed multi-item boss drops, 323 themed boss stages with base boss themes, DBZ transformations, and speedrunner split/PB tracking.
-4. **Vectormon Handheld RPG Engine (`src/game/vectormonEngine.ts` + `src/game/vectormonData.ts` + `src/game/vectormonWorld.ts` + `src/game/vectormonLogic.ts`)**
-   - Rendered on **HTML5 Canvas 2D** (`320×288` crisp pixel art) inside `src/components/VectormonShell.tsx` (Wide Game Gear & Classic Game Boy Color virtual shells, preserving STRIKEVECTOR menu styling and hiding weapon dropdowns).
-   - Implements the classic Pokémon Red & Blue loop: bedroom PC Potion withdrawal → Mom → Prof. Mon Route 1 interception & starter triangle → Rival Kai → **42 connected maps** (10 towns, 9 routes, 10 V-Centers with healing/Mart/PC Box, 10 Gyms) → all **323 bosses** in `VECTORMON_DEX` → Hall of Fame, with `localStorage` auto-save.
-5. **Procedural Web Audio & Music (`src/game/audio.ts` + `src/game/musicTracks.ts` + `src/game/musicFandoms.ts`)**
-   - Synthesizes all SFX and multi-channel 8-bit/16-bit/Symphonic Rock/Gothic Opera/Vectormon loops plus universal per-boss `BOSS OST · ...` overrides for every boss in `BOSS_CATALOG`.
-6. **Backend, Packaging & Desktop (`server.ts`, `src/server/`, `src/db/`, `electron/`, `scripts/`)**
-   - Express + WebSocket multiplayer relay (`port 3000`), optional Drizzle PostgreSQL leaderboards + Firebase auth, plus export scripts for itch.io HTML5 (`package:itch`), Windows self-hosted server (`package:win`), and Electron desktop `.exe` (`package:exe`, themed with tracked `electron/icon.ico` and runtime `electron/icon.png`).
+   - Rendered on **HTML5 Canvas 2D** inside `src/components/SideScrollShell.tsx` (selected via *Mega & Sonic Boss Rush (Side-Scroller)* in the Main Menu dropdown while preserving STRIKEVECTOR's native `sv-menu-themed` styling and hiding weapon dropdowns).
+   - Features Basic Player Select (*Mega Striker* Arm Buster vs *Sonic Dasher* Power Spin-Shoes), **Mega Man Weapon-Steal** + **Master Weapon Wheel** (`R` / `Q`/`E`), **Ring Shield** hit-absorption meter, **Grind Rails & Crumbling Bridges**, **PB Ghost Replay Racing** (`strikevector_ms_ghosts_v1`), Hold-Jump short flight/hover, bouncing Slimes, centered cinematic boss arena with dual left/right barriers, auto-collected multi-item boss drops, **324 themed boss stages** with boss entrance + `BOSS OST` themes, DBZ transformations, and speedrunner split/PB tracking.
+4. **Vectormon Handheld RPG Engine (`src/game/vectormonEngine.ts` + `vectormonData.ts` + `vectormonWorld.ts` + `vectormonLogic.ts` + `vectormonEndgame.ts` + `vectormonSprites.ts` + `vectormonWorldArt.ts`)**
+   - Rendered on **HTML5 Canvas 2D** (`320×288` crisp pixel art) inside `src/components/VectormonShell.tsx` (Wide Game Gear & Classic Game Boy Color virtual shells with 4 finishes, preserving STRIKEVECTOR menu styling and hiding weapon dropdowns).
+   - Implements the classic Pokémon Red & Blue loop: bedroom PC Potion withdrawal → Mom → Prof. Mon Route 1 interception & starter triangle → Rival Kai → **42 connected maps** (10 distinct towns, 9 wild routes with hoppable ledges & item balls, 10 V-Centers with healing/Mart/PC Box, 10 Gyms) → all **324 bosses** in `VECTORMON_DEX` → Hall of Fame, plus Battle Tower, Nuzlocke, Randomizer Seed, `SVTM1:` Team Export, 2-frame idle sprites, Collector Battle Portrait Cards, follow-along lead companion, and `localStorage` auto-save.
+5. **Rhythm Boss Duel & Boss Vault Training Lab (`src/game/rhythmLogic.ts`, `src/components/RhythmBossShell.tsx`, `src/components/BossTrainingLab.tsx`)**
+   - Full-viewport 4-lane beat-synced Canvas rhythm duel converting any boss track's BPM and note arrays into `Easy`/`Normal`/`Hyper` charts with saved scores (`strikevector_rhythm_scores_v1`).
+   - Interactive Boss Vault Training Lab sandbox with target boss dummy selector, **Freeze Frame / Step +1f** hitbox inspector, and rolling 3s Live/Peak DPS telemetry.
+6. **Procedural Web Audio & Music Catalog (`src/game/audio.ts` + `musicArrangements.ts` + `musicTracks.ts` + `musicFandoms.ts` + `musicVectormon.ts` + `musicCatalog.ts`)**
+   - Synthesizes all SFX and **240 tracks across 27 soundtracks** (Arcade MP3s, Symphonic Rock, Gothic Opera, Dark Souls, South Park, Vampire Survivors, Mega & Sonic, 19 Themed Universes/Fandoms, **102** Vectormon chiptune tracks) across 13 hardware/genre synth profiles, plus universal per-boss `BOSS OST · ...` overrides for every boss in `BOSS_CATALOG`.
+7. **Declarative UI Shell, Backend & Packaging (`src/App.tsx`, `src/components/`, `server.ts`, `src/db/`, `electron/`, `scripts/`)**
+   - Express + WebSocket multiplayer relay (`port 3000`), optional Drizzle PostgreSQL leaderboards + Firebase auth, and release pipelines for itch.io HTML5 (`package:itch`), Windows self-hosted server (`package:win`), and Electron desktop `.exe` (`package:exe`, themed with tracked `electron/icon.ico` and runtime `electron/icon.png`).
 
 ---
 
-## 2. Commands & Verification Workflow
+## 2. Repository Directory Map
 
-Always validate every code change with **both** strict TypeScript checking and a production Vite build:
+### Root Files & Config
+| File | Purpose | When to Edit |
+| --- | --- | --- |
+| `AGENTS.md` | This canonical architecture, maintainer, and coding-agent handbook | Updating project rules, module map, invariants, or workflows |
+| `README.md` | Player-facing overview, rosters, controls, and quick-start scripts | Updating user-facing features or controls |
+| `CHANGELOG.md` | Date-stamped log of additions, changes, and bug fixes | Logging releases and feature batches |
+| `current-upgrade.md` & `upgrades-changelog.md` | Completed 6-phase visual fidelity, lighting, asset pipeline, and UI overhaul plan + dedicated upgrade changelog | Tracking rendering/lighting/UI upgrade milestones |
+| `server.ts` | Express + HTTP + WebSocket entry point (`port 3000`). Serves `/api/health`, `/api/rooms`, `/api/export/itch`, `/api/export/screenshots`, `/api/shutdown`, leaderboard/profile endpoints, and mounts Vite in dev or `dist/` in prod | Online APIs, server startup, or static export endpoints |
+| `package.json` | Scripts (`dev`, `build`, `build:server`, `lint`, `package:itch`, `package:win`, `package:exe`, `electron:preview`), deps, and targeted `overrides` keeping `npm install` warning- and vulnerability-free | Updating scripts or dependencies (keep overrides intact) |
+| `vite.config.ts` | Vite + React + Tailwind v4 build config (`base` uses `./` when `VITE_ITCH_STATIC=true`) | Build/plugin configuration |
+| `electron-builder.json` | Windows Electron x64 Portable & NSIS Setup `.exe` build config (wired to tracked `electron/icon.ico`) | Changing desktop packaging metadata/targets |
+| `electron/` | Desktop host (`main.cjs`, `preload.cjs`, `icon.ico`, `icon.png`): borderless fullscreen default matching desktop resolution, persisted `display-settings.json` IPC (`Native/480p/720p/1080p/1440p/2560p` + borderless toggle), `F11`/`Alt+Enter`, offline `dist-electron/` boot | Window behavior, IPC settings, or desktop icons |
+| `firebase-applet-config.json` | Client Firebase project config for optional auth/leaderboard sign-in | Firebase project configuration |
+| `docs/ACTION-PLAN.md` | Living ranked feature roadmap (`docs/visual-lighting-spec/` holds shader/lighting specs) | Planning and tracking upcoming iterations |
+
+### Core Game Modules (`src/game/`)
+| Module | Responsibility |
+| --- | --- |
+| `engine.ts` | `StickFighterEngine`: arena rendering, Matrix digital rain, stage themes, player/enemy state machines, melee/ranged combat, hitstop/slow-mo/shake, Fisher-Yates boss decks & cinematics, spawn shields, Phase II, destructible props, pickups, perks, dynamic Surge labels, and `HudSnapshot` emission |
+| `rig.ts` | Procedural PixiJS `Graphics` + `VerletRagdoll` renderers: `updateRigAndDraw` (stick fighters, DBZ transformation aura/hair/orbs, Creator/Souls boss capes & accessories), `drawSouthParkCharacter`, and `drawThemedUniverseCharacter` |
+| `types.ts` | Shared TypeScript contracts (`GameMode`, `ThemedUniverseId`, `NonStandardGameModeId`, `GameState`, `RunOptions`, `HudSnapshot`, `PlayerHudInfo`, `RunSummary`, `LocalRecords`, etc.) |
+| `bosses.ts` | `CREATOR_BOSSES` (**53** YouTube/Twitch/Kick bosses incl. *Shoe0nHead*), `DARK_SOULS_CHAPTERS` (**10** chapters across 30 floors with minions, mini-bosses, and 10 bosses on `3, 6, ..., 30`), `BossProfileDef`, and `BossAccessoryKind` |
+| `themedUniverses.ts` / `themedUniversesBatchA.ts` / `themedUniversesBatchB.ts` | Unified data specs (`THEMED_UNIVERSES`, `NON_STANDARD_MODE_OPTIONS`) across **19 themed universes** (9 core + 10 fandom expansions: `jujutsu_kaisen`, `demon_slayer`, `chainsaw_man`, `hazbin_hotel`, `hades`, `hollow_knight`, `jojo`, `bleach`, `arcane`, `doom`) |
+| `southPark.ts` | `SOUTH_PARK_BOYS` (Stan, Kyle, Cartman, Kenny), `71` regular enemies, `25` Celebrity Mini-Bosses, `42` Bosses, and `13` South Park stages (incl. Canadian DLC / Imaginationland mini-arc) |
+| `southParkExtras.ts` | Canadian DLC / Imaginationland stages (`canada_border`, `scotts_igloo`, `imagination_citadel`), matte comic speech-bubble callouts, cardboard-flap wobble physics, and flat scissors-cut stage props |
+| `bossCatalog.ts` | Unified **324-boss** compendium (`BOSS_CATALOG`), `localStorage` persistence (`strikevector_boss_compendium_v1`), kill tracking across all **24** `BossGameModeCategory` tabs, `getBossAvatarShoutLines`, and zero-spoiler `getModeBossStats` masking |
+| `bossCatchphrasesCore.ts` / `SouthPark.ts` / `Themed.ts` / `FandomsA.ts` / `FandomsB.ts` | Catchphrase banks wired into `getBossAvatarShoutLines()` for all 324 bosses |
+| `bossPortraits.ts` | 6 commissioned oil-painting museum portrait mappings + deterministic archival plate specs for Boss Gallery Museum |
+| `weapons.ts` | Standard arsenal (`10` `MELEE_WEAPONS`, `8` `RANGED_WEAPONS`) and South Park episode weapons (`SOUTH_PARK_MELEE_WEAPONS`, `SOUTH_PARK_RANGED_WEAPONS`, `SOUTH_PARK_BOY_SIGNATURE_LOADOUTS`) |
+| `combat.ts` | Frame data, hitboxes, knockback, and combo attack curves (`PLAYER_MOVES`) |
+| `coreUpgrades.ts` | Boss Phase II transitions (`<=50%` HP), destructible stage props/capped floor decals, 6 Perk Draft Synergy Evolutions, and 5 persisted Ascension Mutators |
+| `universeMechanics.ts` | Exhaustive data-driven signature universe mechanics (`dash` / `combo` / `kill`) and HUD badges for all 19 themed worlds |
+| `stages.ts` & `stageLoader.ts` | Built-in arena builders (`buildPvpStage`, `buildDarkSoulsStage`, `buildSouthParkStage`, `buildThemedUniverseStage`, `STAGE_THEMES`) plus validated external JSON stage loader (`parseJsonStageSpec`, `loadJsonStage`) |
+| `transformations.ts` | 10-tier DBZ transformation specs (`PLAYER_TRANSFORMATION_MODES`), spread-out main-game power pacing (`computePlayerPowerScore`), and VS-scaled power curve (`computeVsPlayerPowerScore`) |
+| `perks.ts` | Roguelike/Story/Dark Souls perk database and draft card rollers (`rollDraftChoices`, `rollSoulsDraftChoices`) |
+| `rhythmLogic.ts` | Pure beat-synced 4-lane **Rhythm Boss Duel** chart generator, timing windows, scoring, ranks, and `strikevector_rhythm_scores_v1` persistence |
+| `vectorChessLogic.ts` | Pure **Vector Chess** 3v3/5v5 auto-battler rules: 324-boss trait classification (6 synergies), `★1–★3` triple merging, shop/economy, wave generator, headless battle simulator, and `strikevector_vector_chess_v1` persistence |
+| `bossPlayLogic.ts` | Pure **Be the Boss** simulation: zero-spoiler playable boss derivation (plus *Vector Overlord* prototype), 8 signature `specialStyle` attacks, Phase II Enrage, escalating hero waves, and `strikevector_boss_play_v1` persistence |
+| `vampireSurvivorsData.ts` | VS weapons (`VS_WEAPONS`, 12 evolvable), passives (`VS_PASSIVES`, 13), stages (`VS_STAGES`, 5), permanent PowerUps (`VS_META_POWERUPS`), dynamic cross-mode character/minion/mini-boss/324-boss pools, and Gold persistence |
+| `vampireSurvivorsEngine.ts` | Top-down Canvas 2D horde auto-battler (`VampireSurvivorsEngine`, `1.25x` zoom): bouncing Slimes, furthest-perimeter spawning, `215`px magnet pickup pull, deterministic `getObstacleInCell()` solid obstacles, 20 Stage Relics, scaled DBZ forms, braziers, Treasure Chest evolutions, boss rush triggers, and `VsHudSnapshot`/`VsMinimapSnapshot` emission |
+| `vsHelpers.ts` | Pure unit-tested Vampire Survivors helpers (`computeFurthestOnScreenSpawn`, `stepMagnetPickup`, `computeVsSpawnDirector`, `rollVsSwarmEvent`, `VS_MAX_RUN_SECONDS = 900`) |
+| `sideScrollLogic.ts` | Pure unit-tested side-scroller rules for `mega_sonic`: `MEGA_SONIC_HEROES`, Lv.1–8 Buster/Spin-Shoe upgrades, **Mega Man Weapon-Steal** (`deriveStolenWeapon`), 324 longer procedural boss-themed stages, `computeBossArenaCamera`, `stepDropMagnet`, `stepJumpAndFlight`, `rollMegaSonicDrops`, DBZ scaling, and speedrun par/rank math |
+| `sideScrollEngine.ts` | Canvas 2D side-scrolling platformer & boss-rush engine (`SideScrollEngine`): bouncing Slimes, Hold-Jump flight, Buster/Spin-Stomp/stolen weapons, paused centered boss-arena intro with dual shutters, 324 boss AI encounters, auto-vacuumed drops, rings/coins, highest level, DBZ auras, Vault unlocks, and split emission |
+| `vectormonTypes.ts` / `vectormonLogic.ts` | Shared types and pure unit-tested battle rules (`ELEMENT_COLORS`, `getTypeEffectiveness`, `computeStat`, `calculateMoveDamage`, `computeCritChance`, status conditions, `attemptCatch`, `grantXpToInstance`, `computeBadgeMultiplier`, `computeBlackoutMoneyLoss`, `STRUGGLE_MOVE`, BFS waypoint route finder) |
+| `vectormonData.ts` / `vectormonWorld.ts` | `VECTORMON_DEX` (all **324 bosses**), `VECTORMON_ITEMS`, `34` `VECTORMON_MOVES`, `STARTER_SPECIES` triangle, `VECTORMON_TOWNS` (10 distinct towns & Gym Leaders), and `VECTORMON_MAPS` (**42** connected maps + 19-node World Map) |
+| `vectormonSprites.ts` / `vectormonWorldArt.ts` | 27 bespoke namesake pixel sprites (incl. *Shoe0nHead*), quantized 2-frame idle animation, Collector Battle Portrait Cards, and upgraded tile/building/water/foliage/lighting art |
+| `vectormonEndgame.ts` | Battle Tower (`F1+`, shiny boss every 5th floor), Nuzlocke rules toggle, deterministic Randomizer Seed, and `SVTM1:` Team Export Code |
+| `vectormonEngine.ts` | Imperative `320×288` pixel-art Canvas 2D handheld RPG engine (`VectormonEngine`): Red/Blue loop, PC Box storage, curtain wipes, move VFX/shake/faint drop, follow-along companion, tall-grass sparkles, dusk/night wash, Shiny Charm boost, synthesized `RetroSfx`, and `localStorage` auto-save (`strikevector_vectormon_save_v1`) |
+| `musicArrangements.ts` | 13 hardware/genre `MusicVoiceProfile` definitions, `midiToHz`/`phrase`/`chords` helpers, 20 drum groove masks, `VOICE_PROFILE_BY_MODE`, and 8-bar (`128`-step) `MODE_ARRANGEMENTS` |
+| `musicTracks.ts` / `musicFandoms.ts` / `musicVectormon.ts` | All track banks (`THEMED_MUSIC_BANKS`): `arcade_rock`, Gothic Opera, Dragon Ball, South Park, Cyberpunk, 10 fandom modes (40 tracks), **102 Vectormon tracks**, `CREATOR_BOSS_THEMES` (**53**), `DARK_SOULS_BOSS_THEMES` (`10`), and universal `getBossThemeTrack` covering all **324 bosses** |
+| `musicCatalog.ts` | Searchable unified catalog of all **240 tracks / 27 soundtracks** powering `MusicJukeboxModal.tsx` and full-catalog main menu skip |
+| `audio.ts` | `AudioEngine`: procedural Web Audio SFX + 13-profile multi-bar step-sequencer (2-op FM, slap bass, anime brass, dual-osc lead, music-box chime, sidechain ducking, swing, legato sustain, `setBossThemeOverride`, loop auto-randomization) + HTML5 BGM queue |
+| `stats.ts` / `difficulty.ts` / `colors.ts` | Stat modifier aggregation, `DIFFICULTY_CONFIGS` / Dark Souls presets, and `FIGHTER_COLORS` |
+| `dailyChallenges.ts` | Seeded daily mission generator, 60-day history archive, and 3-reel casino gacha reward payouts (`localStorage`) |
+| `gamepad.ts` / `keyBindings.ts` / `displaySettings.ts` | XInput/Gamepad polling, customizable keyboard bindings, and persisted display/resolution presets |
+| `menuTheme.ts` / `mmtm.ts` / `storage.ts` | Menu palette themes, MMTM visualizer settings, user preferences, per-mode best records, and local run history (`localStorage`) |
+
+### Visual Fidelity, Lighting & Asset Pipeline (`src/rendering/`, `tools/`)
+| Module / Path | Responsibility |
+| --- | --- |
+| `src/rendering/RenderLayers.ts` | Three-channel PixiJS v8 scene-graph manager (`albedoContainer`, `normalContainer`, `emissiveOccluderContainer`, `postEffectsContainer`), camera transform sync, bottom-center debug badge, and **`F1`–`F5`** view toggling |
+| `src/rendering/vector25d.ts` | Procedural Tier 1/2 helpers for 2.5D layered capsules, shaded heads, pseudo tangent-space normals, solid black occluders, and mode-safe fallback proxies |
+| `src/rendering/MeshRopeTrails.ts` | Zero-allocation pooled GPU `MeshRope` ribbons for melee slash arcs and projectile trails |
+| `src/rendering/StageRenderer.ts` | Multi-plane parallax depth renderer, biome skylines/pillars, 2.5D beveled slabs mirrored to normal/occluder/emissive buffers, and dynamic flickering stage light anchors |
+| `src/rendering/graffitiArt.ts` | Mode- and fandom-themed **zero-text** back-wall graffiti stencils across all 19 Themed Universes, Roguelike, PvP, and subtle Dark Souls carvings; random abstract street art in Story/Survival; disabled in South Park and Reduced Flashing |
+| `src/rendering/LightingPipeline.ts` | Half-res WebGL2 offscreen lighting (`rgba16float` with packed `rgba8unorm` fallback): `1+JFA` Euclidean SDF, 2D Radiance Cascades GI with Yaazarai bilinear-fix merge, irradiance resolve, selective `AdvancedBloomFilter`, and resize rebinding |
+| `src/rendering/graphicsQuality.ts` | `localStorage`-persisted presets (`Classic`, `High / GI`, `Ultra`) |
+| `src/rendering/CombatJuice.ts` | Zero-alloc `pixi-filters` v6.x post-FX (`ShockwaveFilter`, `RGBSplitFilter`) disabled in South Park & Reduced Flashing |
+| `src/rendering/SyncedAnimatedSprite.ts` & `entityAtlasRegistry.ts` | Relative-path (`./assets/entities/<id>/`) 3-pass sprite atlas loader with HDR `emissiveScale`, South Park/Reduced Flashing gating, optional `vectorBevel.frag` fallback, and cached non-blocking fallback to Tier 1/2 rigs |
+| `src/rendering/shaders/` | GLSL ES 3.0 shaders (`fullscreenQuad.vert`, `jfaSeed.frag`, `jfaStep.frag`, `sdfGenerate.frag`, `sdfDebug.frag`, `radianceCascade.frag`, `irradianceResolve.frag`, `giDebug.frag`, `lightComposite.frag`, `vectorBevel.frag`) |
+| `tools/render_spritesheet_passes.py` & `tools/README.md` | Headless Blender 4.x/5.x 3-pass sprite-sheet exporter |
+
+### React UI Components (`src/App.tsx`, `src/index.css`, `src/components/`)
+| File | Responsibility |
+| --- | --- |
+| `src/App.tsx` | Top-level screen router (`TITLE_MENU`, active HUD, `PAUSED`, `LEVEL_UP_DRAFT`, `GAME_OVER`), `PlayerVitalCard`, single-row 3-zone hub header, controller slot pickers, and online lobby UI |
+| `MainMenuHub.tsx` | Clean multi-hub main menu views: `CoreModeStrip` (core modes only — no MMTM), searchable categorized `ModesBrowserView` (Arcade, Special, Core, 19+ Universes), `VaultHubView`, and `VisualsAudioHub` (dedicated home for MMTM, GFX, Display & Audio) |
+| `src/index.css` | Tailwind v4 base + beveled glass design tokens (`.sv-surface-glass`, `.sv-btn-bevel`, `.sv-bar-track`), custom `<select>`/range/scrollbar styling, `.sv-paper-mode`, and `.sv-reduced-motion` |
+| `BossAvatarModal.tsx` & `BossStatsModal.tsx` | Zero-spoiler unlocked boss model selector and per-mode boss kill tracker (`???` masking) |
+| `BossGalleryModal.tsx` & `BossGalleryPortrait.tsx` | Museum exhibition for defeated bosses with oil-painting/archival plates, theme play, catchphrase button, Accession Detail view, Rhythm Duel & Training Lab launchers |
+| `BossTrainingLab.tsx` | Interactive Canvas dummy sandbox with Freeze Frame / Step +1f hitbox inspection and rolling 3s DPS telemetry |
+| `RhythmBossShell.tsx` | Responsive full-viewport beat-synced 4-lane Canvas rhythm game shell |
+| `VectorChessShell.tsx` | Full-viewport **Vector Chess** 3v3/5v5 auto-battler shell with responsive Canvas grid, synergy rail, bench, 5-card shop, and How to Play modal |
+| `BossPlayShell.tsx` | Full-viewport **Be the Boss** shell with zero-spoiler boss picker, responsive Canvas arena, Phase II Enrage, and boss theme audio |
+| `MusicJukeboxModal.tsx` | Searchable Music Jukebox browsing all 240 tracks / 27 soundtracks |
+| `DailyChallengesModal.tsx` & `ArcadeRewardOverlay.tsx` | Daily quests, 60-day history archive, 3-reel gacha point bank, and milestone/City Wok slot overlays |
+| `LeaderboardModal.tsx` & `TrophiesPanel.tsx` | Local-first run history (Core, Dark Souls, South Park, Mega & Sonic per-difficulty, Survivors, Vectormon, Rhythm Duel), optional global leaderboard, and **Trophies & Unlocks** cross-mode tab |
+| `DisplaySettingsModal.tsx` & `ControlsModal.tsx` | Borderless fullscreen/resolution presets and keyboard/gamepad rebinding UI |
+| `MenuThemeModal.tsx` / `MmtmBackground.tsx` / `MmtmControlsPanel.tsx` | Menu palette customizer and audio-reactive MMTM visualizer controls |
+| `SideScrollShell.tsx` / `VectormonShell.tsx` / `VampireSurvivorsShell.tsx` / `VsTacticalMap.tsx` | Full-viewport shells for Mega & Sonic, Vectormon handheld console, Vampire Survivors auto-battler, and Escape-menu tactical radar |
+| `AboutEasterEggModal.tsx` & `ErrorBoundary.tsx` | Hidden title-click transmission modal and React error boundary |
+
+### Networking, Shared Libs, Database & Release Scripts
+| Path | Responsibility |
+| --- | --- |
+| `src/server/multiplayer.ts` & `src/shared/multiplayer-types.ts` | Authoritative WebSocket room manager (`createRoom`, `joinRoom`, `startMatch`, tick relay) and shared message types |
+| `src/lib/multiplayer.ts` | Browser `OnlineClient` WebSocket wrapper |
+| `src/lib/crossModeProfile.ts` | Unified Mastery Level/XP, Rank Title, 14 trophies, and 6 cross-mode perks (incl. Vectormon Shiny Charm) read from local saves |
+| `src/lib/gamepadMenuNav.ts` | Active-controller spatial menu navigation hook (`useGamepadMenuController`), `data-sv-menu-overlay="true"` topmost-overlay scoping, `Start`-as-`Escape` dispatching |
+| `src/lib/leaderboardLogic.ts` | Pure unit-tested leaderboard sorting/formatting helpers |
+| `src/lib/api.ts` / `firebase.ts` / `firebase-admin.ts` / `firestoreLeaderboard.ts` | REST/Firestore client (only defaults online when `VITE_ENABLE_GLOBAL_LEADERBOARD=true` or Postgres is configured) and Firebase Auth client/admin token helpers |
+| `src/middleware/auth.ts` | Express middleware attaching authenticated Firebase UID to requests |
+| `src/db/schema.ts` / `index.ts` / `leaderboards.ts` / `drizzle.config.ts` | Drizzle ORM PostgreSQL schema and leaderboard query helpers (gracefully inactive when `SQL_HOST`/`SQL_DB_NAME` are unset) |
+| `scripts/package-itch.mjs` / `package-windows.mjs` / `package-exe.mjs` | Release build pipelines for itch.io HTML5 zip, Windows Node self-host server, and Windows Electron `.exe` |
+| `deploy/windows/start-server.bat` & `build-exe.bat` | One-click Windows batch helpers to launch the self-hosted server or build the Electron `.exe` |
+
+---
+
+## 3. Local Development, Verification & Release Packaging
+
+### Prerequisites
+- **Node.js 20+** and `npm`
+- **Optional (Backend Only)**: PostgreSQL (`SQL_*` vars in `.env`) or explicit Firestore opt-in (`VITE_ENABLE_GLOBAL_LEADERBOARD=true`). Otherwise leaderboards default to **Local**; single-player, local co-op/PvP, itch.io static builds, and the Electron `.exe` require zero database setup.
+
+### Commands & Verification Workflow
+Always validate code changes with strict TypeScript checking, a production Vite build, and relevant unit tests:
 
 ```bash
-# Development server (Express + WebSockets + Vite on http://localhost:3000)
+# Install dependencies (runtime + Vite + TypeScript + Electron)
+npm install
+
+# Full-stack dev server (Express + WebSockets + Vite on http://localhost:3000)
 npm run dev
 
 # Strict TypeScript verification (MUST pass with zero errors)
@@ -44,84 +168,111 @@ npm run build
 
 # Server bundle check (required whenever editing server.ts or src/server/)
 npm run build:server
+
+# Run all 13 unit test suites
+npx --yes tsx --test \
+  src/game/bossCatalog.test.ts \
+  src/game/bossPlayLogic.test.ts \
+  src/game/coreUpgrades.test.ts \
+  src/game/musicTracks.test.ts \
+  src/game/sideScrollLogic.test.ts \
+  src/game/southParkExtras.test.ts \
+  src/game/universeMechanics.test.ts \
+  src/game/vectorChessLogic.test.ts \
+  src/game/vectormonEndgame.test.ts \
+  src/game/vectormonLogic.test.ts \
+  src/game/vsHelpers.test.ts \
+  src/lib/gamepadMenuNav.test.ts \
+  src/lib/leaderboardLogic.test.ts
+
+# Preview Electron desktop shell locally (run with npm run dev in another terminal)
+STRIKEVECTOR_URL=http://localhost:3000 npm run electron:preview
 ```
 
-### Packaging Commands
-```bash
-npm run package:itch   # Static HTML5 bundle (VITE_ITCH_STATIC=true) -> release/strikevector-itch-html5.zip
-npm run package:win    # Self-hosted Windows Node bundle -> release/strikevector-win/
-npm run package:exe    # Windows Electron .exe bundle -> release/strikevector-exe/
-```
+### Release & Packaging Pipelines
+All outputs land inside `release/` (gitignored):
+
+| Target | Command | Output | Notes |
+| --- | --- | --- | --- |
+| **itch.io HTML5 Zip** | `npm run package:itch` | `release/strikevector-itch-html5.zip` | Standalone static HTML5 (`VITE_ITCH_STATIC=true`, `base=./`). Downloadable via `GET /api/export/itch`. |
+| **Windows Self-Host Server** | `npm run package:win` | `release/strikevector-win/` & `.zip` | Bundles `dist/`, `dist-server/server.mjs`, `deploy/windows/start-server.bat`, and PowerShell installers. |
+| **Windows Electron Desktop `.exe`** | `npm run package:exe` (or `deploy\windows\build-exe.bat` on Windows) | `release/strikevector-exe/` | Packages standalone offline desktop builds with tracked `electron/icon.ico` + `electron/icon.png` (Portable + Setup `.exe` on Windows/Linux+Wine; `win-unpacked/STRIKEVECTOR.exe` without Wine). |
 
 ---
 
-## 3. Non-Negotiable Engineering Rules & Gotchas
+## 4. Non-Negotiable Engineering Rules & Architectural Invariants
 
-### A. Keep Per-Frame Game State Out of React
+### A. Keep Per-Frame Game State Out of React (and Isolate Engine Effects)
 - **Never** store physics coordinates, projectiles, enemy arrays, cooldown timers, or animation phases in React `useState`.
-- Keep all `requestAnimationFrame` loops inside `StickFighterEngine`, `VampireSurvivorsEngine`, `SideScrollEngine`, or `VectormonEngine`, emitting throttled snapshots (`pushHudSnapshot` / `pushHud`) only when React needs to redraw HUD cards, drafts, Pause menus, or summaries.
-- **Engine Lifecycle Isolation (`VampireSurvivorsShell.tsx`, `SideScrollShell.tsx`, `VectormonShell.tsx`)**: Store dynamic React callbacks/audio in `useRef`s and keep the engine creation `useEffect` dependency array strictly keyed to lifecycle values (`[inRun, runNonce]`, `[runNonce, heroId, difficulty, startStage]`, or `[]`). Adding unstable callbacks or polled objects (like gamepad state) to `useEffect` dependencies will tear down and reset the run every frame/poll tick.
+- Keep all `requestAnimationFrame` loops inside `StickFighterEngine`, `VampireSurvivorsEngine`, `SideScrollEngine`, or `VectormonEngine`, emitting throttled snapshots only when React needs to redraw HUD cards, drafts, Pause menus, or summaries.
+- **Engine Lifecycle Isolation (`VampireSurvivorsShell.tsx`, `SideScrollShell.tsx`, `VectormonShell.tsx`)**: Store dynamic React callbacks/audio in `useRef`s and keep the engine instantiation `useEffect` strictly keyed to run lifecycle values (`[inRun, runNonce]`, `[runNonce, heroId, difficulty, startStage]`, or `[]`). Adding unstable callbacks or polled objects to `useEffect` dependencies tears down and resets active runs.
 
 ### B. Capture-Phase Input Handling
-- Global hotkeys (`Escape`, `KeyP`, `WASD`, `Arrow*`, `Space`) in `VampireSurvivorsEngine`, `SideScrollEngine`, and `VectormonEngine` attach with `{ capture: true }` and call `e.stopImmediatePropagation()` when handling active-run keys so the outer Stickfighter `App.tsx` listeners do not swallow Pause (`Escape`) or move inputs.
+- Global hotkeys (`Escape`, `KeyP`, `WASD`, `Arrow*`, `Space`) in `VampireSurvivorsEngine`, `SideScrollEngine`, and `VectormonEngine` attach with `{ capture: true }` and call `e.stopImmediatePropagation()` when handling active-run keys so outer `App.tsx` listeners do not swallow Pause or movement inputs.
 
 ### C. PixiJS v8 Path Chaining (`beginPath()`)
 - In PixiJS v8, calling `.arc(...)` after `.ellipse()` or `.roundRect()` appends onto the open subpath (`_initNextPathLocation()`), drawing stray diagonal lines across the viewport.
 - **Rule**: Always call `.beginPath()` immediately before standalone `.arc(...)` draws in `src/game/rig.ts` and `src/game/engine.ts`.
 
 ### D. Vampire Survivors Single-Source Obstacles
-- Solid terrain (`mad_forest` trees, pines, rocks, fences; `inlaid_library` study desks; `night_city` neon kiosks; `abyss_kiln` / `boss_pantheon` pillars) is defined deterministically in `getObstacleInCell()` inside `src/game/vampireSurvivorsEngine.ts`.
-- Do not hardcode separate hitbox arrays or draw scenery without checking `getObstacleInCell()`. Floor rendering, sliding physics (`resolveWorldCollision`), Relic placement (`initStageRelics`), and `minimap.obstacles` must all consume `getObstacleInCell()`.
+- Solid terrain across all 5 arenas is defined deterministically in `getObstacleInCell()` inside `src/game/vampireSurvivorsEngine.ts`.
+- Do not hardcode separate hitbox arrays or draw scenery without checking `getObstacleInCell()`. Floor rendering, sliding physics (`resolveWorldCollision`), Relic placement (`initStageRelics`), and `minimap.obstacles` must all consume it together.
 
-### E. Zero-Spoiler Boss Vault Contract
-- Undefeated bosses must remain hidden as `??? · Undiscovered Boss` in `BossAvatarModal.tsx` and `BossStatsModal.tsx`.
-- Always query `getModeBossStats()` (`src/game/bossCatalog.ts`) rather than reading `BOSS_CATALOG` directly when listing locked bosses, and keep the **Boss Avatar** / **Boss Kill Stats** buttons hidden when `unlockedBossCount === 0`.
+### E. Zero-Spoiler Boss Vault Contract & Randomized Boss Decks
+- Undefeated bosses must remain hidden as `??? · Undiscovered Boss` in `BossAvatarModal.tsx`, `BossStatsModal.tsx`, and `BossGalleryModal.tsx`.
+- Always query `getModeBossStats()` (`src/game/bossCatalog.ts`) rather than reading `BOSS_CATALOG` directly when listing locked bosses, and keep **Boss Avatar** / **Boss Kill Stats** buttons hidden when `unlockedBossCount === 0`.
+- `engine.ts` uses Fisher-Yates shuffled decks (`creatorBossDeck`, `southParkBossDeck`, `southParkMiniBossDeck`) to avoid back-to-back repeats. Always set `catalogBossId` in `spawnEnemy` so defeats unlock compendium entries.
 
 ### F. Mode Style, Lighting, Graffiti & UI Guardrails
 - **South Park Mode (`south_park`)**: Never enable MMTM neon backgrounds, DBZ transformations, Dark Souls stamina/Estus, Radiance Cascades GI, bloom, shockwaves, RGB split, back-wall graffiti, or laser/neon impact sparks. Use matte construction-paper shapes (`.sv-paper-mode` UI), white snowflakes, **City Surge**, and South Park episode weapons.
 - **Reduced Flashing**: Disables bloom, shockwaves/RGB split, back-wall graffiti, and UI pulse/shimmer/entrance animations (`.sv-reduced-motion`).
 - **Themed Graffiti (`src/rendering/graffitiArt.ts`)**: Keep all street-art stencils strictly **zero-text/no words**. Story & Survival modes remain random abstract street art; Dark Souls uses subtle dusty ember-chalk carvings; all 19 themed fandoms, Roguelike, and PvP use recognizable themed emblems.
-- **Console Modes (`playstation`, `nintendo`, `xbox`)**: Strictly enforce historical platform exclusivity for playable heroes, enemies, and bosses.
-- **PixiJS v8 Filter Space & Bloom Isolation**: Keep `worldTextContainer` outside `bloomFxContainer` so damage text stays sharp, and never attach a screen-space `filterArea` directly to `worldContainer` (use viewport-normalized `vScreenUV` inside `lightComposite.frag`).
+- **Console Modes (`playstation`, `nintendo`, `xbox`)**: Strictly enforce historical platform exclusivity for playable heroes, enemies, and bosses (no multi-platform third-party franchises).
+- **PixiJS v8 Filter Space & Bloom Isolation**: Keep `worldTextContainer` outside `bloomFxContainer` so damage text stays razor-sharp, and never attach a screen-space `filterArea` directly to `worldContainer` (use viewport-normalized `vScreenUV` inside `lightComposite.frag`).
+- **Mega & Sonic / Vectormon Menu Styling**: Keep `App.tsx`'s native `sv-menu-themed` card styling, omit weapon dropdowns / Boss Avatar overrides, and keep pure logic/rules in `sideScrollLogic.ts` / `vectormonLogic.ts` covered by `node:test`.
 
 ### G. DBZ Transformation Curves (`src/game/transformations.ts`)
 - Both main Stickfighter (`computePlayerPowerScore`) and Vampire Survivors (`computeVsPlayerPowerScore`) resolve against the 10-tier `PLAYER_TRANSFORMATION_MODES` table (`0, 6, 14, 24, 38, 55, 74, 96, 122, 150`).
-- Main-game power progression is tuned to spread across an entire multi-wave/multi-stage arc so players experience mid-tier forms rather than hitting Tier 10 (*Omni Ascendant*) early. When tuning VS scaling, adjust `computeVsPlayerPowerScore` without compressing main-game thresholds.
+- Main-game power progression spreads across an entire multi-wave/multi-stage arc so players experience mid-tier forms rather than hitting Tier 10 (*Omni Ascendant*) early. When tuning VS scaling, adjust `computeVsPlayerPowerScore` without compressing main-game thresholds.
 
 ### H. Static itch.io, Packaging & Styling Hygiene
-- Gate any server API calls (`/api/*`) or WebSocket connections behind `!IS_STATIC_ITCH` (`import.meta.env.VITE_ITCH_STATIC === 'true'`).
+- Gate any server API calls (`/api/*`) or WebSocket connections behind `!IS_STATIC_ITCH` (`import.meta.env.VITE_ITCH_STATIC === 'true'`). Both `package:itch` and `package:exe` compile with `VITE_ITCH_STATIC=true` and `base=./`. Use relative `./assets/entities/<id>/` URLs in `SyncedAnimatedSprite.ts`.
 - Style React components strictly with **Tailwind CSS v4** utility classes; avoid inline `<style>` tags or arbitrary CSS files.
 - Keep the targeted `overrides` block in `package.json` (`electron-builder-squirrel-windows`, `global-agent`, `@electron/asar`, `tar`, and scoped `app-builder-lib`/`@electron/universal` `minimatch` + `semver`) intact unless upgrading `electron-builder` itself—they eliminate deprecated/vulnerable transitive dependencies and the blocked `electron-winstaller` install script while keeping `portable` and `nsis` builds clean.
-- Windows desktop icon assets live in **`electron/`** (not `build/`, which is in `.gitignore`): `electron/icon.ico` (multi-size `256`→`16`px for `electron-builder` `.exe` & NSIS installer/uninstaller) and `electron/icon.png` (`256×256` runtime `BrowserWindow` icon).
+- Windows desktop icon assets live in **`electron/`** (not `build/`, which is in `.gitignore`): `electron/icon.ico` (multi-size `256`→`16`px) and `electron/icon.png` (`256×256` runtime window icon).
 
 ---
 
-## 4. Common Extension Recipes
+## 5. Design Notes & Extension Playbooks
 
 ### Adding a New Weapon
-- **Standard / South Park Weapon**: Add stats & ID in `src/game/weapons.ts`, visual draw routine in `src/game/rig.ts`, and combat/projectile behavior in `src/game/engine.ts`.
+- **Standard / South Park Weapon**: Add stats & ID in `src/game/weapons.ts`, visual draw routine in `src/game/rig.ts` (`drawSouthParkWeapon` or standard stick weapon draw), and combat/projectile behavior in `src/game/engine.ts`.
 - **Vampire Survivors Auto-Weapon**: Add weapon ID to `VsWeaponId`, define leveling notes and `catalystPassive` in `VS_WEAPONS` (`src/game/vampireSurvivorsData.ts`), and implement firing + rendering in `updateWeapons()` / `render()` inside `src/game/vampireSurvivorsEngine.ts`.
 
-### Adding a New Boss (and Automatic Compendium + Theme Music)
+### Adding a New Boss (Automatic Compendium, VectorDex & Theme Music)
 1. Add the boss profile to its source module:
-   - Creator or Dark Souls boss -> `src/game/bosses.ts`
-   - South Park boss -> `src/game/southPark.ts`
-   - Themed Universe boss -> `THEMED_UNIVERSES[id].bosses` in `src/game/themedUniverses.ts`
+   - Creator or Dark Souls boss → `CREATOR_BOSSES` / `DARK_SOULS_CHAPTERS` in `src/game/bosses.ts` (optional `accessory` branch in `src/game/rig.ts`)
+   - South Park boss → `SOUTH_PARK_BOSSES` in `src/game/southPark.ts`
+   - Themed Universe boss → `THEMED_UNIVERSES[id].bosses` in `src/game/themedUniverses.ts`
 2. Ensure `catalogBossId` is set when spawning the boss in `src/game/engine.ts` (`vampireSurvivorsEngine.ts` pulls `catalogId` automatically via `buildAllModesBossPool()`).
-3. `src/game/bossCatalog.ts` automatically indexes it, unlocks its Boss Avatar on first defeat, and `getBossThemeTrack()` (`src/game/musicTracks.ts`) generates/assigns its `BOSS OST` theme track.
+3. `src/game/bossCatalog.ts` automatically indexes it into `BOSS_CATALOG`, unlock tracking, playable Boss Avatars, **Vectormon** `VECTORMON_DEX`, and Boss Kill Stats totals, and `getBossThemeTrack()` (`src/game/musicTracks.ts`) generates/assigns its `BOSS OST` theme track.
 
-### Adding a New Themed Universe Mode
-1. Append the literal ID to `ThemedUniverseId` in `src/game/types.ts`.
-2. Add the dropdown entry to `NON_STANDARD_MODE_OPTIONS` and full `ThemedUniverseDef` (menu palette, stages, heroes, minions, mini-bosses, bosses) in `src/game/themedUniverses.ts`.
-3. Add `3+` fast 8/16-bit tracks under `THEMED_MUSIC_BANKS[id]` in `src/game/musicTracks.ts`.
-4. Register tab metadata in `MODE_STATS_META` inside `src/game/bossCatalog.ts`.
-5. Run `npm run lint` to verify all exhaustive `Record<ThemedUniverseId, ...>` maps compile cleanly.
+### Adding a New Themed Universe Mode (e.g., `'capcom'`)
+Non-standard modes live in the Main Menu `<select>` dropdown (`NON_STANDARD_MODE_OPTIONS`) and drive `effectiveMenuTheme = getEffectiveMenuTheme(menuTab, menuTheme)` via `menuStyle`, plus modular character silhouettes/traits in `drawThemedUniverseCharacter` (`src/game/rig.ts`):
+1. **`src/game/types.ts`**: Append the new literal ID to `ThemedUniverseId` (updates `NonStandardGameModeId` and `GameMode`).
+2. **`src/game/themedUniverses.ts`**: Add an option entry to `NON_STANDARD_MODE_OPTIONS` and a full `ThemedUniverseDef` under `THEMED_UNIVERSES[id]` (`menuStyle`, `stages`, `heroes`, `minions`, `miniBosses`, `bosses` with globally unique IDs).
+3. **`src/game/musicTracks.ts`**: Add `3+` `ArcadeTrackDef` entries under `THEMED_MUSIC_BANKS[id]` (automatically enables the Main Menu **Next Track** button).
+4. **`src/game/bossCatalog.ts`**: Register `{ id, label, description }` in `MODE_STATS_META` (`THEMED_UNIVERSE_BOSS_ENTRIES` auto-indexes all bosses).
+5. **Stages, Storage & Exhaustive Check**: `buildThemedUniverseStage` (`src/game/stages.ts`), `themedHeroSelections` / `themedBest*` (`src/game/storage.ts`), and `engine.ts` / `App.tsx` already route via `isThemedUniverseMode(mode)`. Run `npm run lint` to catch any remaining exhaustive `Record<ThemedUniverseId, ...>` maps.
+
+### Updating Existing Soundtracks
+- Append an `ArcadeTrackDef` entry to any bank in `src/game/musicTracks.ts` (or `musicFandoms.ts` / `musicVectormon.ts`). Both the **Music Jukebox** (`musicCatalog.ts`) and the Main Menu **Next Track** button automatically pick it up.
 
 ---
 
-## 5. Documentation Sync Checklist
+## 6. Documentation Sync Checklist
 
-Whenever finishing a meaningful feature or balance change, keep these project docs aligned:
+Whenever finishing a meaningful feature, balance change, or architectural update, keep these three root docs aligned:
 - `README.md` — Player-facing features, rosters, controls, and quick-start scripts.
 - `CHANGELOG.md` — Date-stamped **Added / Changed / Fixed** notes.
-- `MAINTAINER.md` & `DOCUMENTATION.md` — Module tables, boss/weapon counts, and architectural invariants.
+- `AGENTS.md` — Module map, boss/track/mode counts, test list, and architectural invariants.

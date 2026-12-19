@@ -1,6 +1,27 @@
 # Changelog
 
-All notable changes implemented across sessions (**2026-12-16 – 2026-12-18**) are documented in this file.
+All notable changes implemented across sessions (**2026-12-16 – 2026-12-19**) are documented in this file.
+
+## [2026-12-19]
+
+### Added
+- **Main Menu Hub Redesign (`src/components/MainMenuHub.tsx`, `src/App.tsx`)**:
+  - Replaced the cramped 3-row 16-button header, mixed `MMTM Visuals` tab, and truncated `Themed & Special Modes` dropdown with a single-row 3-zone top bar (**Play**, **Modes**, **Vault**, **Visuals & Audio**).
+  - Upgraded core mode selection into clean icon/subtitle cards, built a searchable filterable **Modes Browser** (*Arcade*, *Special Editions*, *Core*, and all *19 Themed Universes* driven live from `NON_STANDARD_MODE_OPTIONS`), grouped **Boss Gallery / Daily Challenges / Leaderboards** inside **Vault**, and moved **MMTM Visuals**, GFX, Display, Flash, Theme, and Music/Jukebox into **Visuals & Audio**.
+- **Be the Boss — Boss Play Mode (`src/game/bossPlayLogic.ts`, `src/game/bossPlayLogic.test.ts`, `src/components/BossPlayShell.tsx`, `src/components/BossGalleryModal.tsx`, `src/App.tsx`, `docs/ACTION-PLAN.md`)**:
+  - Completed Section `2.3` with a full-viewport raid-boss arena launched from the Main Menu header (**Be the Boss**) and unlocked **Boss Gallery Museum** plaques (**Play as Boss**). Features a zero-spoiler unlocked boss picker + free *Vector Overlord* prototype, all 8 signature `specialStyle` attack patterns, **Phase II · Enraged** (`E`), Essence orbs, escalating hero waves with Champions every 3rd wave, boss theme audio, and persisted `strikevector_boss_play_v1` records.
+- **Vector Chess — 3v3 / 5v5 324-Boss Auto-Battler (`src/game/vectorChessLogic.ts`, `src/game/vectorChessLogic.test.ts`, `src/components/VectorChessShell.tsx`, `src/App.tsx`, `docs/ACTION-PLAN.md`)**:
+  - Completed Section `2.5` with a full-viewport tactical draft battler launched from the Main Menu header (**Vector Chess**), indexing all **324 bosses** into **6 synergy traits** (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*, *Gaming Legends*) with 2/4-tier bonuses, 3-of-a-kind `★1 → ★2 → ★3` auto-merging, bench + 5-card shop with reroll/lock/streak/interest economy, animated Canvas auto-battles with synergy link arcs & special bursts, Round 10 Grandmaster + Endless Mode, a top-bar **How to Play** guide pop-up, and persisted `strikevector_vector_chess_v1` records.
+- **South Park Mode — Paper-Cutout Physics & Canadian DLC Mini-Arc (`src/game/southParkExtras.ts`, `src/game/southParkExtras.test.ts`, `src/game/southPark.ts`, `src/game/engine.ts`, `docs/ACTION-PLAN.md`)**:
+  - Completed Section `1.7` with **3 new matte snow/blizzard bonus stages** (*Canadian Border Gate*, *Scott's Igloo Fortress*, *Imaginationland Citadel* — `10 → 13` stages), **cardboard-flap knockback wobble**, **comic speech-bubble interrupts** on heavy/crit hits, and flat **scissors-cut stage props** (zero neon, zero glow).
+- **Mega & Sonic Boss Rush — Speedrun & Setpiece Polish (`src/game/sideScrollLogic.ts`, `src/game/sideScrollEngine.ts`, `src/components/SideScrollShell.tsx`, `src/game/sideScrollLogic.test.ts`, `docs/ACTION-PLAN.md`)**:
+  - Completed Section `1.3` with an interactive **Master Weapon Wheel** overlay (`R` / click HUD pill), **Sonic Ring Shield Meter** (`10` rings arms hit-absorption shield & speed boost up to `+18%` with golden halo), procedural **Grind Rails** and respawning **Crumbling Bridges** on every act, and **Ghost Replay Racing** (`strikevector_ms_ghosts_v1`) with a translucent `PB` ghost silhouette and live delta timer.
+
+### Changed
+- **Signature Universe Mechanics — All 19/19 Worlds (`src/game/universeMechanics.ts`, `src/game/engine.ts`, `src/game/universeMechanics.test.ts`, `docs/ACTION-PLAN.md`)**:
+  - Completed Section `1.1` by converting `SIGNATURE_MECHANICS` into an exhaustive `Record<ThemedUniverseId, SignatureMechanicDef>` covering all 19 themed universes with unified `dash`, `combo`, and `kill` rule hooks and `no_heal` mutator compliance.
+  - Added distinct mechanics and player-card HUD badges for all 14 remaining universes: **Dragon Ball** (*Zenkai Burst*), **One Piece** (*Conqueror's Haki*), **Sega Genesis** (*Spin Dash*), **Homestar Runner** (*Burninate!*), **PlayStation** (*Spartan Rage*), **Nintendo** (*Star Power*), **Xbox** (*Overshield*), **Jujutsu Kaisen** (*Black Flash*), **Demon Slayer** (*Total Concentration*), **Chainsaw Man** (*Blood Rev*), **Hazbin Hotel** (*Overlord Encore*), **Hades** (*Athena Deflect*), **Bleach** (*Flash Step*), and **Arcane** (*Hextech Surge*).
+  - Consolidated root documentation by merging `MAINTAINER.md` and `DOCUMENTATION.md` into `AGENTS.md` with updated live counts (`324` bosses, `53` creator bosses, `240` tracks / `102` Vectormon).
 
 ## [2026-12-18]
 

@@ -1,4 +1,5 @@
 import type { SouthParkBoyId, StagePalette } from './types';
+import { SOUTH_PARK_CANADIAN_DLC_THEMES } from './southParkExtras';
 
 export type SouthParkVisualProp =
   | 'stan_beanie'
@@ -2935,6 +2936,7 @@ export const SOUTH_PARK_STAGE_THEMES: SouthParkStageTheme[] = [
       hazardColor: 0xf59e0b,
     },
   },
+  ...SOUTH_PARK_CANADIAN_DLC_THEMES,
 ];
 
 export function pickRandomSouthParkEnemy(stageNum: number): SouthParkCharacterSpec {

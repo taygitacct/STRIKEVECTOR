@@ -103,12 +103,20 @@ import {
   type UniverseCharacterSpec,
 } from './themedUniverses';
 import {
-  computeCyberpunkEmpDamage,
   computeDoomGloryHeal,
   computeHollowSoulHeal,
+  computeKillHealAmount,
+  computeSignatureShieldGain,
+  computeSignatureWaveDamage,
   computeStandBarrageDamage,
   getSignatureMechanic,
 } from './universeMechanics';
+import {
+  buildPaperCutoutProps,
+  computeCardboardFlapOffset,
+  pickSouthParkComicBubble,
+  type PaperCutoutProp,
+} from './southParkExtras';
 import {
   computeMutatorScoreMult,
   createStagePropsForArena,
@@ -624,6 +632,8 @@ export class StickFighterEngine {
   private evolvedSynergies: string[] = [];
   private stageProps: StageProp[] = [];
   private floorDecals: FloorDecal[] = [];
+  private spCutoutProps: PaperCutoutProp[] = [];
+  private lastSpBubble = '';
   private mirrorSpawnedThisWave = false;
   private timeScale = 1;
   private shakeX = 0;
@@ -5771,6 +5781,11 @@ export class StickFighterEngine {
     this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? move.hitstop * 1.25 : move.hitstop);
     if (this.mode === 'south_park') {
       this.audio.playSouthParkHit(isHeavy, isCrit);
+      if (isHeavy || isCrit) {
+        const bubble = pickSouthParkComicBubble(Math.random(), this.lastSpBubble, e.archetype === 'boss');
+        this.lastSpBubble = bubble;
+        this.spawnFloatingText(e.x, e.y - 102 * e.scale, bubble, 0xfef08a, 20);
+      }
     } else {
       this.audio.playImpact(isHeavy, isCrit);
     }
@@ -5821,25 +5836,51 @@ export class StickFighterEngine {
       }
     }
 
+    const sigCombo = getSignatureMechanic(this.mode);
     if (
-      this.mode === 'jojo' &&
-      this.combo >= 5 &&
-      this.combo % 5 === 0 &&
+      sigCombo?.combo &&
+      this.combo >= sigCombo.combo.interval &&
+      this.combo % sigCombo.combo.interval === 0 &&
       this.lastStandBarrageCombo !== this.combo
     ) {
       this.lastStandBarrageCombo = this.combo;
-      const dmg = computeStandBarrageDamage(attacker.stats.getStat('damage'), this.combo);
-      this.emitRing(attacker.x, attacker.y - 38, 0xfacc15, 220);
-      this.emitRing(attacker.x, attacker.y - 38, 0xc084fc, 165);
-      this.emitSparks(attacker.x, attacker.y - 38, 0xfacc15, 18, 360);
-      this.spawnFloatingText(attacker.x, attacker.y - 108, 'ORA! STAND BARRAGE', 0xfacc15, 22);
+      const rule = sigCombo.combo;
+      const baseDmg = attacker.stats.getStat('damage');
+      const dmg = rule.scalesWithCombo
+        ? computeStandBarrageDamage(baseDmg, this.combo)
+        : computeSignatureWaveDamage(baseDmg, rule.damageMult);
+      if (rule.energyGain) {
+        attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + rule.energyGain);
+      }
+      if (rule.shieldGain) {
+        attacker.shield = computeSignatureShieldGain(
+          attacker.shield,
+          attacker.stats.getStat('shield'),
+          rule.shieldGain,
+        );
+      }
+      if (rule.invulnSec) {
+        attacker.invulnTimer = Math.max(attacker.invulnTimer, rule.invulnSec);
+      }
+      if (rule.hitstopSec) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, rule.hitstopSec);
+      }
+      this.emitRing(attacker.x, attacker.y - 38, sigCombo.glowColor, rule.radius - 30);
+      this.emitRing(attacker.x, attacker.y - 38, sigCombo.accentColor, Math.max(120, rule.radius - 85));
+      this.emitSparks(attacker.x, attacker.y - 38, sigCombo.glowColor, 18, 360);
+      this.spawnFloatingText(attacker.x, attacker.y - 108, rule.callout, sigCombo.glowColor, 22);
       for (const foe of [...this.enemies]) {
         if (foe.hp <= 0) continue;
-        if (Math.hypot(foe.x - attacker.x, foe.y - attacker.y) <= 250) {
-          foe.hp -= dmg;
+        if (Math.hypot(foe.x - attacker.x, foe.y - attacker.y) <= rule.radius) {
+          const hitDmg = foe.archetype === 'boss' ? Math.round(dmg * 0.78) : dmg;
+          foe.hp -= hitDmg;
           foe.flashWhiteTimer = 0.14;
-          foe.hitstunTimer = Math.max(foe.hitstunTimer, 0.28);
-          this.spawnFloatingText(foe.x, foe.y - 72 * foe.scale, `${dmg}`, 0xc084fc, 22);
+          foe.hitstunTimer = Math.max(foe.hitstunTimer, rule.stunSec ?? 0.28);
+          if (rule.knockback) {
+            const dir = foe.x >= attacker.x ? 1 : -1;
+            foe.vx = dir * (foe.archetype === 'boss' ? rule.knockback * 0.4 : rule.knockback);
+          }
+          this.spawnFloatingText(foe.x, foe.y - 72 * foe.scale, `${hitDmg}`, sigCombo.accentColor, 22);
           if (foe.hp <= 0) {
             this.killEnemy(attacker, foe, (foe.x >= attacker.x ? 1 : -1) * 320, -240);
           }
@@ -5849,38 +5890,72 @@ export class StickFighterEngine {
   }
 
   private triggerSignatureDashMechanic(p: PlayerEntity): void {
-    if (this.mode === 'matrix' && this.signatureCooldown <= 0) {
-      this.slowMoTimer = Math.max(this.slowMoTimer, 0.65);
-      this.signatureCooldown = 2.6;
-      p.energy = Math.min(p.maxEnergy, p.energy + 15);
-      this.emitRing(p.x, p.y - 34, 0x22c55e, 145);
-      this.emitSparks(p.x, p.y - 34, 0x4ade80, 14, 240);
-      this.spawnFloatingText(p.x, p.y - 96, 'BULLET TIME', 0x4ade80, 22);
-    } else if (this.mode === 'hollow_knight' && !hasMutator(this.activeMutators, 'no_heal')) {
+    const sig = getSignatureMechanic(this.mode);
+    const rule = sig?.dash;
+    if (!sig || !rule) return;
+
+    if (rule.usesSoulFocus) {
+      if (hasMutator(this.activeMutators, 'no_heal')) return;
       const maxHp = p.stats.getStat('maxHp');
       const res = computeHollowSoulHeal(p.hp, maxHp, p.energy);
       if (res.canHeal) {
         p.energy = Math.max(0, p.energy - res.energyCost);
         p.hp = Math.min(maxHp, p.hp + res.healAmount);
-        this.emitRing(p.x, p.y - 34, 0xe0f2fe, 120);
-        this.emitSparks(p.x, p.y - 34, 0xffffff, 14, 190);
-        this.spawnFloatingText(p.x, p.y - 96, `SOUL FOCUS +${res.healAmount}`, 0xe0f2fe, 22);
+        this.emitRing(p.x, p.y - 34, sig.accentColor, 120);
+        this.emitSparks(p.x, p.y - 34, sig.glowColor, 14, 190);
+        this.spawnFloatingText(p.x, p.y - 96, `${rule.callout} +${res.healAmount}`, sig.accentColor, 22);
       }
-    } else if (this.mode === 'cyberpunk' && this.signatureCooldown <= 0) {
-      this.signatureCooldown = 2.2;
-      const empDmg = computeCyberpunkEmpDamage(p.stats.getStat('damage'), false);
-      this.emitRing(p.x, p.y - 34, 0x22d3ee, 280);
-      this.emitSparks(p.x, p.y - 34, 0xf472b6, 16, 300);
-      this.spawnFloatingText(p.x, p.y - 96, 'QUICKHACK: EMP', 0x22d3ee, 21);
+      return;
+    }
+
+    if (this.signatureCooldown > 0) return;
+    this.signatureCooldown = rule.cooldown;
+
+    if (rule.slowMoSec) {
+      this.slowMoTimer = Math.max(this.slowMoTimer, rule.slowMoSec);
+    }
+    if (rule.energyGain) {
+      p.energy = Math.min(p.maxEnergy, p.energy + rule.energyGain);
+    }
+    if (rule.shieldGain) {
+      p.shield = computeSignatureShieldGain(p.shield, p.stats.getStat('shield'), rule.shieldGain);
+    }
+    if (rule.invulnSec) {
+      p.invulnTimer = Math.max(p.invulnTimer, rule.invulnSec);
+    }
+
+    const ringRadius = rule.radius ? Math.min(280, rule.radius - 25) : 145;
+    this.emitRing(p.x, p.y - 34, sig.accentColor, ringRadius);
+    this.emitSparks(p.x, p.y - 34, sig.glowColor, 15, 280);
+    this.spawnFloatingText(p.x, p.y - 96, rule.callout, sig.accentColor, 21);
+
+    if (rule.radius && rule.damageMult) {
+      const baseDmg = p.stats.getStat('damage');
       for (const foe of [...this.enemies]) {
         if (foe.hp <= 0) continue;
-        if (Math.hypot(foe.x - p.x, foe.y - p.y) <= 320) {
-          const hitDmg = foe.archetype === 'boss' ? Math.round(empDmg * 0.65) : empDmg;
+        if (Math.hypot(foe.x - p.x, foe.y - p.y) <= rule.radius) {
+          const hitDmg = computeSignatureWaveDamage(
+            baseDmg,
+            rule.damageMult,
+            foe.archetype === 'boss',
+            rule.bossDamageMult,
+          );
           foe.hp -= hitDmg;
-          foe.vx *= 0.2;
+          if (rule.slowEnemies) {
+            foe.vx *= 0.2;
+          } else if (rule.knockback) {
+            const dir = foe.x >= p.x ? 1 : -1;
+            foe.vx = dir * (foe.archetype === 'boss' ? rule.knockback * 0.45 : rule.knockback);
+          }
           foe.flashWhiteTimer = 0.16;
-          foe.hitstunTimer = Math.max(foe.hitstunTimer, foe.archetype === 'boss' ? 0.3 : 0.72);
-          this.spawnFloatingText(foe.x, foe.y - 74 * foe.scale, `EMP -${hitDmg}`, 0x22d3ee, 20);
+          if (rule.stunSec) {
+            foe.hitstunTimer = Math.max(
+              foe.hitstunTimer,
+              foe.archetype === 'boss' ? rule.stunSec * 0.45 : rule.stunSec,
+            );
+          }
+          const prefix = this.mode === 'cyberpunk' ? 'EMP -' : '';
+          this.spawnFloatingText(foe.x, foe.y - 74 * foe.scale, `${prefix}${hitDmg}`, sig.accentColor, 20);
           if (foe.hp <= 0) {
             this.killEnemy(p, foe, (foe.x >= p.x ? 1 : -1) * 260, -190);
           }
@@ -6052,17 +6127,77 @@ export class StickFighterEngine {
       }
     }
 
-    if (this.mode === 'doom' && !hasMutator(this.activeMutators, 'no_heal')) {
-      const isClose = Math.hypot(killer.x - e.x, killer.y - e.y) <= 155;
+    const sigKill = getSignatureMechanic(this.mode);
+    const killRule = sigKill?.kill;
+    if (sigKill && killRule) {
+      const isBossKill = e.archetype === 'boss';
+      const isBruteKill = e.archetype === 'brute';
       const maxHp = killer.stats.getStat('maxHp');
       const maxShield = killer.stats.getStat('shield');
-      const glory = computeDoomGloryHeal(maxHp, e.archetype === 'boss', isClose);
-      killer.hp = Math.min(maxHp, killer.hp + glory.hp);
-      killer.shield = Math.min(Math.max(maxShield, glory.shield), killer.shield + glory.shield);
-      this.emitSparks(e.x, e.y - 34 * e.scale, 0xf97316, isClose ? 16 : 9, 290);
-      this.spawnFloatingText(killer.x, killer.y - 98, `GLORY +${glory.hp} HP`, 0xf97316, 20);
-    } else if (this.mode === 'hollow_knight') {
-      killer.energy = Math.min(killer.maxEnergy, killer.energy + (e.archetype === 'boss' ? 28 : 12));
+      const lowHpOk = killRule.lowHpThreshold === undefined || killer.hp <= maxHp * killRule.lowHpThreshold;
+
+      if (killRule.usesGloryKill) {
+        if (!hasMutator(this.activeMutators, 'no_heal')) {
+          const isClose = Math.hypot(killer.x - e.x, killer.y - e.y) <= 155;
+          const glory = computeDoomGloryHeal(maxHp, isBossKill, isClose);
+          killer.hp = Math.min(maxHp, killer.hp + glory.hp);
+          killer.shield = Math.min(Math.max(maxShield, glory.shield), killer.shield + glory.shield);
+          this.emitSparks(e.x, e.y - 34 * e.scale, sigKill.glowColor, isClose ? 16 : 9, 290);
+          this.spawnFloatingText(killer.x, killer.y - 98, `GLORY +${glory.hp} HP`, sigKill.glowColor, 20);
+        }
+      } else if (lowHpOk) {
+        let triggered = false;
+        const energyGain = isBossKill
+          ? (killRule.bossEnergyGain ?? killRule.energyGain ?? 0)
+          : (killRule.energyGain ?? 0);
+        if (energyGain > 0) {
+          killer.energy = Math.min(killer.maxEnergy, killer.energy + energyGain);
+          if (killRule.callout) triggered = true;
+        }
+        const shieldGain = isBossKill
+          ? (killRule.bossShieldGain ?? killRule.shieldGain ?? 0)
+          : isBruteKill
+            ? (killRule.bruteShieldGain ?? killRule.shieldGain ?? 0)
+            : (killRule.shieldGain ?? 0);
+        if (shieldGain > 0) {
+          killer.shield = computeSignatureShieldGain(killer.shield, maxShield, shieldGain);
+          triggered = true;
+        }
+        if (killRule.healPct && !hasMutator(this.activeMutators, 'no_heal')) {
+          const healAmt = computeKillHealAmount(maxHp, killRule.healPct, killRule.bossHealPct, isBossKill);
+          killer.hp = Math.min(maxHp, killer.hp + healAmt);
+          this.emitSparks(e.x, e.y - 34 * e.scale, sigKill.accentColor, isBossKill ? 16 : 10, 260);
+          if (killRule.callout) {
+            this.spawnFloatingText(killer.x, killer.y - 98, `${killRule.callout} +${healAmt} HP`, sigKill.accentColor, 20);
+            triggered = false;
+          }
+        }
+        if (killRule.blastRadius && killRule.blastDamageMult) {
+          const blastDmg = computeSignatureWaveDamage(
+            killer.stats.getStat('damage'),
+            killRule.blastDamageMult,
+          );
+          this.emitRing(e.x, e.y - 34 * e.scale, sigKill.accentColor, killRule.blastRadius);
+          this.emitSparks(e.x, e.y - 34 * e.scale, sigKill.glowColor, 14, 300);
+          for (const foe of [...this.enemies]) {
+            if (foe === e || foe.hp <= 0) continue;
+            if (Math.hypot(foe.x - e.x, foe.y - e.y) <= killRule.blastRadius) {
+              const hitDmg = foe.archetype === 'boss' ? Math.round(blastDmg * 0.65) : blastDmg;
+              foe.hp -= hitDmg;
+              foe.flashWhiteTimer = 0.14;
+              foe.hitstunTimer = Math.max(foe.hitstunTimer, 0.24);
+              this.spawnFloatingText(foe.x, foe.y - 68 * foe.scale, `${hitDmg}`, sigKill.glowColor, 19);
+              if (foe.hp <= 0) {
+                this.killEnemy(killer, foe, (foe.x >= e.x ? 1 : -1) * 260, -180);
+              }
+            }
+          }
+          triggered = true;
+        }
+        if (triggered && killRule.callout) {
+          this.spawnFloatingText(killer.x, killer.y - 98, killRule.callout, sigKill.accentColor, 20);
+        }
+      }
     }
 
     // Stamp persistent floor scorch/scuff decal (matte gray in South Park)
@@ -7785,6 +7920,10 @@ export class StickFighterEngine {
       this.waveNumber,
       Boolean(this.stage.isSouthPark),
     );
+    const isSpStage = this.mode === 'south_park' || Boolean(this.stage.isSouthPark);
+    const lowerTitle = (this.stage.title || '').toLowerCase();
+    const isCanada = lowerTitle.includes('canada') || lowerTitle.includes('igloo');
+    this.spCutoutProps = isSpStage ? buildPaperCutoutProps(ARENA_WIDTH, isCanada) : [];
     this.floorDecals = [];
     this.mirrorSpawnedThisWave = false;
   }
@@ -7873,6 +8012,36 @@ export class StickFighterEngine {
         alpha: 0.45 * shrink,
       });
     };
+
+    // Flat matte scissors-cut background props strictly for South Park Mode (zero glow/blur)
+    if (isSp && this.spCutoutProps.length > 0) {
+      for (const cp of this.spCutoutProps) {
+        const cy = this.stage.floorY;
+        if (cp.kind === 'pine') {
+          // Cardboard trunk + tiered matte construction-paper triangle cutout
+          g.rect(cp.x - 5, cy - 18, 10, 18).fill({ color: 0x78350f }).stroke({ width: 1.5, color: 0x111827 });
+          g.moveTo(cp.x, cy - cp.h)
+            .lineTo(cp.x - cp.w * 0.5, cy - 16)
+            .lineTo(cp.x + cp.w * 0.5, cy - 16)
+            .closePath()
+            .fill({ color: cp.color })
+            .stroke({ width: 1.8, color: 0x111827 });
+        } else if (cp.kind === 'maple_flag') {
+          g.rect(cp.x - 2, cy - cp.h, 4, cp.h).fill({ color: 0x475569 }).stroke({ width: 1.2, color: 0x111827 });
+          g.rect(cp.x + 2, cy - cp.h, 30, 18).fill({ color: 0xf8fafc }).stroke({ width: 1.5, color: 0x111827 });
+          g.rect(cp.x + 2, cy - cp.h, 8, 18).fill({ color: cp.color });
+          g.rect(cp.x + 24, cy - cp.h, 8, 18).fill({ color: cp.color });
+          g.rect(cp.x + 13, cy - cp.h + 5, 8, 8).fill({ color: cp.color });
+        } else if (cp.kind === 'bench') {
+          g.rect(cp.x - cp.w * 0.5, cy - cp.h, cp.w, 12).fill({ color: cp.color }).stroke({ width: 1.5, color: 0x111827 });
+          g.rect(cp.x - cp.w * 0.42, cy - 14, 6, 14).fill({ color: 0x1f2937 });
+          g.rect(cp.x + cp.w * 0.42 - 6, cy - 14, 6, 14).fill({ color: 0x1f2937 });
+        } else {
+          g.rect(cp.x - 3, cy - cp.h + 12, 6, cp.h - 12).fill({ color: 0x78350f }).stroke({ width: 1.2, color: 0x111827 });
+          g.rect(cp.x - 16, cy - cp.h, 32, 18).fill({ color: cp.color }).stroke({ width: 1.6, color: 0x111827 });
+        }
+      }
+    }
 
     // Draw destructible stage crates & pillars
     for (const prop of this.stageProps) {
@@ -8032,11 +8201,14 @@ export class StickFighterEngine {
         themedSpec: e.themedSpec,
       };
 
+      const spFlapX = isSp
+        ? computeCardboardFlapOffset(e.hitstunTimer, e.flashWhiteTimer, this.worldTime)
+        : 0;
       updateRigAndDraw(
         g,
         trail,
         e.rig,
-        e.x,
+        e.x + spFlapX,
         e.y,
         e.facing,
         effectiveAction,

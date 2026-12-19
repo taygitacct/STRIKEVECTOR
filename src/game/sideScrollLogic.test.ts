@@ -4,15 +4,21 @@ import { BOSS_CATALOG } from './bossCatalog.ts';
 import {
   buildMegaSonicStages,
   computeBossArenaCamera,
+  computeRingShieldBonus,
   computeStageClearBonus,
+  consumeRingShieldHit,
   formatSpeedrunTime,
   generateStageLayout,
   getMegaSonicTransform,
   getWeaponUpgradeSpec,
+  interpolateGhostAtTime,
   MEGA_SONIC_HEROES,
+  recordGhostSample,
+  RING_SHIELD_MIN,
   rollMegaSonicDrops,
   stepDropMagnet,
   stepJumpAndFlight,
+  type GhostKeyframe,
 } from './sideScrollLogic.ts';
 
 describe('Mega & Sonic Boss Rush Side-Scrolling Logic', () => {
@@ -204,5 +210,46 @@ describe('Mega & Sonic Boss Rush Side-Scrolling Logic', () => {
     });
     assert.equal(bossVacuum.pulling, true);
     assert.ok(bossVacuum.x < 3100 && bossVacuum.dist < 550);
+  });
+
+  it('includes grind rails and crumbling bridges on every generated stage', () => {
+    const stages = buildMegaSonicStages();
+    for (let i = 0; i < 6; i++) {
+      const layout = generateStageLayout(stages[i], 'medium');
+      assert.ok(layout.grindRails.length >= 1, `Act ${i + 1} missing grind rail`);
+      assert.ok(layout.crumbleBridges.length >= 1, `Act ${i + 1} missing crumble bridge`);
+    }
+  });
+
+  it('activates Ring Shield speed bonus and absorbs hits cleanly', () => {
+    const unarmed = computeRingShieldBonus(RING_SHIELD_MIN - 1);
+    assert.equal(unarmed.active, false);
+    assert.equal(unarmed.speedBonus, 0);
+
+    const armed = computeRingShieldBonus(20);
+    assert.equal(armed.active, true);
+    assert.ok(armed.speedBonus > 0.08);
+
+    const miss = consumeRingShieldHit(5);
+    assert.equal(miss.absorbed, false);
+    assert.equal(miss.remainingRings, 5);
+
+    const blocked = consumeRingShieldHit(18);
+    assert.equal(blocked.absorbed, true);
+    assert.equal(blocked.remainingRings, 3);
+  });
+
+  it('records compact ghost keyframes and interpolates smoothly between samples', () => {
+    const frames: GhostKeyframe[] = [];
+    recordGhostSample(frames, { t: 0, x: 100, y: 560, facing: 1 });
+    recordGhostSample(frames, { t: 0.05, x: 120, y: 560, facing: 1 }); // skipped (< minInterval)
+    recordGhostSample(frames, { t: 0.2, x: 200, y: 500, facing: 1 });
+    assert.equal(frames.length, 2);
+
+    const mid = interpolateGhostAtTime(frames, 0.1);
+    assert.ok(mid);
+    assert.equal(mid.x, 150);
+    assert.equal(mid.y, 530);
+    assert.equal(interpolateGhostAtTime([], 1), null);
   });
 });

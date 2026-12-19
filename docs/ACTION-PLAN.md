@@ -34,16 +34,16 @@
 
 ## 1. Upgrades for Existing Modes (Ranked by Importance)
 
-### [~] 1.1 Themed Universes — Signature Universe Mechanics (19 Worlds)
+### [x] 1.1 Themed Universes — Signature Universe Mechanics (19/19 Worlds)
 **Impact:** High · **Effort:** Medium
-- [~] Give each universe at least one distinct mechanical rule so every mode plays uniquely rather than only reskinning visuals/audio.
+- [x] Give each universe at least one distinct mechanical rule so every mode plays uniquely rather than only reskinning visuals/audio.
 - [x] **First pilot batch (`src/game/universeMechanics.ts`, `src/game/engine.ts`, `src/App.tsx`):**
   - [x] *Matrix:* bullet-time slow-motion dodge on dash (+15 energy, emerald burst, 2.6s cooldown)
   - [x] *JoJo:* **ORA! Stand Barrage** shockwave every 5-hit combo (melee or ranged)
   - [x] *Hollow Knight:* **Soul Focus** heal on dash when hurt with 45+ Soul (+bonus Soul on kills)
   - [x] *Doom:* **Glory Kill** HP & Armor restore on kill (bonus close-range & boss restore)
   - [x] *Cyberpunk:* **Quickhack EMP** dash pulse that damages & slows nearby foes
-- [ ] Roll out compact rule hooks across the remaining 14 universes via data-driven modifiers.
+- [x] Roll out compact data-driven rule hooks across all remaining 14 universes (`Record<ThemedUniverseId, SignatureMechanicDef>`): *Dragon Ball* (Zenkai Burst), *One Piece* (Conqueror's Haki), *Sega Genesis* (Spin Dash), *Homestar Runner* (Burninate!), *PlayStation* (Spartan Rage), *Nintendo* (Star Power), *Xbox* (Overshield), *Jujutsu Kaisen* (Black Flash), *Demon Slayer* (Total Concentration), *Chainsaw Man* (Blood Rev), *Hazbin Hotel* (Overlord Encore), *Hades* (Athena Deflect), *Bleach* (Flash Step), and *Arcane* (Hextech Surge).
 
 ### [x] 1.2 Core Stickfighter / Story / Survival / Roguelike — Phase Transitions & Synergies
 **Impact:** High · **Effort:** Medium–High
@@ -52,12 +52,12 @@
 - [x] **Perk Draft Synergy Evolutions (`coreUpgrades.ts`, `engine.ts`, `App.tsx`):** 6 paired perk evolutions (*Afterimage Bolt*, *Crimson Rend*, *Tempest Arc*, *Inferno Ricochet*, *Blood Aegis*, *Phantom Nova*) highlight **`SYNERGY READY`** directly inside Draft Pick cards and trigger permanent stat bonuses + fanfare on pick.
 - [x] **Endless Ascension / Mutators (`coreUpgrades.ts`, `engine.ts`, `App.tsx`):** 5 persisted heat toggles (*Double Bosses*, *Glass Cannon*, *Turbo*, *No Heal*, *Mirror Match*) with stacked score bonuses right above the Play button.
 
-### [ ] 1.3 Mega & Sonic Boss Rush — Speedrun & Setpiece Polish
+### [x] 1.3 Mega & Sonic Boss Rush — Speedrun & Setpiece Polish
 **Impact:** High · **Effort:** Medium
-- [ ] **Master Weapon Wheel:** Unlockable boss weapons carried across the run (paired with Top 3).
-- [ ] **Sonic Chao / Ring Shield Meter:** Risk-reward ring bank that absorbs hits and boosts speed/boost charge.
-- [ ] **Stage Setpieces:** Grind rails, loop-de-loops, crumbling bridges, and vertical elevator shafts.
-- [ ] **Ghost Replay Racing:** Record compact personal-best input/position keyframes in `localStorage` and race your translucent ghost against split timers.
+- [x] **Master Weapon Wheel (`SideScrollShell.tsx`, `sideScrollEngine.ts`):** Toggleable overlay (`R` / click HUD pill) listing base + all stolen boss weapons with damage/pierce/extra-projectile stats and instant one-click equip alongside `Q`/`E` cycling.
+- [x] **Sonic Chao / Ring Shield Meter (`sideScrollLogic.ts`, `sideScrollEngine.ts`, `SideScrollShell.tsx`):** Collecting rings builds a Ring Shield bank (`10` arms / `30` max) granting up to `+18%` speed, a golden halo, and full hit absorption (`-15` rings + i-frames & scatter sparks).
+- [x] **Stage Setpieces (`sideScrollLogic.ts`, `sideScrollEngine.ts`):** Guaranteed procedural **Grind Rails** (high-speed spark-showering ride) and **Crumbling Bridges** (shake warning → drop → respawn) across every act.
+- [x] **Ghost Replay Racing (`sideScrollLogic.ts`, `sideScrollEngine.ts`, `SideScrollShell.tsx`):** Compact `localStorage` PB keyframes (`strikevector_ms_ghosts_v1`), translucent `PB` ghost silhouette on Canvas, and live speedrun delta timer under the Speedrun Timer.
 
 ### [ ] 1.4 Vampire Survivors Mode — Evolutions, Events & Horde Scaling
 **Impact:** Medium–High · **Effort:** Medium–High
@@ -77,11 +77,11 @@
 - [ ] **Ranked 1v1 / 2v2 Draft Arena:** Pre-round perk pick/ban phase with visible best-of-3 round tracking.
 - [ ] **Vectormon PvP Bridge:** Import your saved Vectormon party for turn-based link battles (local hot-seat first, WebSocket relay second).
 
-### [ ] 1.7 South Park Mode — Paper-Cutout Physics & Mini-Arc
+### [x] 1.7 South Park Mode — Paper-Cutout Physics & Mini-Arc
 **Impact:** Medium · **Effort:** Low–Medium
-- [ ] Keep strictly matte construction paper styling (zero neon glow, zero lasers, flat snow).
-- [ ] Add cardboard-flap hit knockback, comic speech-bubble interrupts, and flat scissors-cut stage props.
-- [ ] Add a themed **Canadian DLC / Imaginationland** mini-campaign chapter reusing existing South Park specs and flappy-head rigs.
+- [x] Keep strictly matte construction paper styling (zero neon glow, zero lasers, flat snow).
+- [x] Add cardboard-flap hit knockback (`computeCardboardFlapOffset`), comic speech-bubble interrupts (`pickSouthParkComicBubble`), and flat scissors-cut stage props (`buildPaperCutoutProps`) in `src/game/southParkExtras.ts` + `src/game/engine.ts`.
+- [x] Add a themed **Canadian DLC / Imaginationland** mini-campaign chapter (`SOUTH_PARK_CANADIAN_DLC_THEMES`: *Canadian Border Gate*, *Scott's Igloo Fortress*, *Imaginationland Citadel*, `10 → 13` stages) reusing existing South Park specs and flappy-head rigs.
 
 ---
 
@@ -95,20 +95,20 @@
 - [x] Beat-synced 4-lane duel playable with featured boss tracks & any Boss Vault boss from `musicTracks.ts`.
 - [x] Selectable note densities (`Easy / Normal / Hyper`), hit-timing feedback (`PERFECT / GREAT / GOOD / MISS`), `S+`–`C` rank grades, and per-track high scores (`strikevector_rhythm_scores_v1`).
 
-### [ ] 2.3 Boss Play Mode ("Be the Boss")
+### [x] 2.3 Boss Play Mode ("Be the Boss")
 **Impact:** High · **Effort:** Medium
-- [ ] Select any unlocked boss from the 324-boss catalog and fight escalating waves of stickfighters/heroes using that boss's actual signature attacks, phase boosts, and music theme.
-- [ ] Reuse existing boss rigs, projectiles, and arena configs with player input bindings mapped to primary, heavy, dash, and special patterns.
+- [x] Play as any unlocked Vault boss (plus free *Vector Overlord* prototype on fresh saves while keeping locked bosses hidden) against escalating hero waves (`Striker`, `Knight`, `Archer`, `Assassin`, `Champion`) with that boss's actual `specialStyle`, `specialCallout`, Phase II Enrage, and boss theme (`src/game/bossPlayLogic.ts`, `src/components/BossPlayShell.tsx`, `src/game/bossPlayLogic.test.ts`).
+- [x] Wired dual launch buttons in the Main Menu header (**Be the Boss**) and on every unlocked plaque in **Boss Gallery Museum** (`Play as Boss`), with saved records (`strikevector_boss_play_v1`).
 
 ### [ ] 2.4 Arena Forge / Custom Campaign Maker
 **Impact:** High · **Effort:** Medium–High
 - [ ] Lightweight drag-and-drop visual editor built on top of the existing JSON/`LDtk` stage loader.
 - [ ] Let players place platforms, lighting anchors, braziers, hazards, spawn points, pick a boss + music track + biome, preview live, and export/import via a compact share code or JSON file.
 
-### [ ] 2.5 Auto-Battler / Squad Clash ("Vector Chess")
+### [x] 2.5 Auto-Battler / Squad Clash ("Vector Chess")
 **Impact:** Medium–High · **Effort:** Medium–High
-- [ ] Compact 3v3 / 5v5 draft battler using Vectormon or the full 324-boss roster.
-- [ ] Add synergy traits by universe/category (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*) for a relaxed strategy loop between intense action modes.
+- [x] Compact 3v3 / 5v5 draft battler using the full 324-boss roster (`src/game/vectorChessLogic.ts`, `src/components/VectorChessShell.tsx`, `src/game/vectorChessLogic.test.ts`).
+- [x] Added 6 synergy traits (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*, *Gaming Legends*) with 2/4-tier bonuses, 3-of-a-kind `★1 → ★2 → ★3` auto-merging, bench + 5-card shop + reroll/lock economy, headless Canvas auto-battle simulation, boss theme audio, and persisted `strikevector_vector_chess_v1` records.
 
 ### [ ] 2.6 Smash-Style Platform Fighter / Stock Brawl (1–4P)
 **Impact:** Medium · **Effort:** High
@@ -182,4 +182,19 @@
   - Shipped **Vectormon Endgame Loop** (`vectormonEndgame.ts`, `vectormonEndgame.test.ts`, `vectormonTypes.ts`, `vectormonEngine.ts`, `VectormonShell.tsx` `Extras` popover): escalating **Battle Tower** (`battleTowerBest`), **Nuzlocke Rules** toggle, deterministic **Randomizer Seed** + `Roll`, and `SVTM1:` **Team Export Code** copy.
   - Shipped **Vectormon 2-Frame Idle & Collector Battle Portrait Cards** (`vectormonSprites.ts`, `vectormonEngine.ts`, toggleable in `Extras`). *(Left `[~]` for expanding bespoke hand-crafted 1:1 pixel art across the remaining non-bespoke roster as a dedicated future art pass.)*
   - Verified: `compile_applet` (Vite build OK), `lint_applet` (`tsc --noEmit` 0 errors), and `55/55` unit tests passing.
-- **Suggested next pick:** **1.3 Mega & Sonic Boss Rush** (Ring Shield meter, grind rails/setpieces, ghost replay racing), **1.1 remaining 14 universes** signature mechanics rollout, or **Top 2 Phase 2** bespoke pixel art expansion batch.
+- **Iteration 5 (2026-12-19 — Section 1.1 Complete: 19/19 Signature Universe Mechanics):**
+  - Converted `src/game/universeMechanics.ts` into an exhaustive `Record<ThemedUniverseId, SignatureMechanicDef>` covering all **19 themed universes** with declarative `dash`, `combo`, and `kill` rule hooks and safe math helpers (`computeSignatureWaveDamage`, `computeKillHealAmount`, `computeSignatureShieldGain`).
+  - Replaced pilot-only branches in `src/game/engine.ts` with unified data-driven handlers respecting the `no_heal` Ascension Mutator, boss scaling, cooldowns, and player-card HUD badges.
+  - Expanded `src/game/universeMechanics.test.ts` to verify unique badge labels, dropdown coverage, helper bounds, and valid cooldown/combo intervals across all 19 worlds.
+- **Iteration 6 (2026-12-19 — Section 1.3 Complete: Mega & Sonic Speedrun & Setpiece Polish):**
+  - Added **Master Weapon Wheel** overlay (`R` / HUD pill) in `SideScrollShell.tsx` + `selectStolenWeapon()` in `SideScrollEngine`.
+  - Added **Sonic Ring Shield Meter** (`computeRingShieldBonus`, `consumeRingShieldHit`), golden halo, speed scaling, and hit-absorption scatter.
+  - Added guaranteed **Grind Rails** and respawning **Crumbling Bridges** per generated act (`generateStageLayout`).
+  - Added **Ghost Replay Racing** (`strikevector_ms_ghosts_v1`, `recordGhostSample`, `interpolateGhostAtTime`), translucent `PB` ghost silhouette, and live PB delta timer.
+- **Iteration 7 (2026-12-19 — Section 1.7 Complete: South Park Paper-Cutout Physics & Canadian DLC Mini-Arc):**
+  - Added `src/game/southParkExtras.ts` + `src/game/southParkExtras.test.ts`: **3 matte snow/blizzard Canadian DLC & Imaginationland stages** (`10 → 13` South Park stages), **comic speech-bubble interrupts** on heavy/crit hits, **cardboard-flap knockback wobble**, and flat **scissors-cut stage props** (pine trees, benches, signs, Canadian maple flags) strictly adhering to South Park's zero-neon matte paper rule.
+- **Iteration 8 (2026-12-19 — Section 2.5 Complete: Vector Chess 3v3 / 5v5 Auto-Battler):**
+  - Added `src/game/vectorChessLogic.ts`, `src/game/vectorChessLogic.test.ts`, and `src/components/VectorChessShell.tsx` (launched from the Main Menu header **Vector Chess** button): full **324-boss** tactical draft battler across `3v3` & `5v5` modes with **6 universe synergy traits** (*Anime*, *YouTube Creators*, *Dark Souls*, *Retro Consoles*, *South Park*, *Gaming Legends*), `★1→★2→★3` triple merging, 5-card shop with `PAIR` / `MERGE ★2!` hints + reroll/lock/streak/interest economy, animated Canvas auto-clash with synergy link arcs, special bursts, projectiles, and persisted `strikevector_vector_chess_v1` records.
+- **Iteration 9 (2026-12-19 — Section 2.3 Complete: Boss Play Mode "Be the Boss"):**
+  - Added `src/game/bossPlayLogic.ts`, `src/game/bossPlayLogic.test.ts`, and `src/components/BossPlayShell.tsx` (launched from Main Menu header **Be the Boss** and **Boss Gallery Museum** `Play as Boss` plaques): play as any defeated Vault boss (or free *Vector Overlord* prototype) with all 8 signature `specialStyle` attack patterns, Phase II Enrage burst, Essence orbs, boss theme audio, escalating hero waves with Champions every 3rd wave, and saved records (`strikevector_boss_play_v1`).
+- **Suggested next pick:** **3.3 Dynamic Audio Stems & Voice-Blip Signatures**, **1.5 Dark Souls Mode** bonfire/poise-break loop, or **3.1 Lazy Code-Splitting**.

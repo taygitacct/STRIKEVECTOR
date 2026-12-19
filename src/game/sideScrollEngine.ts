@@ -11,19 +11,30 @@ import {
 import {
   MAX_WEAPON_UPGRADE_LEVEL,
   MEGA_SONIC_HEROES,
+  RING_SHIELD_MAX,
+  RING_SHIELD_MIN,
   buildMegaSonicStages,
   computeBossArenaCamera,
+  computeRingShieldBonus,
   computeStageClearBonus,
+  consumeRingShieldHit,
   deriveStolenWeapon,
   generateStageLayout,
   getMegaSonicTransform,
   getWeaponUpgradeSpec,
+  interpolateGhostAtTime,
+  loadStageGhost,
+  recordGhostSample,
   rollMegaSonicDrops,
+  saveStageGhostIfFaster,
   stepDropMagnet,
   stepJumpAndFlight,
   type CollectibleRing,
+  type CrumbleBridge,
+  type GhostKeyframe,
   type MegaSonicHeroSpec,
   type MegaSonicStageDef,
+  type StageGhostRecord,
   type StolenWeaponSpec,
   type SideScrollDropKind,
   type StageLayout,
@@ -60,7 +71,15 @@ export interface SideScrollHudSnapshot {
   weaponLevel: number;
   weaponTitle: string;
   activeStolenWeapon: StolenWeaponSpec | null;
+  stolenWeapons: StolenWeaponSpec[];
+  activeStolenIdx: number;
   stolenWeaponCount: number;
+  ringBank: number;
+  ringShieldMax: number;
+  ringShieldActive: boolean;
+  onGrindRail: boolean;
+  ghostPbSec: number | null;
+  ghostDeltaSec: number | null;
   hp: number;
   maxHp: number;
   flightFuel: number;
@@ -229,6 +248,15 @@ export class SideScrollEngine {
   private weaponLevel = 1;
   private stolenWeapons: StolenWeaponSpec[] = [];
   private activeStolenIdx = -1; // -1 = default hero buster/shoes
+  private ringBank = 0;
+  private onGrindRail = false;
+  private crumbleStates: Array<{
+    bridge: CrumbleBridge;
+    state: 'solid' | 'shaking' | 'gone';
+    timer: number;
+  }> = [];
+  private currentGhostFrames: GhostKeyframe[] = [];
+  private pbGhost: StageGhostRecord | null = null;
   private invulnTimer = 0;
   private hurtFlashTimer = 0;
   private attackCooldown = 0;
@@ -468,6 +496,8 @@ export class SideScrollEngine {
     this.weaponLevel = 1;
     this.stolenWeapons = [];
     this.activeStolenIdx = -1;
+    this.ringBank = 0;
+    this.onGrindRail = false;
     this.transformTier = 1;
     this.maxHp = this.hero.baseHp;
     this.hp = this.maxHp;
@@ -527,6 +557,14 @@ export class SideScrollEngine {
     this.drops = [];
     this.particles = [];
     this.callouts = [];
+    this.onGrindRail = false;
+    this.crumbleStates = this.layout.crumbleBridges.map((bridge) => ({
+      bridge,
+      state: 'solid' as const,
+      timer: 0,
+    }));
+    this.currentGhostFrames = [];
+    this.pbGhost = loadStageGhost(this.currentStage.stageNumber);
     this.rings = this.layout.rings.map((r) => ({ ...r }));
 
     this.slimes = this.layout.slimes.map((s) => ({
@@ -723,9 +761,11 @@ export class SideScrollEngine {
     this.prevJumpHeld = input.jumpHeld;
 
     const wepSpec = getWeaponUpgradeSpec(this.hero.id, this.weaponLevel);
+    const ringBonus = computeRingShieldBonus(this.ringBank);
     const tierSpeedMult = 1 + Math.max(0, this.transformTier - 1) * 0.025;
     const boostMult = this.speedBoostTimer > 0 ? 1.48 : 1;
-    const maxSpeed = this.hero.moveSpeed * (1 + wepSpec.speedBonus) * tierSpeedMult * boostMult;
+    const maxSpeed =
+      this.hero.moveSpeed * (1 + wepSpec.speedBonus + ringBonus.speedBonus) * tierSpeedMult * boostMult;
 
     if (input.moveX !== 0) {
       this.facing = input.moveX > 0 ? 1 : -1;
@@ -801,28 +841,102 @@ export class SideScrollEngine {
       : this.layout.stageWidth - 22;
     this.px = Math.max(leftBound, Math.min(rightBound, this.px));
 
+    // Update crumbling bridges
+    for (const cb of this.crumbleStates) {
+      if (cb.state === 'shaking') {
+        cb.timer -= dt;
+        if (cb.timer <= 0) {
+          cb.state = 'gone';
+          cb.timer = 2.8;
+          this.spawnParticles(cb.bridge.x + cb.bridge.w * 0.5, cb.bridge.y + 8, 8, '#f59e0b');
+        }
+      } else if (cb.state === 'gone') {
+        cb.timer -= dt;
+        if (cb.timer <= 0) {
+          cb.state = 'solid';
+          cb.timer = 0;
+        }
+      }
+    }
+
     let landed = false;
+    let grindingNow = false;
     if (this.py >= this.layout.floorY) {
       this.py = this.layout.floorY;
       if (this.pvy > 120) this.audio?.playLand();
       this.pvy = 0;
       landed = true;
     } else if (this.pvy >= 0) {
-      for (const plat of this.layout.platforms) {
+      // Check Grind Rails first for blazing high-speed spark rail ride!
+      for (const rail of this.layout.grindRails) {
         if (
-          this.px >= plat.x - 10 &&
-          this.px <= plat.x + plat.w + 10 &&
-          prevPy <= plat.y + 6 &&
-          this.py >= plat.y
+          this.px >= rail.x - 6 &&
+          this.px <= rail.x + rail.w + 6 &&
+          prevPy <= rail.y + 10 &&
+          this.py >= rail.y - 2
         ) {
-          this.py = plat.y;
+          this.py = rail.y;
           this.pvy = 0;
           landed = true;
+          grindingNow = true;
+          const railDir = this.pvx < -20 ? -1 : 1;
+          this.facing = railDir;
+          this.pvx = railDir * Math.max(Math.abs(this.pvx), maxSpeed * 1.42);
+          if (Math.random() < 0.72) {
+            this.spawnParticles(this.px - railDir * 6, this.py, 1, rail.color);
+          }
           break;
         }
       }
+      if (!landed) {
+        for (const cb of this.crumbleStates) {
+          if (cb.state === 'gone') continue;
+          const br = cb.bridge;
+          if (
+            this.px >= br.x - 8 &&
+            this.px <= br.x + br.w + 8 &&
+            prevPy <= br.y + 8 &&
+            this.py >= br.y
+          ) {
+            this.py = br.y;
+            this.pvy = 0;
+            landed = true;
+            if (cb.state === 'solid') {
+              cb.state = 'shaking';
+              cb.timer = 0.62;
+            }
+            break;
+          }
+        }
+      }
+      if (!landed) {
+        for (const plat of this.layout.platforms) {
+          if (
+            this.px >= plat.x - 10 &&
+            this.px <= plat.x + plat.w + 10 &&
+            prevPy <= plat.y + 6 &&
+            this.py >= plat.y
+          ) {
+            this.py = plat.y;
+            this.pvy = 0;
+            landed = true;
+            break;
+          }
+        }
+      }
     }
+    this.onGrindRail = grindingNow;
     this.grounded = landed;
+
+    // Record compact ghost keyframe for speedrun PB racing
+    if (!this.bossDefeated) {
+      recordGhostSample(this.currentGhostFrames, {
+        t: this.stageElapsedSec,
+        x: this.px,
+        y: this.py,
+        facing: this.facing,
+      });
+    }
 
     // Springs & Sonic Boost Pads
     for (const sp of this.layout.springs) {
@@ -958,6 +1072,22 @@ export class SideScrollEngine {
     this.pushHud();
   }
 
+  public selectStolenWeapon(index: number): void {
+    if (index < -1 || index >= this.stolenWeapons.length) return;
+    this.activeStolenIdx = index;
+    const active = index >= 0 ? this.stolenWeapons[index] : null;
+    this.callouts.push({
+      x: this.px,
+      y: this.py - 56,
+      vy: -36,
+      text: active ? `EQUIP: ${active.name}` : `EQUIP: ${this.hero.name.toUpperCase()}`,
+      color: active ? active.color : '#38bdf8',
+      life: 1.0,
+      maxLife: 1.0,
+    });
+    this.pushHud();
+  }
+
   private fireMegaBuster(
     charged: boolean,
     wepSpec: ReturnType<typeof getWeaponUpgradeSpec>,
@@ -1056,14 +1186,18 @@ export class SideScrollEngine {
       if (dist <= 28) {
         r.collected = true;
         this.coinsCollected += 1;
+        this.ringBank = Math.min(RING_SHIELD_MAX, this.ringBank + 1);
         this.score += r.value;
         this.audio?.playPickup('xp');
         this.callouts.push({
           x: r.x,
           y: r.y - 10,
           vy: -38,
-          text: `+${r.value}`,
-          color: '#facc15',
+          text:
+            this.ringBank === RING_SHIELD_MIN
+              ? 'RING SHIELD ARMED!'
+              : `+${r.value}`,
+          color: this.ringBank === RING_SHIELD_MIN ? '#fde047' : '#facc15',
           life: 0.65,
           maxLife: 0.65,
         });
@@ -1581,6 +1715,25 @@ export class SideScrollEngine {
   }
 
   private damagePlayer(dmg: number): void {
+    const shieldHit = consumeRingShieldHit(this.ringBank);
+    if (shieldHit.absorbed) {
+      this.ringBank = shieldHit.remainingRings;
+      this.invulnTimer = 0.95;
+      this.hurtFlashTimer = 0.14;
+      this.screenShake = 4;
+      this.spawnParticles(this.px, this.py - 22, 16, '#facc15');
+      this.callouts.push({
+        x: this.px,
+        y: this.py - 60,
+        vy: -42,
+        text: 'RING SHIELD ABSORBED!',
+        color: '#fde047',
+        life: 1.15,
+        maxLife: 1.15,
+      });
+      this.audio?.playPickup('xp');
+      return;
+    }
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnTimer = 0.85;
     this.hurtFlashTimer = 0.25;
@@ -1646,6 +1799,12 @@ export class SideScrollEngine {
     this.recentSplits = [split, ...this.recentSplits].slice(0, 8);
     recordMegaSonicFastestStage(Number(this.stageElapsedSec.toFixed(2)));
     recordMegaSonicBestProgress(this.currentStage.stageNumber, this.weaponLevel);
+    saveStageGhostIfFaster(
+      this.currentStage.stageNumber,
+      this.hero.id,
+      Number(this.stageElapsedSec.toFixed(2)),
+      this.currentGhostFrames,
+    );
 
     this.audio?.setBossThemeOverride(null);
     if (this.stageIdx + 1 >= this.stages.length) {
@@ -1738,7 +1897,17 @@ export class SideScrollEngine {
       weaponTitle: `${wepSpec.name} (Lv.${this.weaponLevel})`,
       activeStolenWeapon:
         this.activeStolenIdx >= 0 ? this.stolenWeapons[this.activeStolenIdx] ?? null : null,
+      stolenWeapons: [...this.stolenWeapons],
+      activeStolenIdx: this.activeStolenIdx,
       stolenWeaponCount: this.stolenWeapons.length,
+      ringBank: this.ringBank,
+      ringShieldMax: RING_SHIELD_MAX,
+      ringShieldActive: this.ringBank >= RING_SHIELD_MIN,
+      onGrindRail: this.onGrindRail,
+      ghostPbSec: this.pbGhost ? this.pbGhost.clearTimeSec : null,
+      ghostDeltaSec: this.pbGhost
+        ? Number((this.stageElapsedSec - this.pbGhost.clearTimeSec).toFixed(2))
+        : null,
       hp: Math.ceil(this.hp),
       maxHp: this.maxHp,
       flightFuel: this.flightFuel,
@@ -1847,12 +2016,39 @@ export class SideScrollEngine {
       }
     }
 
-    // 3. Platforms, Springs & Boost Pads
+    // 3. Platforms, Grind Rails, Crumbling Bridges, Springs & Boost Pads
     for (const plat of this.layout.platforms) {
       ctx.fillStyle = st.platformColor;
       ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
       ctx.fillStyle = st.platformTrim;
       ctx.fillRect(plat.x, plat.y, plat.w, 4);
+    }
+    for (const rail of this.layout.grindRails) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(rail.x, rail.y + 3, rail.w, 6);
+      ctx.fillStyle = rail.color;
+      ctx.fillRect(rail.x, rail.y, rail.w, 4);
+      // Support posts
+      ctx.fillStyle = 'rgba(148,163,184,0.35)';
+      ctx.fillRect(rail.x + 8, rail.y + 9, 4, Math.max(0, this.layout.floorY - (rail.y + 9)));
+      ctx.fillRect(rail.x + rail.w - 12, rail.y + 9, 4, Math.max(0, this.layout.floorY - (rail.y + 9)));
+    }
+    for (const cb of this.crumbleStates) {
+      if (cb.state === 'gone') continue;
+      const shakeX = cb.state === 'shaking' ? (Math.random() - 0.5) * 6 : 0;
+      const br = cb.bridge;
+      ctx.fillStyle = cb.state === 'shaking' ? '#f59e0b' : '#78350f';
+      ctx.fillRect(br.x + shakeX, br.y, br.w, br.h);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(br.x + shakeX, br.y, br.w, br.h);
+      // Crack lines marking crumbling bridge
+      ctx.beginPath();
+      ctx.moveTo(br.x + br.w * 0.32 + shakeX, br.y);
+      ctx.lineTo(br.x + br.w * 0.4 + shakeX, br.y + br.h);
+      ctx.moveTo(br.x + br.w * 0.68 + shakeX, br.y);
+      ctx.lineTo(br.x + br.w * 0.6 + shakeX, br.y + br.h);
+      ctx.stroke();
     }
 
     for (const sp of this.layout.springs) {
@@ -2002,7 +2198,40 @@ export class SideScrollEngine {
       ctx.fill();
     }
 
-    // 8. Player (Mega Striker or Sonic Dasher) + DBZ Transformations
+    // 7.5 PB Ghost Replay Silhouette (translucent speedrun ghost)
+    if (this.pbGhost && !this.bossDefeated) {
+      const gf = interpolateGhostAtTime(this.pbGhost.frames, this.stageElapsedSec);
+      if (gf) {
+        ctx.save();
+        ctx.globalAlpha = 0.34;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = '#0ea5e9';
+        ctx.lineWidth = 2;
+        ctx.fillRect(gf.x - 8, gf.y - 32, 16, 20);
+        ctx.beginPath();
+        ctx.arc(gf.x, gf.y - 40, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.globalAlpha = 0.72;
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText('PB', gf.x, gf.y - 54);
+        ctx.restore();
+      }
+    }
+
+    // 8. Player (Mega Striker or Sonic Dasher) + DBZ Transformations + Ring Shield Halo
+    if (this.ringBank >= RING_SHIELD_MIN) {
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.globalAlpha = 0.55 + Math.sin(this.runElapsedSec * 8) * 0.2;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(this.px, this.py - 24, 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     this.renderPlayer(ctx);
 
     // 9. Projectiles, Particles & Floating Callouts

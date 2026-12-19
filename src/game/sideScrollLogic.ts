@@ -311,6 +311,20 @@ export interface SlimeSpawnSpec {
   radius: number;
 }
 
+export interface GrindRail {
+  x: number;
+  y: number;
+  w: number;
+  color: string;
+}
+
+export interface CrumbleBridge {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface StageLayout {
   floorY: number;
   stageWidth: number;
@@ -320,6 +334,8 @@ export interface StageLayout {
   platforms: PlatformSegment[];
   springs: SpringPad[];
   boostPads: BoostStrip[];
+  grindRails: GrindRail[];
+  crumbleBridges: CrumbleBridge[];
   rings: CollectibleRing[];
   slimes: SlimeSpawnSpec[];
 }
@@ -355,6 +371,8 @@ export function generateStageLayout(
   const platforms: PlatformSegment[] = [];
   const springs: SpringPad[] = [];
   const boostPads: BoostStrip[] = [];
+  const grindRails: GrindRail[] = [];
+  const crumbleBridges: CrumbleBridge[] = [];
   const rings: CollectibleRing[] = [];
   let rid = 1;
 
@@ -428,6 +446,12 @@ export function generateStageLayout(
       }
       courseSlimeAnchors.push({ x: cursorX + chunkW * 0.52, y: floorY });
       courseSlimeAnchors.push({ x: cursorX + 195, y: highY });
+      grindRails.push({
+        x: cursorX + 95,
+        y: highY - 72,
+        w: Math.round(chunkW * 0.52),
+        color: '#facc15',
+      });
       cursorX += chunkW;
     } else if (kind === 'staircase_ascent') {
       // Classic Mega Man stepped ascent/descent ledges with peak payoff
@@ -521,6 +545,12 @@ export function generateStageLayout(
       pushRing(cursorX + 440, yC - 36, 35);
       courseSlimeAnchors.push({ x: cursorX + 275, y: yB });
       courseSlimeAnchors.push({ x: cursorX + 120, y: floorY });
+      crumbleBridges.push({
+        x: cursorX + 150,
+        y: yA - 8,
+        w: 112,
+        h: 16,
+      });
       cursorX += chunkW;
     } else {
       // tower_drop: tall central spire with giant slime crown, side perches & exit spring
@@ -539,8 +569,22 @@ export function generateStageLayout(
       pushRing(cursorX + 275, crownY - 40, 50);
       courseSlimeAnchors.push({ x: cursorX + 245, y: crownY, forceGiant: true });
       courseSlimeAnchors.push({ x: cursorX + 390, y: floorY });
+      crumbleBridges.push({
+        x: cursorX + 145,
+        y: sideY - 4,
+        w: 108,
+        h: 16,
+      });
       cursorX += chunkW;
     }
+  }
+
+  // Guarantee at least one grind rail and one crumbling bridge per stage
+  if (grindRails.length === 0) {
+    grindRails.push({ x: 640, y: 390, w: 280, color: '#facc15' });
+  }
+  if (crumbleBridges.length === 0) {
+    crumbleBridges.push({ x: 1060, y: 430, w: 120, h: 16 });
   }
 
   // Boss approach runway
@@ -609,6 +653,8 @@ export function generateStageLayout(
     platforms,
     springs,
     boostPads,
+    grindRails,
+    crumbleBridges,
     rings,
     slimes,
   };
@@ -905,3 +951,146 @@ export function deriveStolenWeapon(boss: BossCatalogEntry): StolenWeaponSpec {
     extraProjectiles: 0,
   };
 }
+
+// --- Section 1.3: Sonic Chao / Ring Shield Meter ---
+
+export const RING_SHIELD_MIN = 10;
+export const RING_SHIELD_MAX = 30;
+export const RING_SHIELD_HIT_COST = 15;
+
+export function computeRingShieldBonus(ringBank: number): {
+  active: boolean;
+  speedBonus: number;
+  ratio: number;
+} {
+  const clamped = Math.max(0, Math.min(RING_SHIELD_MAX, Math.floor(ringBank)));
+  return {
+    active: clamped >= RING_SHIELD_MIN,
+    speedBonus: clamped >= RING_SHIELD_MIN ? (clamped / RING_SHIELD_MAX) * 0.18 : 0,
+    ratio: clamped / RING_SHIELD_MAX,
+  };
+}
+
+export function consumeRingShieldHit(ringBank: number): {
+  absorbed: boolean;
+  remainingRings: number;
+} {
+  const safeBank = Math.max(0, Math.floor(ringBank));
+  if (safeBank >= RING_SHIELD_MIN) {
+    return {
+      absorbed: true,
+      remainingRings: Math.max(0, safeBank - RING_SHIELD_HIT_COST),
+    };
+  }
+  return { absorbed: false, remainingRings: safeBank };
+}
+
+// --- Section 1.3: Ghost Replay Racing ---
+
+export interface GhostKeyframe {
+  t: number;
+  x: number;
+  y: number;
+  facing: -1 | 1;
+}
+
+export interface StageGhostRecord {
+  stageNumber: number;
+  heroId: MegaSonicHeroId;
+  clearTimeSec: number;
+  frames: GhostKeyframe[];
+}
+
+export const GHOST_STORAGE_KEY = 'strikevector_ms_ghosts_v1';
+const MAX_GHOST_FRAMES = 420;
+
+export function recordGhostSample(
+  buffer: GhostKeyframe[],
+  sample: GhostKeyframe,
+  minIntervalSec = 0.16,
+): void {
+  if (buffer.length >= MAX_GHOST_FRAMES) return;
+  const last = buffer[buffer.length - 1];
+  if (last && sample.t - last.t < minIntervalSec) return;
+  buffer.push({
+    t: Number(sample.t.toFixed(2)),
+    x: Math.round(sample.x),
+    y: Math.round(sample.y),
+    facing: sample.facing,
+  });
+}
+
+export function interpolateGhostAtTime(
+  frames: GhostKeyframe[],
+  t: number,
+): GhostKeyframe | null {
+  if (frames.length === 0) return null;
+  if (t <= frames[0].t) return frames[0];
+  const last = frames[frames.length - 1];
+  if (t >= last.t) return last;
+
+  let lo = 0;
+  let hi = frames.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = frames[lo];
+  const b = frames[hi];
+  const span = Math.max(0.0001, b.t - a.t);
+  const f = (t - a.t) / span;
+  return {
+    t,
+    x: a.x + (b.x - a.x) * f,
+    y: a.y + (b.y - a.y) * f,
+    facing: f < 0.5 ? a.facing : b.facing,
+  };
+}
+
+function readAllGhosts(): Record<string, StageGhostRecord> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(GHOST_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, StageGhostRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadStageGhost(stageNumber: number): StageGhostRecord | null {
+  const all = readAllGhosts();
+  const entry = all[String(stageNumber)];
+  if (!entry || !Array.isArray(entry.frames) || entry.frames.length < 2) return null;
+  return entry;
+}
+
+export function saveStageGhostIfFaster(
+  stageNumber: number,
+  heroId: MegaSonicHeroId,
+  clearTimeSec: number,
+  frames: GhostKeyframe[],
+): boolean {
+  if (typeof localStorage === 'undefined' || frames.length < 2) return false;
+  const all = readAllGhosts();
+  const key = String(stageNumber);
+  const prev = all[key];
+  if (prev && typeof prev.clearTimeSec === 'number' && prev.clearTimeSec <= clearTimeSec) {
+    return false;
+  }
+  all[key] = {
+    stageNumber,
+    heroId,
+    clearTimeSec: Number(clearTimeSec.toFixed(2)),
+    frames: frames.slice(0, MAX_GHOST_FRAMES),
+  };
+  try {
+    localStorage.setItem(GHOST_STORAGE_KEY, JSON.stringify(all));
+    return true;
+  } catch {
+    return false;
+  }
+}
+

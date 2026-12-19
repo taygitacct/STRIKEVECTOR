@@ -4,6 +4,7 @@ import {
   Frame,
   Play,
   Search,
+  Skull,
   Square,
   Swords,
   Volume2,
@@ -39,6 +40,7 @@ interface BossGalleryModalProps {
   onStopBossTheme: () => void;
   onPlayShoutChime: () => void;
   onLaunchRhythmDuel?: (bossId: string, bossName: string) => void;
+  onLaunchBossPlay?: (bossId: string) => void;
   onToggleMute: () => void;
   onClose: () => void;
 }
@@ -62,6 +64,7 @@ export function BossGalleryModal({
   onStopBossTheme,
   onPlayShoutChime,
   onLaunchRhythmDuel,
+  onLaunchBossPlay,
   onToggleMute,
   onClose,
 }: BossGalleryModalProps) {
@@ -330,6 +333,16 @@ export function BossGalleryModal({
                     >
                       <Play className="h-4 w-4 fill-current" />
                       <span>Rhythm Duel</span>
+                    </button>
+                  )}
+                  {onLaunchBossPlay && (
+                    <button
+                      type="button"
+                      onClick={() => onLaunchBossPlay(inspectedEntry.id)}
+                      className="flex h-11 items-center gap-2 rounded-lg border border-rose-400/55 bg-rose-950/55 px-4 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-900/70 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Skull className="h-4 w-4" />
+                      <span>Play as Boss</span>
                     </button>
                   )}
                   <button

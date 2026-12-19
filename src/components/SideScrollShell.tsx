@@ -52,11 +52,24 @@ export function SideScrollShell({
   const engineRef = useRef<SideScrollEngine | null>(null);
   const [runNonce, setRunNonce] = useState(0);
   const [hud, setHud] = useState<SideScrollHudSnapshot | null>(null);
+  const [weaponWheelOpen, setWeaponWheelOpen] = useState(false);
 
   const audioRef = useRef<AudioEngine | null>(audio);
   const onBossUpdatedRef = useRef(onBossCompendiumUpdated);
   audioRef.current = audio;
   onBossUpdatedRef.current = onBossCompendiumUpdated;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyR' && !e.repeat) {
+        setWeaponWheelOpen((prev) => !prev);
+      } else if (e.code === 'Escape' && weaponWheelOpen) {
+        setWeaponWheelOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [weaponWheelOpen]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -214,6 +227,35 @@ export function SideScrollShell({
                     </div>
                   </div>
                 )}
+                {/* Sonic Chao / Ring Shield Bank */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono-num">
+                    <span
+                      className={
+                        hud.ringShieldActive
+                          ? 'flex items-center gap-1 text-amber-300 font-bold'
+                          : 'flex items-center gap-1 text-slate-400 font-semibold'
+                      }
+                    >
+                      <Shield className="w-3 h-3" />
+                      Ring Shield {hud.onGrindRail ? '· GRIND!' : ''}
+                    </span>
+                    <span className={hud.ringShieldActive ? 'text-amber-200 font-bold' : 'text-slate-400'}>
+                      {hud.ringBank}/{hud.ringShieldMax}
+                      {hud.ringShieldActive ? ' ARMED' : ''}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded bg-slate-950 border border-slate-800 overflow-hidden">
+                    <div
+                      className={
+                        hud.ringShieldActive
+                          ? 'h-full bg-gradient-to-r from-amber-400 to-yellow-200 transition-[width] duration-75'
+                          : 'h-full bg-amber-600/60 transition-[width] duration-75'
+                      }
+                      style={{ width: `${Math.min(100, (hud.ringBank / Math.max(1, hud.ringShieldMax)) * 100)}%` }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -288,6 +330,15 @@ export function SideScrollShell({
                     {parDiff.toFixed(1)}s)
                   </span>
                 </div>
+                {hud.ghostPbSec !== null && hud.ghostDeltaSec !== null && (
+                  <div className="mt-0.5 flex items-center justify-between text-[10px] font-mono-num">
+                    <span className="text-sky-300">PB Ghost: {formatSpeedrunTime(hud.ghostPbSec)}</span>
+                    <span className={hud.ghostDeltaSec <= 0 ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                      {hud.ghostDeltaSec <= 0 ? '' : '+'}
+                      {hud.ghostDeltaSec.toFixed(2)}s
+                    </span>
+                  </div>
+                )}
 
                 <div className="mt-1.5 pt-1.5 border-t border-slate-800 grid grid-cols-3 gap-1 text-center font-mono-num">
                   <div>
@@ -314,10 +365,10 @@ export function SideScrollShell({
                     tabIndex={-1}
                     onClick={(e) => {
                       e.currentTarget.blur();
-                      engineRef.current?.cycleStolenWeapon(1);
+                      setWeaponWheelOpen((prev) => !prev);
                     }}
-                    title="Cycle Stolen Boss Weapon (Q / E)"
-                    className="h-8 px-2.5 flex items-center gap-1.5 rounded-lg bg-[#0b1120]/90 border text-[11px] font-bold cursor-pointer max-w-[160px]"
+                    title="Open Master Weapon Wheel (R) · Q / E to cycle"
+                    className="h-8 px-2.5 flex items-center gap-1.5 rounded-lg bg-[#0b1120]/90 border text-[11px] font-bold cursor-pointer max-w-[175px]"
                     style={{
                       borderColor: hud.activeStolenWeapon?.color ?? '#38bdf8',
                       color: hud.activeStolenWeapon?.color ?? '#bae6fd',
@@ -325,7 +376,7 @@ export function SideScrollShell({
                   >
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
-                      {hud.activeStolenWeapon ? hud.activeStolenWeapon.name : 'STD'} ({hud.stolenWeaponCount})
+                      {hud.activeStolenWeapon ? hud.activeStolenWeapon.name : 'STD'} ({hud.stolenWeaponCount}) · R
                     </span>
                   </button>
                 )}
@@ -645,6 +696,88 @@ export function SideScrollShell({
                 <Shield className="w-4 h-4" />
                 <span>Return to Menu</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MASTER WEAPON WHEEL OVERLAY (R / Click HUD Pill) */}
+      {hud && weaponWheelOpen && hud.stolenWeaponCount > 0 && hud.state === 'RUNNING' && (
+        <div
+          data-sv-menu-overlay="true"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+          onClick={() => setWeaponWheelOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#0b1222]/96 border border-sky-400/50 p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-sky-400">
+                  Master Weapon Wheel
+                </div>
+                <div className="font-display text-lg font-extrabold text-white">
+                  {hud.stolenWeaponCount} Boss Weapon{hud.stolenWeaponCount === 1 ? '' : 's'} Equipped
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWeaponWheelOpen(false)}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-200 cursor-pointer"
+              >
+                Close (R / Esc)
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.selectStolenWeapon(-1);
+                  setWeaponWheelOpen(false);
+                }}
+                className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  hud.activeStolenIdx === -1
+                    ? 'bg-sky-500/20 border-sky-300 text-white'
+                    : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-sky-400'
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-sky-300 font-bold">
+                  Standard
+                </div>
+                <div className="text-xs font-extrabold truncate mt-0.5">{hud.hero.name}</div>
+                <div className="text-[10px] text-slate-400 font-mono-num">Base Lv.{hud.weaponLevel}</div>
+              </button>
+              {hud.stolenWeapons.map((wep, idx) => (
+                <button
+                  key={wep.id}
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.selectStolenWeapon(idx);
+                    setWeaponWheelOpen(false);
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    hud.activeStolenIdx === idx
+                      ? 'bg-slate-800 text-white ring-1 ring-white/50'
+                      : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-slate-400'
+                  }`}
+                  style={{
+                    borderColor: hud.activeStolenIdx === idx ? wep.color : undefined,
+                  }}
+                >
+                  <div
+                    className="text-[10px] uppercase tracking-wider font-bold truncate"
+                    style={{ color: wep.color }}
+                  >
+                    {wep.name}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate mt-0.5">{wep.bossName}</div>
+                  <div className="text-[10px] font-mono-num text-slate-300 mt-1">
+                    {Math.round(wep.damageMult * 100)}% DMG
+                    {wep.bonusPierce > 0 ? ` · P+${wep.bonusPierce}` : ''}
+                    {wep.extraProjectiles > 0 ? ` · +${wep.extraProjectiles}` : ''}
+                  </div>
+                </button>
+              ))}
             </div>
           </div>
         </div>
