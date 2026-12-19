@@ -199,6 +199,8 @@ interface ModesBrowserViewProps {
   onLaunchArenaForge: () => void;
   onLaunchVectorBrawl: () => void;
   onLaunchCoreSiege: () => void;
+  onLaunchDraftArena: () => void;
+  onLaunchVectormonPvp: () => void;
 }
 
 export function ModesBrowserView({
@@ -211,6 +213,8 @@ export function ModesBrowserView({
   onLaunchArenaForge,
   onLaunchVectorBrawl,
   onLaunchCoreSiege,
+  onLaunchDraftArena,
+  onLaunchVectormonPvp,
 }: ModesBrowserViewProps) {
   const [filter, setFilter] = useState<ModeFilterId>('all');
   const [query, setQuery] = useState('');
@@ -274,8 +278,36 @@ export function ModesBrowserView({
           icon: Shield,
           onLaunch: onLaunchCoreSiege,
         },
+        {
+          id: 'draft_arena',
+          title: 'Draft Arena (Bo3)',
+          meta: 'Ranked 1v1 / 2v2 · Ban & Pick',
+          description: 'Ban 1 perk, draft 2 perks, and clash in a Best-of-3 arena with local 2P/CPU and saved Elo rating.',
+          accent: '#60a5fa',
+          icon: Swords,
+          onLaunch: onLaunchDraftArena,
+        },
+        {
+          id: 'vectormon_pvp',
+          title: 'Vectormon PvP',
+          meta: 'Link Battle · SVTM1 Import',
+          description: 'Import your saved Vectormon party or SVTM1: share codes for hot-seat 2P or AI turn-based battles.',
+          accent: '#34d399',
+          icon: Users,
+          onLaunch: onLaunchVectormonPvp,
+        },
       ].filter((c) => !q || `${c.title} ${c.meta} ${c.description}`.toLowerCase().includes(q)),
-    [onLaunchArenaForge, onLaunchBossPlay, onLaunchCoreSiege, onLaunchRhythm, onLaunchVectorBrawl, onLaunchVectorChess, q],
+    [
+      onLaunchArenaForge,
+      onLaunchBossPlay,
+      onLaunchCoreSiege,
+      onLaunchDraftArena,
+      onLaunchRhythm,
+      onLaunchVectorBrawl,
+      onLaunchVectorChess,
+      onLaunchVectormonPvp,
+      q,
+    ],
   );
 
   const specialModes = useMemo(
@@ -316,7 +348,7 @@ export function ModesBrowserView({
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'arcade', label: 'Arcade (5)' },
+              { id: 'arcade', label: 'Arcade (8)' },
               { id: 'special', label: `Special (${NON_STANDARD_MODE_OPTIONS.filter((o) => SPECIAL_MODE_IDS.has(o.id)).length})` },
               { id: 'themed', label: `Universes (${NON_STANDARD_MODE_OPTIONS.filter((o) => !SPECIAL_MODE_IDS.has(o.id)).length})` },
               { id: 'core', label: `Core (${isStaticItch ? 5 : 6})` },

@@ -10,6 +10,18 @@ import {
   type KeyBindings,
 } from './keyBindings';
 import {
+  isWebGLAvailable,
+  loadVsRenderMode,
+  saveVsRenderMode,
+  type VsRenderMode,
+} from './vsRenderMode';
+import type {
+  VsHordeEnemyDraw,
+  VsHordeGemDraw,
+  VsWebGLHordeLayer,
+} from '../rendering/VsWebGLHordeLayer';
+import { SpatialHashGrid } from './spatialGrid';
+import {
   VS_PASSIVES,
   VS_WEAPONS,
   buildAllModesBossPool,
@@ -341,6 +353,15 @@ const WORLD_ZOOM = 1.25;
 export class VampireSurvivorsEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private floorCanvas: HTMLCanvasElement | null = null;
+  private floorCtx: CanvasRenderingContext2D | null = null;
+  private webglCanvas: HTMLCanvasElement | null = null;
+  private webglLayer: VsWebGLHordeLayer | null = null;
+  private webglInitPending = false;
+  private webglFailed = false;
+  private renderMode: VsRenderMode = loadVsRenderMode();
+  private hordeEnemyBuffer: VsHordeEnemyDraw[] = [];
+  private hordeGemBuffer: VsHordeGemDraw[] = [];
   private stage: VsStageDef;
   private character: VsCharacterDef;
   private saveState: VsSaveState;
@@ -400,6 +421,11 @@ export class VampireSurvivorsEngine {
 
   private nextUid = 1;
   private enemies: EnemyEntity[] = [];
+  private enemyGrid = new SpatialHashGrid<EnemyEntity>(96);
+  private gridQueryBuf: EnemyEntity[] = [];
+  private gridBlastBuf: EnemyEntity[] = [];
+  private cachedStats: VsComputedStats | null = null;
+  private cachedStatsSig = '';
   private projectiles: ProjectileEntity[] = [];
   private slashes: SlashEffect[] = [];
   private strikes: StrikeEffect[] = [];
@@ -462,6 +488,9 @@ export class VampireSurvivorsEngine {
 
   constructor(options: {
     canvas: HTMLCanvasElement;
+    floorCanvas?: HTMLCanvasElement | null;
+    webglCanvas?: HTMLCanvasElement | null;
+    renderMode?: VsRenderMode;
     character: VsCharacterDef;
     stage: VsStageDef;
     audio: AudioEngine | null;
@@ -474,6 +503,10 @@ export class VampireSurvivorsEngine {
       throw new Error('Could not initialize 2D context for Vampire Survivors mode.');
     }
     this.ctx = context;
+    this.floorCanvas = options.floorCanvas ?? null;
+    this.floorCtx = this.floorCanvas ? this.floorCanvas.getContext('2d') : null;
+    this.webglCanvas = options.webglCanvas ?? null;
+    this.renderMode = options.renderMode ?? loadVsRenderMode();
     this.character = options.character;
     this.bossAvatarId =
       options.character.category === 'unlocked_boss'
@@ -528,8 +561,73 @@ export class VampireSurvivorsEngine {
       this.audio.setMusicTheme('vampire_survivors', 1);
     }
 
+    if (this.renderMode === 'webgl_pixi') {
+      this.ensureWebGLHordeLayer();
+    }
+
     this.lastTimestamp = performance.now();
     this.rafId = window.requestAnimationFrame(this.loop);
+  }
+
+  public getRenderMode(): VsRenderMode {
+    return this.renderMode;
+  }
+
+  public isWebGLHordeActive(): boolean {
+    return this.renderMode === 'webgl_pixi' && Boolean(this.webglLayer?.isReady()) && Boolean(this.floorCtx);
+  }
+
+  public setRenderMode(mode: VsRenderMode): void {
+    this.renderMode = mode;
+    saveVsRenderMode(mode);
+    if (mode === 'webgl_pixi') {
+      this.ensureWebGLHordeLayer();
+    } else if (this.floorCtx) {
+      const { w, h } = this.getViewSize();
+      this.floorCtx.clearRect(0, 0, w, h);
+    }
+  }
+
+  private ensureWebGLHordeLayer(): void {
+    if (
+      this.destroyed ||
+      this.webglLayer?.isReady() ||
+      this.webglInitPending ||
+      this.webglFailed ||
+      !this.webglCanvas ||
+      !this.floorCtx
+    ) {
+      return;
+    }
+    if (!isWebGLAvailable()) {
+      this.webglFailed = true;
+      return;
+    }
+    this.webglInitPending = true;
+    const targetCanvas = this.webglCanvas;
+    void import('../rendering/VsWebGLHordeLayer')
+      .then(async ({ VsWebGLHordeLayer: LayerClass }) => {
+        if (this.destroyed) return;
+        const layer = new LayerClass();
+        const { w, h } = this.getViewSize();
+        const ok = await layer.init(targetCanvas, w, h);
+        if (this.destroyed) {
+          layer.destroy();
+          return;
+        }
+        if (ok) {
+          this.webglLayer = layer;
+        } else {
+          layer.destroy();
+          this.webglFailed = true;
+        }
+      })
+      .catch(() => {
+        this.webglFailed = true;
+      })
+      .finally(() => {
+        this.webglInitPending = false;
+      });
   }
 
   private shuffleCopy<T>(arr: T[]): T[] {
@@ -571,6 +669,10 @@ export class VampireSurvivorsEngine {
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
     this.audio?.setBossThemeOverride(null);
+    this.webglLayer?.destroy();
+    this.webglLayer = null;
+    this.hordeEnemyBuffer.length = 0;
+    this.hordeGemBuffer.length = 0;
   }
 
   private handleResize = (): void => {
@@ -581,6 +683,12 @@ export class VampireSurvivorsEngine {
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.floorCanvas && this.floorCtx) {
+      this.floorCanvas.width = Math.floor(w * dpr);
+      this.floorCanvas.height = Math.floor(h * dpr);
+      this.floorCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    this.webglLayer?.resize(w, h);
   };
 
   private getViewSize(): { w: number; h: number } {
@@ -800,6 +908,19 @@ export class VampireSurvivorsEngine {
   }
 
   public computeStats(): VsComputedStats {
+    let passiveSig = 2166136261;
+    for (let i = 0; i < this.passives.length; i += 1) {
+      const p = this.passives[i]!;
+      for (let c = 0; c < p.id.length; c += 1) {
+        passiveSig = Math.imul(passiveSig ^ p.id.charCodeAt(c), 16777619);
+      }
+      passiveSig = Math.imul(passiveSig ^ p.level, 16777619);
+    }
+    const sig = `${this.passives.length}:${passiveSig >>> 0}:${this.transformTier}:${this.relicMightBonus}:${this.relicAreaBonus}:${this.relicLuckBonus}:${this.relicGrowthBonus}:${this.relicGreedBonus}:${this.relicMaxHpBonus}:${this.relicRegenBonus}:${this.relicMoveSpeedBonus}:${this.relicCooldownBonus}:${this.relicAmountBonus}:${this.relicDurationBonus}:${this.relicMagnetBonus}:${this.relicArmorBonus}:${this.relicProjSpeedBonus}`;
+    if (this.cachedStats && this.cachedStatsSig === sig) {
+      return this.cachedStats;
+    }
+
     const meta = this.saveState.metaRanks;
     const pLevel = (id: VsPassiveId) => this.passives.find((p) => p.id === id)?.level ?? 0;
 
@@ -895,7 +1016,7 @@ export class VampireSurvivorsEngine {
       pLevel('skull_curse') * 0.1 +
       this.relicGreedBonus;
 
-    return {
+    const computed: VsComputedStats = {
       might,
       armor,
       maxHp,
@@ -912,6 +1033,9 @@ export class VampireSurvivorsEngine {
       greed,
       curse,
     };
+    this.cachedStats = computed;
+    this.cachedStatsSig = sig;
+    return computed;
   }
 
   private loop = (timestamp: number): void => {
@@ -1022,6 +1146,9 @@ export class VampireSurvivorsEngine {
 
     // Director spawning
     this.updateDirector(dt, stats);
+
+    // Rebuild spatial hash grid once per frame for fast local weapon/projectile/blast queries
+    this.enemyGrid.rebuild(this.enemies);
 
     // Weapons firing + continuous weapons (Orbital Grimoire, Laurel Shield)
     this.updateWeapons(dt, stats);
@@ -1864,7 +1991,13 @@ export class VampireSurvivorsEngine {
               life: 0.24,
               maxLife: 0.24,
             });
-            for (const e of this.enemies) {
+            const blastCandidates = this.enemyGrid.queryRadius(
+              p.x,
+              p.y,
+              blastR + 48,
+              this.gridBlastBuf,
+            );
+            for (const e of blastCandidates) {
               if (Math.hypot(e.x - p.x, e.y - p.y) <= blastR + e.radius) {
                 if (wep) this.damageEnemy(e, p.damage * 0.8, wep, stats.luck, false);
               }
@@ -1876,7 +2009,8 @@ export class VampireSurvivorsEngine {
       const wep = this.weapons.find((wp) => wp.id === p.weaponId);
       this.hitBraziersAt(p.x, p.y, p.radius + 10, p.damage);
 
-      for (const e of this.enemies) {
+      const candidates = this.enemyGrid.queryRadius(p.x, p.y, p.radius + 48, this.gridQueryBuf);
+      for (const e of candidates) {
         if (e.hp <= 0 || p.hitSet.has(e.uid)) continue;
         if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius) {
           p.hitSet.add(e.uid);
@@ -1891,7 +2025,13 @@ export class VampireSurvivorsEngine {
               life: 0.26,
               maxLife: 0.26,
             });
-            for (const target of this.enemies) {
+            const blastTargets = this.enemyGrid.queryRadius(
+              p.x,
+              p.y,
+              blastR + 48,
+              this.gridBlastBuf,
+            );
+            for (const target of blastTargets) {
               if (Math.hypot(target.x - p.x, target.y - p.y) <= blastR + target.radius) {
                 if (wep) this.damageEnemy(target, p.damage, wep, stats.luck, true);
               }
@@ -1912,19 +2052,30 @@ export class VampireSurvivorsEngine {
   }
 
   private updateEffects(dt: number): void {
-    this.slashes = this.slashes.filter((s) => {
+    let wIdx = 0;
+    for (let i = 0; i < this.slashes.length; i += 1) {
+      const s = this.slashes[i]!;
       s.life -= dt;
-      return s.life > 0;
-    });
-    this.strikes = this.strikes.filter((s) => {
+      if (s.life > 0) this.slashes[wIdx++] = s;
+    }
+    this.slashes.length = wIdx;
+
+    wIdx = 0;
+    for (let i = 0; i < this.strikes.length; i += 1) {
+      const s = this.strikes[i]!;
       s.life -= dt;
-      return s.life > 0;
-    });
-    this.floatingTexts = this.floatingTexts.filter((f) => {
+      if (s.life > 0) this.strikes[wIdx++] = s;
+    }
+    this.strikes.length = wIdx;
+
+    wIdx = 0;
+    for (let i = 0; i < this.floatingTexts.length; i += 1) {
+      const f = this.floatingTexts[i]!;
       f.life -= dt;
       f.y += f.vy * dt;
-      return f.life > 0;
-    });
+      if (f.life > 0) this.floatingTexts[wIdx++] = f;
+    }
+    this.floatingTexts.length = wIdx;
   }
 
   private damageRect(
@@ -1937,9 +2088,13 @@ export class VampireSurvivorsEngine {
     luck: number,
     allowLifesteal: boolean,
   ): void {
-    this.hitBraziersAt(rx + rw / 2, ry + rh / 2, Math.max(rw, rh) * 0.55, dmg);
+    const cx = rx + rw / 2;
+    const cy = ry + rh / 2;
+    this.hitBraziersAt(cx, cy, Math.max(rw, rh) * 0.55, dmg);
+    const searchR = Math.hypot(rw / 2, rh / 2) + 48;
+    const candidates = this.enemyGrid.queryRadius(cx, cy, searchR, this.gridQueryBuf);
     let healed = false;
-    for (const e of this.enemies) {
+    for (const e of candidates) {
       if (e.hp <= 0) continue;
       if (
         e.x + e.radius >= rx &&
@@ -4025,71 +4180,86 @@ export class VampireSurvivorsEngine {
     const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
 
+    const useWebGL = this.isWebGLHordeActive();
+    const bgCtx = useWebGL && this.floorCtx ? this.floorCtx : ctx;
+
     // 1. Floor background & lush procedural stage scenery (zoomed 1.25x for crisp visibility)
-    ctx.fillStyle = this.stage.floorColor;
-    ctx.fillRect(0, 0, w, h);
+    bgCtx.fillStyle = this.stage.floorColor;
+    bgCtx.fillRect(0, 0, w, h);
 
-    ctx.save();
-    ctx.translate(w / 2 + shakeX, h / 2 + shakeY);
-    ctx.scale(WORLD_ZOOM, WORLD_ZOOM);
-    ctx.translate(-this.px, -this.py);
+    bgCtx.save();
+    bgCtx.translate(w / 2 + shakeX, h / 2 + shakeY);
+    bgCtx.scale(WORLD_ZOOM, WORLD_ZOOM);
+    bgCtx.translate(-this.px, -this.py);
 
-    const canopies = this.renderStageFloorAndProps(ctx, worldW, worldH);
+    const canopies = this.renderStageFloorAndProps(bgCtx, worldW, worldH);
 
     // 2. Garlic / Aura rings
     for (const s of this.strikes) {
       if (s.kind === 'garlic') {
         const alpha = (s.life / s.maxLife) * 0.28;
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2.5;
-        ctx.globalAlpha = alpha + 0.14;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = s.color;
-        ctx.globalAlpha = alpha * 0.32;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        bgCtx.strokeStyle = s.color;
+        bgCtx.lineWidth = 2.5;
+        bgCtx.globalAlpha = alpha + 0.14;
+        bgCtx.beginPath();
+        bgCtx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        bgCtx.stroke();
+        bgCtx.fillStyle = s.color;
+        bgCtx.globalAlpha = alpha * 0.32;
+        bgCtx.fill();
+        bgCtx.globalAlpha = 1;
       }
     }
 
     // 3. Destructible Braziers
     for (const b of this.braziers) {
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      bgCtx.fillStyle = '#475569';
+      bgCtx.beginPath();
+      bgCtx.arc(b.x, b.y, 11, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.strokeStyle = '#94a3b8';
+      bgCtx.lineWidth = 2;
+      bgCtx.stroke();
       const flameR = 6 + Math.sin(this.elapsedSeconds * 14 + b.flicker) * 2;
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y - 3, flameR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(b.x, b.y - 4, flameR * 0.5, 0, Math.PI * 2);
-      ctx.fill();
+      bgCtx.fillStyle = '#f59e0b';
+      bgCtx.beginPath();
+      bgCtx.arc(b.x, b.y - 3, flameR, 0, Math.PI * 2);
+      bgCtx.fill();
+      bgCtx.fillStyle = '#fef08a';
+      bgCtx.beginPath();
+      bgCtx.arc(b.x, b.y - 4, flameR * 0.5, 0, Math.PI * 2);
+      bgCtx.fill();
     }
 
     // 4. Magnetic Pickup Aura & Pickups (Gems, Coins, Chicken, Chests)
     const magnetRadiusNow = this.computeStats().magnet;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.14)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([7, 9]);
-    ctx.beginPath();
-    ctx.arc(this.px, this.py, magnetRadiusNow, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
+    bgCtx.save();
+    bgCtx.strokeStyle = 'rgba(45, 212, 191, 0.14)';
+    bgCtx.lineWidth = 1.5;
+    bgCtx.setLineDash([7, 9]);
+    bgCtx.beginPath();
+    bgCtx.arc(this.px, this.py, magnetRadiusNow, 0, Math.PI * 2);
+    bgCtx.stroke();
+    bgCtx.setLineDash([]);
+    bgCtx.restore();
+
+    if (useWebGL) {
+      bgCtx.restore();
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(w / 2 + shakeX, h / 2 + shakeY);
+      ctx.scale(WORLD_ZOOM, WORLD_ZOOM);
+      ctx.translate(-this.px, -this.py);
+    }
+
+    const gemBuf = this.hordeGemBuffer;
+    let gemCount = 0;
 
     for (const p of this.pickups) {
       const bob = Math.sin(p.bobPhase) * 2.5;
       const pull = p.pullStrength ?? 0;
+      const isXp = p.kind === 'gem_blue' || p.kind === 'gem_green' || p.kind === 'gem_red';
       if (pull > 0.08 && p.kind !== 'chest') {
-        const isXp = p.kind === 'gem_blue' || p.kind === 'gem_green' || p.kind === 'gem_red';
         const beamCol = isXp
           ? p.kind === 'gem_red'
             ? 'rgba(248, 113, 113, 0.42)'
@@ -4109,16 +4279,32 @@ export class VampireSurvivorsEngine {
         ctx.stroke();
         ctx.restore();
       }
-      if (p.kind === 'gem_blue' || p.kind === 'gem_green' || p.kind === 'gem_red') {
-        ctx.fillStyle =
+      if (isXp) {
+        const gemCol =
           p.kind === 'gem_red' ? '#ef4444' : p.kind === 'gem_green' ? '#4ade80' : '#38bdf8';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y - 6 + bob);
-        ctx.lineTo(p.x + 5, p.y + bob);
-        ctx.lineTo(p.x, p.y + 6 + bob);
-        ctx.lineTo(p.x - 5, p.y + bob);
-        ctx.closePath();
-        ctx.fill();
+        if (useWebGL) {
+          let slot = gemBuf[gemCount];
+          if (!slot) {
+            slot = { x: p.x, y: p.y, color: gemCol, scale: 0.68, bob };
+            gemBuf.push(slot);
+          } else {
+            slot.x = p.x;
+            slot.y = p.y;
+            slot.color = gemCol;
+            slot.scale = 0.68;
+            slot.bob = bob;
+          }
+          gemCount += 1;
+        } else {
+          ctx.fillStyle = gemCol;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y - 6 + bob);
+          ctx.lineTo(p.x + 5, p.y + bob);
+          ctx.lineTo(p.x, p.y + 6 + bob);
+          ctx.lineTo(p.x - 5, p.y + bob);
+          ctx.closePath();
+          ctx.fill();
+        }
       } else if (p.kind === 'coin' || p.kind === 'bag_gold') {
         ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
@@ -4149,6 +4335,7 @@ export class VampireSurvivorsEngine {
         ctx.stroke();
       }
     }
+    gemBuf.length = gemCount;
 
     // 4B. Unique Map Relics (glowing pedestals)
     for (const relic of this.stageRelics) {
@@ -4193,113 +4380,180 @@ export class VampireSurvivorsEngine {
     }
 
     // 5. Bouncy Gelatinous Slimes (Minions, Mini-Bosses & Bosses)
-    for (const e of this.enemies) {
-      const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
-      const bodyColor = e.hitFlash > 0 ? '#ffffff' : frozen ? '#7dd3fc' : e.template.color;
-      const rawSin = Math.sin(e.wobblePhase * 1.15);
-      const bounce = frozen ? 0 : Math.abs(rawSin);
-      const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.16;
-      const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
+    if (useWebGL && this.webglLayer) {
+      const enemyBuf = this.hordeEnemyBuffer;
+      let eCount = 0;
+      for (const e of this.enemies) {
+        const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
+        const rawSin = Math.sin(e.wobblePhase * 1.15);
+        const bounce = frozen ? 0 : Math.abs(rawSin);
+        const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.16;
+        const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
+        const isBoss = e.template.kind === 'boss';
+        const isMiniBoss = e.template.kind === 'miniboss';
 
-      const rx = e.radius * (1.06 + squash);
-      const ry = e.radius * (0.94 - squash);
-      const baseY = e.y + e.radius * 0.35 - hopY;
+        let slot = enemyBuf[eCount];
+        if (!slot) {
+          slot = {
+            x: e.x,
+            y: e.y,
+            radius: e.radius,
+            color: e.template.color,
+            isBoss,
+            isMiniBoss,
+            hitFlash: e.hitFlash > 0,
+            frozen,
+            hop: hopY,
+            squashX: 1.06 + squash,
+            squashY: 0.94 - squash,
+          };
+          enemyBuf.push(slot);
+        } else {
+          slot.x = e.x;
+          slot.y = e.y;
+          slot.radius = e.radius;
+          slot.color = e.template.color;
+          slot.isBoss = isBoss;
+          slot.isMiniBoss = isMiniBoss;
+          slot.hitFlash = e.hitFlash > 0;
+          slot.frozen = frozen;
+          slot.hop = hopY;
+          slot.squashX = 1.06 + squash;
+          slot.squashY = 0.94 - squash;
+        }
+        eCount += 1;
 
-      // Ground drop shadow shrinks dynamically as slime leaps
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-      ctx.beginPath();
-      ctx.ellipse(e.x, e.y + e.radius * 0.45, e.radius * (1.08 - bounce * 0.28), e.radius * 0.36, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (e.template.kind !== 'minion') {
-        ctx.strokeStyle = e.template.glowColor;
-        ctx.lineWidth = e.template.kind === 'boss' ? 3 : 2;
-        ctx.beginPath();
-        ctx.arc(e.x, baseY - ry * 0.35, e.radius + 7, 0, Math.PI * 2);
-        ctx.stroke();
+        // Keep crisp boss/miniboss halo & HP bars on the foreground 2D layer
+        if (e.template.kind !== 'minion' && e.hp < e.maxHp) {
+          const bw = e.radius * 2.1;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
+          ctx.fillStyle = e.template.glowColor;
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+        }
       }
+      enemyBuf.length = eCount;
+      this.webglLayer.syncAndRender({
+        viewW: w,
+        viewH: h,
+        zoom: WORLD_ZOOM,
+        camX: this.px,
+        camY: this.py,
+        shakeX,
+        shakeY,
+        mattePaper: false,
+        enemies: enemyBuf,
+        gems: gemBuf,
+      });
+    } else {
+      for (const e of this.enemies) {
+        const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
+        const bodyColor = e.hitFlash > 0 ? '#ffffff' : frozen ? '#7dd3fc' : e.template.color;
+        const rawSin = Math.sin(e.wobblePhase * 1.15);
+        const bounce = frozen ? 0 : Math.abs(rawSin);
+        const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.16;
+        const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
 
-      // Gelatinous Slime Bell Silhouette
-      ctx.save();
-      ctx.fillStyle = bodyColor;
-      ctx.globalAlpha = 0.92;
-      ctx.beginPath();
-      ctx.moveTo(e.x - rx, baseY);
-      ctx.bezierCurveTo(
-        e.x - rx * 1.04,
-        baseY - ry * 1.25,
-        e.x + rx * 1.04,
-        baseY - ry * 1.25,
-        e.x + rx,
-        baseY,
-      );
-      ctx.quadraticCurveTo(e.x, baseY + ry * 0.32, e.x - rx, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = e.template.kind === 'boss' ? e.template.glowColor : '#09090b';
-      ctx.lineWidth = e.template.kind === 'boss' ? 2.5 : 1.8;
-      ctx.stroke();
+        const rx = e.radius * (1.06 + squash);
+        const ry = e.radius * (0.94 - squash);
+        const baseY = e.y + e.radius * 0.35 - hopY;
 
-      // Glossy specular highlight bubble on slime dome
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-      ctx.beginPath();
-      ctx.ellipse(e.x - rx * 0.35, baseY - ry * 0.62, rx * 0.22, ry * 0.14, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Expressive slime eyes tracking facing direction
-      const eyeOffsetX = e.vx >= 0 ? rx * 0.14 : -rx * 0.14;
-      const eyeSpread = rx * 0.3;
-      const eyeY = baseY - ry * 0.38;
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.ellipse(e.x + eyeOffsetX - eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
-      ctx.ellipse(e.x + eyeOffsetX + eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = e.template.kind === 'boss' ? '#fde047' : '#ffffff';
-      ctx.beginPath();
-      ctx.arc(e.x + eyeOffsetX - eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
-      ctx.arc(e.x + eyeOffsetX + eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Mini-Boss Slime Horns / Boss Slime Crown
-      if (e.template.kind === 'boss') {
-        const crownY = baseY - ry * 1.05;
-        ctx.fillStyle = '#facc15';
+        // Ground drop shadow shrinks dynamically as slime leaps
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
         ctx.beginPath();
-        ctx.moveTo(e.x - 12, crownY + 4);
-        ctx.lineTo(e.x - 10, crownY - 10);
-        ctx.lineTo(e.x - 4, crownY - 2);
-        ctx.lineTo(e.x, crownY - 13);
-        ctx.lineTo(e.x + 4, crownY - 2);
-        ctx.lineTo(e.x + 10, crownY - 10);
-        ctx.lineTo(e.x + 12, crownY + 4);
+        ctx.ellipse(e.x, e.y + e.radius * 0.45, e.radius * (1.08 - bounce * 0.28), e.radius * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (e.template.kind !== 'minion') {
+          ctx.strokeStyle = e.template.glowColor;
+          ctx.lineWidth = e.template.kind === 'boss' ? 3 : 2;
+          ctx.beginPath();
+          ctx.arc(e.x, baseY - ry * 0.35, e.radius + 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Gelatinous Slime Bell Silhouette
+        ctx.save();
+        ctx.fillStyle = bodyColor;
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.moveTo(e.x - rx, baseY);
+        ctx.bezierCurveTo(
+          e.x - rx * 1.04,
+          baseY - ry * 1.25,
+          e.x + rx * 1.04,
+          baseY - ry * 1.25,
+          e.x + rx,
+          baseY,
+        );
+        ctx.quadraticCurveTo(e.x, baseY + ry * 0.32, e.x - rx, baseY);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#78350f';
-        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = e.template.kind === 'boss' ? e.template.glowColor : '#09090b';
+        ctx.lineWidth = e.template.kind === 'boss' ? 2.5 : 1.8;
         ctx.stroke();
-      } else if (e.template.kind === 'miniboss') {
-        const hornY = baseY - ry * 0.92;
-        ctx.fillStyle = e.template.glowColor;
-        ctx.beginPath();
-        ctx.moveTo(e.x - 8, hornY + 3);
-        ctx.lineTo(e.x - 12, hornY - 7);
-        ctx.lineTo(e.x - 3, hornY + 1);
-        ctx.moveTo(e.x + 8, hornY + 3);
-        ctx.lineTo(e.x + 12, hornY - 7);
-        ctx.lineTo(e.x + 3, hornY + 1);
-        ctx.fill();
-      }
-      ctx.restore();
 
-      // Mini HP bar on mini-bosses/bosses
-      if (e.template.kind !== 'minion' && e.hp < e.maxHp) {
-        const bw = e.radius * 2.1;
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
-        ctx.fillStyle = e.template.glowColor;
-        ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+        // Glossy specular highlight bubble on slime dome
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(e.x - rx * 0.35, baseY - ry * 0.62, rx * 0.22, ry * 0.14, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expressive slime eyes tracking facing direction
+        const eyeOffsetX = e.vx >= 0 ? rx * 0.14 : -rx * 0.14;
+        const eyeSpread = rx * 0.3;
+        const eyeY = baseY - ry * 0.38;
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.ellipse(e.x + eyeOffsetX - eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
+        ctx.ellipse(e.x + eyeOffsetX + eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = e.template.kind === 'boss' ? '#fde047' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(e.x + eyeOffsetX - eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
+        ctx.arc(e.x + eyeOffsetX + eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mini-Boss Slime Horns / Boss Slime Crown
+        if (e.template.kind === 'boss') {
+          const crownY = baseY - ry * 1.05;
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.moveTo(e.x - 12, crownY + 4);
+          ctx.lineTo(e.x - 10, crownY - 10);
+          ctx.lineTo(e.x - 4, crownY - 2);
+          ctx.lineTo(e.x, crownY - 13);
+          ctx.lineTo(e.x + 4, crownY - 2);
+          ctx.lineTo(e.x + 10, crownY - 10);
+          ctx.lineTo(e.x + 12, crownY + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else if (e.template.kind === 'miniboss') {
+          const hornY = baseY - ry * 0.92;
+          ctx.fillStyle = e.template.glowColor;
+          ctx.beginPath();
+          ctx.moveTo(e.x - 8, hornY + 3);
+          ctx.lineTo(e.x - 12, hornY - 7);
+          ctx.lineTo(e.x - 3, hornY + 1);
+          ctx.moveTo(e.x + 8, hornY + 3);
+          ctx.lineTo(e.x + 12, hornY - 7);
+          ctx.lineTo(e.x + 3, hornY + 1);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Mini HP bar on mini-bosses/bosses
+        if (e.template.kind !== 'minion' && e.hp < e.maxHp) {
+          const bw = e.radius * 2.1;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
+          ctx.fillStyle = e.template.glowColor;
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+        }
       }
     }
 

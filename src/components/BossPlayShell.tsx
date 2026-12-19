@@ -16,8 +16,11 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngine } from '../game/audio';
-import { BOSS_CATALOG } from '../game/bossCatalog';
+import { BOSS_CATALOG, getBossCatalogEntry } from '../game/bossCatalog';
 import { getBossThemeTrack } from '../game/musicTracks';
+import { computeCardboardFlapOffset } from '../game/southParkExtras';
+import type { FighterAction } from '../game/types';
+import { RigCache, drawRigToCanvas } from '../rendering/canvas2dRigAdapter';
 import {
   createBossPlayState,
   getPlayableBossRoster,
@@ -102,6 +105,7 @@ export function BossPlayShell({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const rigCacheRef = useRef<RigCache>(new RigCache());
   const sizeRef = useRef<{ w: number; h: number }>({ w: 1120, h: 600 });
   const simRef = useRef<BossPlayState | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
@@ -384,28 +388,45 @@ export function BossPlayShell({
         ctx.ellipse(hr.x, sim.groundY + 3, 18 * s, 5 * s, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        const col = hr.hitFlash > 0 ? '#ffffff' : hr.color;
-        ctx.strokeStyle = col;
-        ctx.fillStyle = col;
-        ctx.lineWidth = 4 * s;
-        ctx.lineCap = 'round';
-        // Legs
-        const stride = Math.sin(now * 0.012 + hr.id) * (Math.abs(hr.vx) > 20 ? 10 : 1);
-        ctx.beginPath();
-        ctx.moveTo(hr.x, hr.y - 22 * s);
-        ctx.lineTo(hr.x - 8 * s + stride, hr.y - 2);
-        ctx.moveTo(hr.x, hr.y - 22 * s);
-        ctx.lineTo(hr.x + 8 * s - stride, hr.y - 2);
-        // Torso & arms
-        ctx.moveTo(hr.x, hr.y - 22 * s);
-        ctx.lineTo(hr.x, hr.y - 46 * s);
-        ctx.moveTo(hr.x, hr.y - 40 * s);
-        ctx.lineTo(hr.x + hr.facing * 18 * s, hr.y - 34 * s);
-        ctx.stroke();
-        // Head
-        ctx.beginPath();
-        ctx.arc(hr.x, hr.y - 54 * s, 9 * s, 0, Math.PI * 2);
-        ctx.fill();
+        const heroPrimary =
+          hr.archetype === 'champion'
+            ? 0xf59e0b
+            : hr.archetype === 'knight'
+              ? 0x3b82f6
+              : 0xef4444;
+        const heroGlow =
+          hr.archetype === 'champion'
+            ? 0xfde047
+            : hr.archetype === 'knight'
+              ? 0x93c5fd
+              : 0xfca5a5;
+        const heroRig = rigCacheRef.current.getHeroRig(
+          `hero:${hr.id}`,
+          `hero_${hr.archetype}`,
+          hr.x,
+          hr.y,
+          hr.facing,
+          Math.max(0.75, s * 0.92),
+          heroPrimary,
+          heroGlow,
+          hr.archetype === 'champion' ? 'boss' : 'player',
+        );
+        const heroAction: FighterAction =
+          hr.hitFlash > 0 ? 'hitstun' : Math.abs(hr.vx) > 22 ? 'run' : 'idle';
+        drawRigToCanvas(ctx, {
+          rig: heroRig.rig,
+          x: hr.x,
+          y: hr.y,
+          facing: hr.facing,
+          action: heroAction,
+          runPhase: now * 0.012 + hr.id,
+          vy: 0,
+          time: now * 0.001 + hr.id * 0.13,
+          dt,
+          appearance: heroRig.appearance,
+          flashWhite: hr.hitFlash > 0,
+          glowAlpha: hr.archetype === 'champion' ? 0.3 : 0.18,
+        });
 
         // Archetype badge (shield for knight, crown for champion)
         if (hr.archetype === 'knight') {
@@ -419,88 +440,100 @@ export function BossPlayShell({
           ctx.strokeStyle = '#fde047';
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(hr.x, hr.y - 67 * s, 7, 0, Math.PI * 2);
+          ctx.arc(hr.x, hr.y - 78 * s, 7, 0, Math.PI * 2);
           ctx.stroke();
         }
 
         // HP bar
         const bw = 34 * s;
         ctx.fillStyle = 'rgba(0,0,0,0.75)';
-        ctx.fillRect(hr.x - bw / 2, hr.y - 74 * s, bw, 5);
+        ctx.fillRect(hr.x - bw / 2, hr.y - 84 * s, bw, 5);
         ctx.fillStyle = hr.archetype === 'champion' ? '#f59e0b' : '#ef4444';
-        ctx.fillRect(hr.x - bw / 2, hr.y - 74 * s, bw * Math.max(0, hr.hp / hr.maxHp), 5);
+        ctx.fillRect(hr.x - bw / 2, hr.y - 84 * s, bw * Math.max(0, hr.hp / hr.maxHp), 5);
         ctx.restore();
       }
 
-      // Draw Playable Boss Rig (towering, armored, cape + crown + aura!)
+      // Draw Playable Boss Rig (real in-game boss asset!)
       ctx.save();
-      const bs = sim.boss.scale * 1.15;
-      const bx = sim.x;
+      const bs = sim.boss.scale * (sim.phase2Timer > 0 ? 1.24 : 1.15);
+      const bossEntry = getBossCatalogEntry(sim.boss.id);
+      const isBossPaper = Boolean(bossEntry?.southParkSpec);
+      const flapX = isBossPaper
+        ? computeCardboardFlapOffset(sim.hitFlash > 0 ? 0.18 : 0, sim.hitFlash, now * 0.001)
+        : 0;
+      const bx = sim.x + flapX;
       const by = sim.y;
+
       ctx.fillStyle = 'rgba(0,0,0,0.52)';
       ctx.beginPath();
       ctx.ellipse(bx, sim.groundY + 5, 32 * bs, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Phase II / Boss Aura
+      // Phase II / Boss Aura (matte ring only for South Park)
       if (sim.phase2Timer > 0 || sim.dashTimer > 0) {
         const auraR = (46 + Math.sin(now * 0.02) * 5) * bs;
         ctx.strokeStyle = sim.phase2Timer > 0 ? '#f43f5e' : sim.boss.accentHex;
         ctx.lineWidth = 4;
-        ctx.globalAlpha = 0.55;
+        ctx.globalAlpha = isBossPaper ? 0.35 : 0.55;
         ctx.beginPath();
         ctx.arc(bx, by - 46 * bs, auraR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
 
-      // Billowing cape
-      const capeWave = Math.sin(now * 0.008) * 10;
-      ctx.fillStyle = sim.phase2Timer > 0 ? '#be123c' : sim.boss.accentHex;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath();
-      ctx.moveTo(bx - sim.facing * 6, by - 56 * bs);
-      ctx.lineTo(bx - sim.facing * (34 * bs + capeWave), by - 12);
-      ctx.lineTo(bx - sim.facing * (12 * bs), by - 18);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      const bossRig = bossEntry
+        ? rigCacheRef.current.getBossRig(
+            'player_boss',
+            bossEntry,
+            bx,
+            by,
+            sim.facing,
+            Math.max(1.22, Math.min(1.62, bs * 1.18)),
+            false,
+          )
+        : rigCacheRef.current.getHeroRig(
+            'player_boss_proto',
+            'player_boss_proto',
+            bx,
+            by,
+            sim.facing,
+            Math.max(1.28, bs * 1.18),
+            sim.boss.primaryColor,
+            sim.boss.glowColor,
+            'boss',
+          );
 
-      const bodyCol = sim.hitFlash > 0 ? '#ffffff' : sim.phase2Timer > 0 ? '#fda4af' : '#f8fafc';
-      ctx.strokeStyle = bodyCol;
-      ctx.fillStyle = bodyCol;
-      ctx.lineWidth = 7 * bs;
-      ctx.lineCap = 'round';
-      const bStride = Math.sin(now * 0.014) * (Math.abs(sim.vx) > 25 ? 14 : 2);
-      ctx.beginPath();
-      ctx.moveTo(bx, by - 28 * bs);
-      ctx.lineTo(bx - 12 * bs + bStride, by - 3);
-      ctx.moveTo(bx, by - 28 * bs);
-      ctx.lineTo(bx + 12 * bs - bStride, by - 3);
-      ctx.moveTo(bx, by - 28 * bs);
-      ctx.lineTo(bx, by - 60 * bs);
-      ctx.moveTo(bx, by - 52 * bs);
-      ctx.lineTo(bx + sim.facing * 26 * bs, by - 42 * bs);
-      ctx.stroke();
+      const bossAction: FighterAction =
+        sim.hitFlash > 0
+          ? 'hitstun'
+          : sim.primaryAnim > 0
+            ? 'heavy'
+            : sim.dashTimer > 0
+              ? 'dash'
+              : !sim.grounded
+                ? sim.vy < 0
+                  ? 'jump'
+                  : 'fall'
+                : Math.abs(sim.vx) > 25
+                  ? 'run'
+                  : 'idle';
 
-      // Head + glowing eyes + horned crown
-      ctx.beginPath();
-      ctx.arc(bx, by - 72 * bs, 14 * bs, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = sim.phase2Timer > 0 ? '#f43f5e' : sim.boss.accentHex;
-      ctx.fillRect(bx + sim.facing * 4 * bs, by - 75 * bs, 7 * bs, 3.5 * bs);
-      // Horns/Crown
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.moveTo(bx - 11 * bs, by - 82 * bs);
-      ctx.lineTo(bx - 16 * bs, by - 96 * bs);
-      ctx.lineTo(bx - 4 * bs, by - 85 * bs);
-      ctx.lineTo(bx, by - 98 * bs);
-      ctx.lineTo(bx + 4 * bs, by - 85 * bs);
-      ctx.lineTo(bx + 16 * bs, by - 96 * bs);
-      ctx.lineTo(bx + 11 * bs, by - 82 * bs);
-      ctx.closePath();
-      ctx.fill();
+      drawRigToCanvas(ctx, {
+        rig: bossRig.rig,
+        x: bx,
+        y: by,
+        facing: sim.facing,
+        action: bossAction,
+        actionProgress: sim.primaryAnim > 0 ? 1 - sim.primaryAnim / 0.2 : 0.5,
+        runPhase: now * 0.014,
+        vy: sim.vy,
+        time: now * 0.001,
+        dt,
+        appearance: bossRig.appearance,
+        flashWhite: sim.hitFlash > 0,
+        isWindup: sim.phase2Timer > 0,
+        glowAlpha: isBossPaper ? 0 : sim.phase2Timer > 0 ? 0.52 : 0.36,
+      });
 
       // Primary cleave slash arc
       if (sim.primaryAnim > 0) {

@@ -5,7 +5,7 @@ import {
 } from './difficulty';
 import type { InputSourceId } from './gamepad';
 import { isValidMusicPreference } from './musicCatalog';
-import { isThemedUniverseMode } from './themedUniverses';
+import { isThemedUniverseMode } from './themedUniverseIds';
 import type {
   FighterColorId,
   LocalRecords,

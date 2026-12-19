@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngine } from '../game/audio';
 import { BOSS_CATALOG } from '../game/bossCatalog';
 import { getBossThemeTrack } from '../game/musicTracks';
+import type { FighterAction } from '../game/types';
+import { RigCache, drawRigToCanvas } from '../rendering/canvas2dRigAdapter';
 import {
   LANE_COLORS,
   LANE_KEYS_LABEL,
@@ -97,6 +99,14 @@ export function RhythmBossShell({
   const statsRef = useRef<RunStats>(stats);
   const laneFlashRef = useRef<[number, number, number, number]>([0, 0, 0, 0]);
   const judgmentSeqRef = useRef(0);
+  const rigCacheRef = useRef<RigCache>(new RigCache());
+  const duelAnimRef = useRef({
+    bossHit: 0,
+    bossFlash: 0,
+    bossTaunt: 0,
+    playerSwing: 0,
+    playerHit: 0,
+  });
 
   const selectedEntry = useMemo(() => {
     const foundPreset = presets.find((p) => p.boss.id === selectedBossId);
@@ -108,6 +118,8 @@ export function RhythmBossShell({
     }
     return presets[0];
   }, [presets, selectedBossId]);
+  const selectedEntryRef = useRef(selectedEntry);
+  selectedEntryRef.current = selectedEntry;
 
   const stopMusic = useCallback(() => {
     audio?.setBossThemeOverride(null);
@@ -192,6 +204,9 @@ export function RhythmBossShell({
     if (hitBurstsRef.current.length > 24) {
       hitBurstsRef.current.splice(0, hitBurstsRef.current.length - 24);
     }
+    duelAnimRef.current.bossHit = j === 'PERFECT' ? 0.24 : 0.16;
+    duelAnimRef.current.bossFlash = j === 'PERFECT' ? 0.12 : 0.06;
+    duelAnimRef.current.playerSwing = 0.2;
     audio?.playImpact(j === 'PERFECT', j === 'PERFECT');
   }, [audio]);
 
@@ -296,6 +311,8 @@ export function RhythmBossShell({
           setStats(next);
           judgmentSeqRef.current += 1;
           setLastJudgment({ label: 'MISS', id: judgmentSeqRef.current });
+          duelAnimRef.current.bossTaunt = 0.36;
+          duelAnimRef.current.playerHit = 0.22;
         }
       }
       if (missedNow && statsRef.current.playerHp <= 0) {
@@ -318,6 +335,12 @@ export function RhythmBossShell({
         bursts[i].age += dt;
         if (bursts[i].age >= bursts[i].maxAge) bursts.splice(i, 1);
       }
+      const da = duelAnimRef.current;
+      da.bossHit = Math.max(0, da.bossHit - dt);
+      da.bossFlash = Math.max(0, da.bossFlash - dt);
+      da.bossTaunt = Math.max(0, da.bossTaunt - dt);
+      da.playerSwing = Math.max(0, da.playerSwing - dt);
+      da.playerHit = Math.max(0, da.playerHit - dt);
 
       const { w: W, h: H } = canvasSizeRef.current;
       const trackW = Math.min(Math.max(360, W * 0.54), 760);
@@ -371,6 +394,95 @@ export function RhythmBossShell({
           const rx = trackX + trackW + 18 + i * barGap;
           ctx.fillRect(rx, by, barW, barH);
         }
+      }
+
+      // Live In-Game Boss (left wing) & Striker (right wing) reacting to the beat!
+      const liveEntry = selectedEntryRef.current;
+      if (sideMargin > 120 && liveEntry?.boss) {
+        const duelFloorY = Math.min(H - 54, H * 0.78);
+        const rigScale = Math.max(1.15, Math.min(1.85, sideMargin / 138));
+        const beatHop = pulse * 7;
+
+        // Left: Boss Rig facing right toward highway
+        const bossX = trackX * 0.5;
+        const isBossPaper = Boolean(liveEntry.boss.southParkSpec);
+        const bossCached = rigCacheRef.current.getBossRig(
+          'rhythm_boss',
+          liveEntry.boss,
+          bossX,
+          duelFloorY,
+          1,
+          rigScale,
+          false,
+        );
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        ctx.beginPath();
+        ctx.ellipse(bossX, duelFloorY + 4, 42 * (rigScale / 1.4), 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const bossAction: FighterAction =
+          da.bossHit > 0
+            ? 'hitstun'
+            : da.bossTaunt > 0
+              ? 'heavy'
+              : 'idle';
+        drawRigToCanvas(ctx, {
+          rig: bossCached.rig,
+          x: bossX,
+          y: duelFloorY - beatHop,
+          facing: 1,
+          action: bossAction,
+          actionProgress: da.bossTaunt > 0 ? 0.5 : 0,
+          runPhase: 0,
+          vy: 0,
+          time: nowSec,
+          dt,
+          appearance: bossCached.appearance,
+          flashWhite: da.bossFlash > 0,
+          glowAlpha: isBossPaper ? 0 : 0.34 + pulse * 0.14,
+        });
+        ctx.restore();
+
+        // Right: Striker Rig facing left toward boss
+        const playerX = trackX + trackW + (W - (trackX + trackW)) * 0.5;
+        const playerCached = rigCacheRef.current.getHeroRig(
+          'rhythm_player',
+          'rhythm_player',
+          playerX,
+          duelFloorY,
+          -1,
+          Math.max(1.05, rigScale * 0.88),
+          0x0ea5e9,
+          0x38bdf8,
+          'player',
+        );
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(playerX, duelFloorY + 4, 34 * (rigScale / 1.4), 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const playerAction: FighterAction =
+          da.playerHit > 0
+            ? 'hitstun'
+            : da.playerSwing > 0
+              ? 'light1'
+              : 'idle';
+        drawRigToCanvas(ctx, {
+          rig: playerCached.rig,
+          x: playerX,
+          y: duelFloorY - beatHop * 0.8,
+          facing: -1,
+          action: playerAction,
+          actionProgress: da.playerSwing > 0 ? 0.45 : 0,
+          runPhase: 0,
+          vy: 0,
+          time: nowSec + 0.3,
+          dt,
+          appearance: playerCached.appearance,
+          flashWhite: da.playerHit > 0,
+          glowAlpha: 0.3 + pulse * 0.1,
+        });
+        ctx.restore();
       }
 
       // Highway bed with subtle vertical gradient

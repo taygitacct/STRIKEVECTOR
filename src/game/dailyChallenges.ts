@@ -1,4 +1,4 @@
-import { isThemedUniverseMode } from './themedUniverses';
+import { isThemedUniverseMode } from './themedUniverseIds';
 import type { GameMode } from './types';
 
 export type DailyChallengeMetric =

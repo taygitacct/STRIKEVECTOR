@@ -80,7 +80,15 @@ export class Finale3DBossLayer {
   private height = 1;
   private elapsed = 0;
   private lastDrawMs = 0;
+  private contextLost = false;
   private disposed = false;
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+  private readonly onContextRestored = (): void => {
+    this.contextLost = false;
+  };
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -109,6 +117,8 @@ export class Finale3DBossLayer {
     canvas.style.pointerEvents = 'none';
     canvas.style.zIndex = '2';
     canvas.dataset.finale3d = 'true';
+    canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     this.host.appendChild(canvas);
 
     this.scene = new THREE.Scene();
@@ -259,7 +269,7 @@ export class Finale3DBossLayer {
   }
 
   public syncAndRender(dt: number, state: Finale3DBossFrameState): void {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
 
     // Pace CPU-software WebGL so headless/VDI machines never starve the main loop
     const nowMs = performance.now();
@@ -325,6 +335,12 @@ export class Finale3DBossLayer {
       );
     }
 
+    // Dynamic Phase II enrage lighting intensification
+    const rage = state.hpRatio < 0.5 ? (0.5 - state.hpRatio) * 2 : 0;
+    const pulse = rage > 0 ? Math.sin(this.elapsed * 5.2) * 0.16 * rage : 0;
+    this.keyLight.intensity = 1.9 + rage * 0.42 + pulse;
+    this.rimLight.intensity = 1.45 + rage * 0.95 + pulse * 1.4;
+
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -336,6 +352,8 @@ export class Finale3DBossLayer {
       this.envTexture.dispose();
     }
     this.scene.environment = null;
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored, false);
     this.renderer.dispose();
     try {
       const gl = this.renderer.getContext();

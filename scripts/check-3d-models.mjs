@@ -38,6 +38,30 @@ const EXPECTED_MODELS = [
     maxFileSizeBytes: 3_500_000,
     anchorNodes: ['HelmCrown', 'ChestCore', 'CoiledSword', 'CapeRoot'],
   },
+  {
+    id: 'ds_artorias',
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+    anchorNodes: ['HelmPlume', 'ChestCuirass', 'AbyssGreatsword', 'CapeRoot'],
+  },
+  {
+    id: 'bowser',
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+    anchorNodes: ['ShellRoot', 'HeadJaw', 'FlameCore', 'SpikedCollar'],
+  },
+  {
+    id: 'cyberdemon',
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+    anchorNodes: ['HornCrown', 'ChestReactor', 'RocketCannon', 'CyberLeg'],
+  },
+  {
+    id: 'adam_smasher',
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+    anchorNodes: ['OpticHead', 'BallisticTorso', 'MissilePod', 'AutocannonArm'],
+  },
 ];
 
 const LIMITS = {

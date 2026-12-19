@@ -26,6 +26,7 @@ import {
   type CloudSavePayload,
 } from './cloudSaveLogic';
 import { defaultNicknameFromUser } from './leaderboardLogic';
+import { readCachedJson, writeCachedJson } from './safeStorage';
 
 const VECTORMON_SAVE_KEY = 'strikevector_vectormon_save_v1';
 const VS_SAVE_KEY = 'strikevector_vampire_survivors_v1';
@@ -76,23 +77,11 @@ export interface CloudSaveSyncResult {
 }
 
 function readJsonStorage<T>(key: string): T | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
+  return readCachedJson<T>(key);
 }
 
 function writeJsonStorage(key: string, value: unknown): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors
-  }
+  writeCachedJson(key, value);
 }
 
 export function loadCloudSaveMeta(): CloudSaveMeta | null {

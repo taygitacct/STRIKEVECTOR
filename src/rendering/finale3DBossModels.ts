@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import type { Finale3DBossId, Finale3DClipName } from './finale3DBossManifest';
+import {
+  createBrushedArmorTextures,
+  createCausticRippleTextures,
+  createContactShadowMesh,
+  createGloveWeaveTextures,
+  createOrbitalParticleHalo,
+} from './finale3DTextures';
+import {
+  buildAdamSmasherRig,
+  buildArtoriasRig,
+  buildBowserRig,
+  buildCyberdemonRig,
+} from './finale3DBossModelsExtra';
 
 export interface ProceduralBossRig {
   id: Finale3DBossId;
@@ -25,7 +38,7 @@ export interface ProceduralBossRig {
 
 const _colorTmp = new THREE.Color();
 
-function trackMaterial(
+export function trackMaterial(
   list: THREE.MeshStandardMaterial[],
   base: Array<{ color: number; intensity: number }>,
   mat: THREE.MeshStandardMaterial,
@@ -35,7 +48,7 @@ function trackMaterial(
   return mat;
 }
 
-function applyFlashAndDamage(
+export function applyFlashAndDamage(
   rig: Pick<ProceduralBossRig, 'flashMaterials' | 'baseEmissive'>,
   hitFlash: boolean,
   hpRatio: number,
@@ -102,15 +115,20 @@ function buildMasterHandRig(): ProceduralBossRig {
   const flashMaterials: THREE.MeshStandardMaterial[] = [];
   const baseEmissive: Array<{ color: number; intensity: number }> = [];
 
+  const gloveTex = createGloveWeaveTextures(256);
   const gloveMat = trackMaterial(
     flashMaterials,
     baseEmissive,
     new THREE.MeshPhysicalMaterial({
-      color: 0xf4f6fb,
-      roughness: 0.42,
+      color: 0xffffff,
+      map: gloveTex.map,
+      roughnessMap: gloveTex.roughnessMap,
+      normalMap: gloveTex.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughness: 0.44,
       metalness: 0.04,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.45,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.42,
       emissive: 0x312e81,
       emissiveIntensity: 0.08,
     }),
@@ -304,6 +322,17 @@ function buildMasterHandRig(): ProceduralBossRig {
   sigilRing.add(innerHalo);
   palmPivot.add(sigilRing);
 
+  const mhHalo = createOrbitalParticleHalo({
+    count: 34,
+    colorHex: 0xc084fc,
+    radius: 1.25,
+    height: 2.8,
+    size: 0.14,
+    riseSpeed: 0.36,
+    seed: 109,
+  });
+  root.add(mhHalo.points);
+
   let targetPitch = 0;
   let targetRoll = 0;
   let targetLift = 0;
@@ -381,6 +410,7 @@ function buildMasterHandRig(): ProceduralBossRig {
         dt,
       );
       sigilRing.rotation.z += dt * (clip === 'windup' || clip === 'attack' ? 2.4 : 0.7);
+      mhHalo.update(dt, elapsed, hpRatio < 0.5 ? (0.5 - hpRatio) * 2 : 0);
       applyFlashAndDamage(this, hitFlash, hpRatio, elapsed);
     },
     dispose() {
@@ -400,17 +430,21 @@ function buildChaosZeroRig(): ProceduralBossRig {
   const flashMaterials: THREE.MeshStandardMaterial[] = [];
   const baseEmissive: Array<{ color: number; intensity: number }> = [];
 
+  const causticTex = createCausticRippleTextures(256);
   const gelMat = trackMaterial(
     flashMaterials,
     baseEmissive,
     new THREE.MeshPhysicalMaterial({
       color: 0x0ea5e9,
+      roughnessMap: causticTex.roughnessMap,
+      normalMap: causticTex.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.14,
       metalness: 0.08,
       clearcoat: 1.0,
       clearcoatRoughness: 0.08,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.8,
       depthWrite: false,
       emissive: 0x0369a1,
       emissiveIntensity: 0.45,
@@ -545,6 +579,17 @@ function buildChaosZeroRig(): ProceduralBossRig {
   auraRing.add(ring2);
   bodyPivot.add(auraRing);
 
+  const czHalo = createOrbitalParticleHalo({
+    count: 44,
+    colorHex: 0x67e8f9,
+    radius: 1.02,
+    height: 2.85,
+    size: 0.15,
+    riseSpeed: 0.45,
+    seed: 119,
+  });
+  root.add(czHalo.points);
+
   let curYaw = 0;
 
   return {
@@ -592,6 +637,9 @@ function buildChaosZeroRig(): ProceduralBossRig {
       const pulse = 1 + Math.sin(elapsed * 5.2) * 0.11;
       coreGroup.scale.setScalar(pulse);
       auraRing.rotation.y += dt * (clip === 'attack' || clip === 'windup' ? 2.8 : 1.0);
+      causticTex.normalMap.offset.y = (elapsed * 0.18) % 1;
+      causticTex.roughnessMap.offset.y = (elapsed * 0.18) % 1;
+      czHalo.update(dt, elapsed, hpRatio < 0.5 ? (0.5 - hpRatio) * 2 : 0);
       applyFlashAndDamage(this, hitFlash, hpRatio, elapsed);
     },
     dispose() {
@@ -611,17 +659,30 @@ function buildSoulOfCinderRig(): ProceduralBossRig {
   const flashMaterials: THREE.MeshStandardMaterial[] = [];
   const baseEmissive: Array<{ color: number; intensity: number }> = [];
 
+  const cinderTex = createBrushedArmorTextures(256, {
+    baseHex: '#334155',
+    streakAlpha: 0.22,
+    moltenVeins: true,
+    veinHex: '#ff6b1a',
+    seed: 129,
+  });
   const armorMat = trackMaterial(
     flashMaterials,
     baseEmissive,
     new THREE.MeshStandardMaterial({
-      color: 0x334155,
+      color: 0xffffff,
+      map: cinderTex.map,
+      roughnessMap: cinderTex.roughnessMap,
+      normalMap: cinderTex.normalMap,
+      emissiveMap: cinderTex.emissiveMap,
+      normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.46,
       metalness: 0.86,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.16,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.42,
     }),
   );
+  root.add(createContactShadowMesh(1.18, 0.52));
   const darkIronMat = trackMaterial(
     flashMaterials,
     baseEmissive,
@@ -782,6 +843,17 @@ function buildSoulOfCinderRig(): ProceduralBossRig {
   swordPivot.add(emberEdge);
   bodyPivot.add(swordPivot);
 
+  const socHalo = createOrbitalParticleHalo({
+    count: 48,
+    colorHex: 0xfb923c,
+    radius: 1.08,
+    height: 3.1,
+    size: 0.16,
+    riseSpeed: 0.58,
+    seed: 139,
+  });
+  root.add(socHalo.points);
+
   let curYaw = 0;
 
   return {
@@ -828,6 +900,7 @@ function buildSoulOfCinderRig(): ProceduralBossRig {
 
       capeGroup.rotation.x = 0.12 + Math.sin(elapsed * 3.4) * 0.14;
       eclipseHalo.rotation.z += dt * (clip === 'windup' || clip === 'attack' ? 2.1 : 0.65);
+      socHalo.update(dt, elapsed, hpRatio < 0.5 ? (0.5 - hpRatio) * 2 : 0);
       applyFlashAndDamage(this, hitFlash, hpRatio, elapsed);
     },
     dispose() {
@@ -844,5 +917,13 @@ export function createProceduralFinale3DBoss(id: Finale3DBossId): ProceduralBoss
       return buildChaosZeroRig();
     case 'malakor_soul_of_cinder':
       return buildSoulOfCinderRig();
+    case 'ds_artorias':
+      return buildArtoriasRig(disposeObject3DTree);
+    case 'bowser':
+      return buildBowserRig(disposeObject3DTree);
+    case 'cyberdemon':
+      return buildCyberdemonRig(disposeObject3DTree);
+    case 'adam_smasher':
+      return buildAdamSmasherRig(disposeObject3DTree);
   }
 }

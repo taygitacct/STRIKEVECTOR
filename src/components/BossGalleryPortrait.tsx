@@ -1,12 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BossCatalogEntry } from '../game/bossCatalog';
 import { getBossPortraitPainting } from '../game/bossPortraits';
+import {
+  buildBossRigAppearance,
+  createSettledRig,
+  drawRigToCanvas,
+} from '../rendering/canvas2dRigAdapter';
 
 interface BossGalleryPortraitProps {
   entry: BossCatalogEntry;
   className?: string;
-  /** Subtle scale zoom for enlarged inspection view */
+  /** Subtle live breathing animation & higher resolution for enlarged inspection view */
   enlarged?: boolean;
+  /** Defaults to rendering the actual in-game boss asset directly in the picture frame */
+  displayMode?: 'asset' | 'painting';
 }
 
 function hashSeed(input: string): number {
@@ -22,13 +29,22 @@ function hexFromInt(num: number): string {
   return '#' + (num & 0xffffff).toString(16).padStart(6, '0');
 }
 
-function mixDark(hex: string, factor: number): string {
+function mixDark(hex: string, factor: number, alpha = 1): string {
   const clean = hex.replace('#', '');
-  const n = Number.parseInt(clean.length === 6 ? clean : '334155', 16);
+  const normalized =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.length === 6
+        ? clean
+        : '334155';
+  const n = Number.parseInt(normalized, 16);
   const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * factor)));
   const g = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * factor)));
   const b = Math.max(0, Math.min(255, Math.round((n & 255) * factor)));
-  return `rgb(${r}, ${g}, ${b})`;
+  return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 type BackdropMotif =
@@ -42,16 +58,6 @@ type BackdropMotif =
   | 'volcano'
   | 'sunburst'
   | 'aurora';
-
-type SilhouetteKind =
-  | 'crowned'
-  | 'horned'
-  | 'knight'
-  | 'juggernaut'
-  | 'hooded'
-  | 'winged'
-  | 'halo'
-  | 'monarch';
 
 function pickMotif(entry: BossCatalogEntry, seed: number): BackdropMotif {
   const mode = entry.themedUniverseId;
@@ -70,60 +76,310 @@ function pickMotif(entry: BossCatalogEntry, seed: number): BackdropMotif {
   return list[seed % list.length];
 }
 
-function pickSilhouette(entry: BossCatalogEntry, seed: number): SilhouetteKind {
-  const acc = entry.creatorProfile?.accessory ?? '';
-  const nm = entry.name.toLowerCase();
-  if (/crown|king|queen|prince|lord|emperor|monarch|aizen|zeus/.test(nm) || acc.includes('crown')) return 'crowned';
-  if (/demon|devil|dragon|bowser|ridley|diavolo|beelze|trogdor|horn|oni|muzan/.test(nm) || acc.includes('horn')) return 'horned';
-  if (/knight|warden|samurai|paladin|zoro|hollow|artorias|watcher|hunter/.test(nm)) return 'knight';
-  if (/smasher|mech|robot|golem|raam|tartarus|eggman|cyber|titan|hulk/.test(nm)) return 'juggernaut';
-  if (/reaper|ghost|shadow|hood|assassin|friede|grimm|gael/.test(nm)) return 'hooded';
-  if (/angel|wing|radiance|seraph|valk|mori|gura/.test(nm) || acc.includes('wing')) return 'winged';
-  if (/god|saint|celestial|astral|master hand|beerus|whis/.test(nm) || entry.kind === 'easter_egg') return 'halo';
-  const list: SilhouetteKind[] = ['monarch', 'crowned', 'knight', 'hooded', 'horned', 'winged'];
-  return list[seed % list.length];
+function drawFrameBackdrop(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  entry: BossCatalogEntry,
+  seed: number,
+  isPaperCutout: boolean,
+): void {
+  const primaryHex = hexFromInt(entry.primaryColor);
+  const glowHex = entry.accentHex || hexFromInt(entry.glowColor);
+  const motif = pickMotif(entry, seed);
+
+  // Matte archival backdrop (warmer construction-paper sky for South Park, chiaroscuro for others)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  if (isPaperCutout) {
+    bgGrad.addColorStop(0, '#1e293b');
+    bgGrad.addColorStop(0.58, '#2b3648');
+    bgGrad.addColorStop(1, '#1f262e');
+  } else {
+    bgGrad.addColorStop(0, '#0a0a0f');
+    bgGrad.addColorStop(0.52, mixDark(primaryHex, 0.24));
+    bgGrad.addColorStop(1, '#08080c');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Soft overhead museum spotlight (skip intense glow on matte paper cutouts)
+  const spot = ctx.createRadialGradient(w * 0.5, h * 0.24, 10, w * 0.5, h * 0.42, w * 0.85);
+  spot.addColorStop(0, isPaperCutout ? 'rgba(241,245,249,0.14)' : mixDark(glowHex, 1, 0.18));
+  spot.addColorStop(0.55, isPaperCutout ? 'rgba(148,163,184,0.05)' : mixDark(primaryHex, 0.35, 0.25));
+  spot.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle universe architectural motif
+  ctx.save();
+  ctx.strokeStyle = glowHex;
+  ctx.fillStyle = glowHex;
+  if (motif === 'cathedral') {
+    ctx.globalAlpha = 0.16;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(55, h);
+    ctx.lineTo(55, 165);
+    ctx.quadraticCurveTo(150, 42, 245, 165);
+    ctx.lineTo(245, h);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(150, 114, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(150, 80);
+    ctx.lineTo(150, 148);
+    ctx.moveTo(116, 114);
+    ctx.lineTo(184, 114);
+    ctx.stroke();
+  } else if (motif === 'mountain') {
+    // Crisp matte snowy peaks echoing South Park town backdrop
+    ctx.globalAlpha = 0.86;
+    ctx.fillStyle = '#181e29';
+    ctx.beginPath();
+    ctx.moveTo(-10, 326);
+    ctx.lineTo(82, 128);
+    ctx.lineTo(175, 326);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(118, 336);
+    ctx.lineTo(216, 114);
+    ctx.lineTo(315, 336);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.moveTo(82, 128);
+    ctx.lineTo(56, 184);
+    ctx.lineTo(82, 172);
+    ctx.lineTo(106, 186);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(216, 114);
+    ctx.lineTo(188, 174);
+    ctx.lineTo(216, 162);
+    ctx.lineTo(242, 176);
+    ctx.closePath();
+    ctx.fill();
+    // Matte snowy ground plane
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#252e3a';
+    ctx.fillRect(0, 316, w, h - 316);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 316, w, 2);
+  } else if (motif === 'shrine') {
+    ctx.globalAlpha = 0.14;
+    ctx.beginPath();
+    ctx.arc(150, 124, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = '#0c0a09';
+    ctx.fillRect(42, 102, 216, 12);
+    ctx.fillRect(66, 128, 168, 8);
+    ctx.fillRect(78, 114, 12, h);
+    ctx.fillRect(210, 114, 12, h);
+  } else if (motif === 'cyber') {
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(14, 118, 38, h);
+    ctx.fillRect(60, 74, 42, h);
+    ctx.fillRect(198, 66, 44, h);
+    ctx.fillRect(248, 132, 38, h);
+    ctx.globalAlpha = 0.13;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i += 1) {
+      const yy = 248 + i * 30;
+      ctx.beginPath();
+      ctx.moveTo(0, yy);
+      ctx.lineTo(w, yy);
+      ctx.stroke();
+    }
+  } else if (motif === 'grid') {
+    ctx.globalAlpha = 0.14;
+    ctx.lineWidth = 1;
+    for (let x = 40; x < w; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 60; y < h; y += 60) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+  } else if (motif === 'volcano') {
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = '#0d0808';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    ctx.lineTo(86, 182);
+    ctx.lineTo(150, 240);
+    ctx.lineTo(222, 168);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = glowHex;
+    ctx.beginPath();
+    ctx.moveTo(120, h);
+    ctx.quadraticCurveTo(150, 286, 180, h);
+    ctx.fill();
+  } else if (motif === 'ocean') {
+    ctx.globalAlpha = 0.14;
+    ctx.beginPath();
+    ctx.arc(150, 146, 70, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.84;
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.moveTo(0, 294);
+    ctx.quadraticCurveTo(75, 278, 150, 294);
+    ctx.quadraticCurveTo(225, 310, w, 294);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.globalAlpha = 0.12;
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 12; i += 1) {
+      const ang = (i * Math.PI * 2) / 12;
+      ctx.beginPath();
+      ctx.moveTo(150, 152);
+      ctx.lineTo(150 + Math.cos(ang) * 200, 152 + Math.sin(ang) * 200);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(150, 152, 74, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Floor horizon & pedestal ground shadow under boss feet
+  if (!isPaperCutout) {
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillRect(0, 322, w, h - 322);
+    ctx.fillStyle = mixDark(glowHex, 1, 0.2);
+    ctx.fillRect(28, 322, w - 56, 1.5);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, 330, 62, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawFrameChrome(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  entry: BossCatalogEntry,
+  isPaperCutout: boolean,
+): void {
+  const glowHex = entry.accentHex || hexFromInt(entry.glowColor);
+  // Subtle dark museum vignette around corners
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.34, w * 0.5, h * 0.5, h * 0.68);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, isPaperCutout ? 'rgba(0,0,0,0.34)' : 'rgba(0,0,0,0.68)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  // Inner archival pinstripe border
+  ctx.strokeStyle = isPaperCutout ? 'rgba(203,213,225,0.22)' : mixDark(glowHex, 1, 0.22);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(8.5, 8.5, w - 17, h - 17);
 }
 
 /**
- * Renders either the commissioned bespoke oil painting for a boss (when available)
- * or a richly layered, deterministic archival museum illustration plate matching
- * that boss's real colors, universe architecture, and archetype silhouette.
+ * Displays the actual in-game boss asset rendered via `src/game/rig.ts` inside
+ * a framed museum plate (`3:4` aspect). Optionally switches to the commissioned
+ * oil painting when `displayMode="painting"` is selected in the detail view.
  */
 export function BossGalleryPortrait({
   entry,
   className = '',
   enlarged = false,
+  displayMode = 'asset',
 }: BossGalleryPortraitProps) {
   const painting = getBossPortraitPainting(entry.id);
   const [imgFailed, setImgFailed] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const seed = useMemo(() => hashSeed(entry.id + ':' + entry.name), [entry.id, entry.name]);
-  const primaryHex = useMemo(() => hexFromInt(entry.primaryColor), [entry.primaryColor]);
-  const glowHex = useMemo(() => entry.accentHex || hexFromInt(entry.glowColor), [entry.accentHex, entry.glowColor]);
-  const motif = useMemo(() => pickMotif(entry, seed), [entry, seed]);
-  const silhouette = useMemo(() => pickSilhouette(entry, seed >> 3), [entry, seed]);
+  const showPainting = displayMode === 'painting' && Boolean(painting) && !imgFailed;
 
-  // Deterministic atmospheric particles
-  const particles = useMemo(() => {
-    const out: { cx: number; cy: number; r: number; o: number }[] = [];
-    let s = seed;
-    const next = () => {
-      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-      return s / 0xffffffff;
-    };
-    const count = enlarged ? 24 : 16;
-    for (let i = 0; i < count; i += 1) {
-      out.push({
-        cx: 18 + next() * 264,
-        cy: 22 + next() * 356,
-        r: 1.1 + next() * 2.6,
-        o: 0.25 + next() * 0.55,
+  useEffect(() => {
+    if (showPainting) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = 300;
+    const H = 400;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const pixelScale = enlarged ? Math.max(1.5, dpr) : Math.max(1, Math.min(1.5, dpr));
+    const targetW = Math.round(W * pixelScale);
+    const targetH = Math.round(H * pixelScale);
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
+
+    const isPaperCutout = Boolean(entry.southParkSpec);
+    const rigScale = enlarged ? 2.48 : 2.32;
+    const appearance = buildBossRigAppearance(entry, rigScale, false);
+    const feetX = W * 0.5;
+    const feetY = 328;
+    const startPhase = (seed % 1000) / 160;
+    const rig = createSettledRig(feetX, feetY, 1, appearance, 'idle', startPhase);
+
+    const renderFrame = (timeSec: number, dt: number) => {
+      ctx.save();
+      ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      drawFrameBackdrop(ctx, W, H, entry, seed, isPaperCutout);
+      drawRigToCanvas(ctx, {
+        rig,
+        x: feetX,
+        y: feetY,
+        facing: 1,
+        action: 'idle',
+        actionProgress: 0.5,
+        runPhase: 0,
+        vy: 0,
+        time: timeSec,
+        dt,
+        appearance,
+        glowAlpha: isPaperCutout ? 0 : 0.34,
       });
-    }
-    return out;
-  }, [seed, enlarged]);
+      drawFrameChrome(ctx, W, H, entry, isPaperCutout);
+      ctx.restore();
+    };
 
-  if (painting && !imgFailed) {
+    // Draw initial crisp frame immediately
+    renderFrame(startPhase, 0.016);
+
+    // Only animate the single enlarged detail exhibit to keep gallery wall at 60fps
+    if (!enlarged) return;
+
+    let raf = 0;
+    let lastMs = performance.now();
+    let elapsed = startPhase;
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+      lastMs = now;
+      elapsed += dt;
+      renderFrame(elapsed, dt);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [entry, seed, enlarged, showPainting]);
+
+  if (showPainting && painting) {
     return (
       <div className={`relative aspect-[3/4] w-full overflow-hidden bg-stone-950 ${className}`}>
         <img
@@ -142,313 +398,14 @@ export function BossGalleryPortrait({
     );
   }
 
-  const deepBg = mixDark(primaryHex, 0.22);
-  const midBg = mixDark(primaryHex, 0.42);
-  const darkRim = mixDark(glowHex, 0.28);
-  const gradId = `bp_bg_${seed.toString(16)}`;
-  const spotId = `bp_spot_${seed.toString(16)}`;
-  const auraId = `bp_aura_${seed.toString(16)}`;
-  const vigId = `bp_vig_${seed.toString(16)}`;
-  const eyeColor = glowHex;
-  const eyeSpacing = silhouette === 'juggernaut' ? 14 : 11;
-  const eyeY = silhouette === 'juggernaut' ? 146 : silhouette === 'horned' ? 142 : 144;
-
   return (
     <div className={`relative aspect-[3/4] w-full overflow-hidden bg-stone-950 ${className}`}>
-      <svg
-        viewBox="0 0 300 400"
+      <canvas
+        ref={canvasRef}
         role="img"
-        aria-label={`Archival museum illustration plate of ${entry.name}`}
+        aria-label={`In-game boss asset of ${entry.name}`}
         className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#09090b" />
-            <stop offset="45%" stopColor={deepBg} />
-            <stop offset="100%" stopColor="#070709" />
-          </linearGradient>
-          <radialGradient id={spotId} cx="50%" cy="18%" r="72%">
-            <stop offset="0%" stopColor={glowHex} stopOpacity="0.34" />
-            <stop offset="45%" stopColor={midBg} stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id={auraId} cx="50%" cy="46%" r="36%">
-            <stop offset="0%" stopColor={glowHex} stopOpacity="0.52" />
-            <stop offset="55%" stopColor={primaryHex} stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id={vigId} cx="50%" cy="50%" r="68%">
-            <stop offset="58%" stopColor="#000000" stopOpacity="0" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.82" />
-          </radialGradient>
-        </defs>
-
-        {/* Base chiaroscuro oil canvas */}
-        <rect width="300" height="400" fill={`url(#${gradId})`} />
-        <rect width="300" height="400" fill={`url(#${spotId})`} />
-
-        {/* Architectural mode motif */}
-        {motif === 'cathedral' && (
-          <g fill="none" stroke={glowHex} strokeOpacity="0.18" strokeWidth="1.4">
-            <path d="M55 400 V165 Q150 40 245 165 V400" />
-            <path d="M84 400 V185 Q150 86 216 185 V400" strokeOpacity="0.14" />
-            <circle cx="150" cy="112" r="36" strokeOpacity="0.22" />
-            <circle cx="150" cy="112" r="22" strokeOpacity="0.14" />
-            <line x1="150" y1="76" x2="150" y2="148" />
-            <line x1="114" y1="112" x2="186" y2="112" />
-            <line x1="125" y1="87" x2="175" y2="137" />
-            <line x1="175" y1="87" x2="125" y2="137" />
-          </g>
-        )}
-
-        {motif === 'shrine' && (
-          <g>
-            <circle cx="150" cy="120" r="66" fill={glowHex} fillOpacity="0.14" />
-            <rect x="42" y="102" width="216" height="12" rx="2" fill="#0c0a09" fillOpacity="0.85" stroke={glowHex} strokeOpacity="0.22" />
-            <rect x="64" y="128" width="172" height="8" rx="1" fill="#0c0a09" fillOpacity="0.85" />
-            <rect x="78" y="114" width="12" height="286" fill="#0c0a09" fillOpacity="0.72" />
-            <rect x="210" y="114" width="12" height="286" fill="#0c0a09" fillOpacity="0.72" />
-          </g>
-        )}
-
-        {motif === 'cyber' && (
-          <g>
-            <rect x="16" y="118" width="38" height="282" fill="#09090b" fillOpacity="0.8" />
-            <rect x="62" y="76" width="44" height="324" fill="#0c0a0f" fillOpacity="0.7" />
-            <rect x="196" y="64" width="46" height="336" fill="#0c0a0f" fillOpacity="0.72" />
-            <rect x="248" y="132" width="40" height="268" fill="#09090b" fillOpacity="0.82" />
-            {[0, 1, 2, 3, 4].map((i) => (
-              <line
-                key={i}
-                x1={0}
-                y1={240 + i * 32}
-                x2={300}
-                y2={240 + i * 32}
-                stroke={glowHex}
-                strokeOpacity={0.14}
-                strokeWidth="1"
-              />
-            ))}
-          </g>
-        )}
-
-        {motif === 'grid' && (
-          <g stroke={glowHex} strokeOpacity="0.16" strokeWidth="1">
-            {[40, 80, 120, 160, 200, 240, 280].map((x) => (
-              <line key={x} x1={x} y1={0} x2={x} y2={400} strokeDasharray="6 10" />
-            ))}
-            {[60, 120, 180, 240, 300, 360].map((y) => (
-              <line key={y} x1={0} y1={y} x2={300} y2={y} strokeOpacity="0.09" />
-            ))}
-          </g>
-        )}
-
-        {motif === 'mountain' && (
-          <g>
-            <polygon points="-10,330 85,120 175,330" fill="#18181b" fillOpacity="0.78" />
-            <polygon points="85,120 62,175 85,164 106,178" fill="#e7e5e4" fillOpacity="0.35" />
-            <polygon points="115,340 218,108 320,340" fill="#141418" fillOpacity="0.85" />
-            <polygon points="218,108 190,170 218,158 244,174" fill="#e7e5e4" fillOpacity="0.3" />
-          </g>
-        )}
-
-        {motif === 'volcano' && (
-          <g>
-            <polygon points="0,400 90,180 150,240 220,165 300,400" fill="#0d0808" fillOpacity="0.78" />
-            <path d="M120 400 Q150 280 180 400" fill={glowHex} fillOpacity="0.22" />
-            <path d="M22 390 Q95 290 135 400" fill="none" stroke={glowHex} strokeOpacity="0.28" strokeWidth="2" />
-          </g>
-        )}
-
-        {motif === 'ocean' && (
-          <g>
-            <circle cx="150" cy="145" r="74" fill={glowHex} fillOpacity="0.16" />
-            <path d="M0 285 Q75 268 150 285 T300 285 V400 H0 Z" fill="#090c14" fillOpacity="0.82" />
-            <path d="M0 315 Q75 298 150 315 T300 315" fill="none" stroke={glowHex} strokeOpacity="0.26" strokeWidth="1.5" />
-            <path d="M0 345 Q75 330 150 345 T300 345" fill="none" stroke={glowHex} strokeOpacity="0.16" strokeWidth="1" />
-          </g>
-        )}
-
-        {(motif === 'sunburst' || motif === 'citadel' || motif === 'aurora') && (
-          <g stroke={glowHex} strokeOpacity="0.14" strokeWidth="1.5">
-            {[...Array(12)].map((_, i) => {
-              const ang = (i * Math.PI * 2) / 12;
-              return (
-                <line
-                  key={i}
-                  x1="150"
-                  y1="148"
-                  x2={150 + Math.cos(ang) * 210}
-                  y2={148 + Math.sin(ang) * 210}
-                />
-              );
-            })}
-            <circle cx="150" cy="148" r="76" fill="none" strokeOpacity="0.24" />
-            <circle cx="150" cy="148" r="56" fill="none" strokeOpacity="0.16" strokeDasharray="4 6" />
-          </g>
-        )}
-
-        {/* Backlight aura */}
-        <ellipse cx="150" cy="176" rx="115" ry="125" fill={`url(#${auraId})`} />
-
-        {/* Silhouette wings / halo behind torso */}
-        {silhouette === 'winged' && (
-          <g fill="#0c0a0d" stroke={glowHex} strokeOpacity="0.45" strokeWidth="1.4">
-            <path d="M150 190 C90 120 34 118 22 178 C54 176 74 198 62 246 C94 228 118 228 142 252 Z" />
-            <path d="M150 190 C210 120 266 118 278 178 C246 176 226 198 238 246 C206 228 182 228 158 252 Z" />
-          </g>
-        )}
-
-        {silhouette === 'halo' && (
-          <g fill="none" stroke={glowHex} strokeOpacity="0.65">
-            <circle cx="150" cy="132" r="54" strokeWidth="2.5" />
-            <circle cx="150" cy="132" r="64" strokeWidth="1" strokeDasharray="5 7" strokeOpacity="0.45" />
-          </g>
-        )}
-
-        {/* Heroic figure bust & draped mantle */}
-        <g>
-          {/* Broad cloak / shoulders */}
-          <path
-            d={
-              silhouette === 'juggernaut'
-                ? 'M42 400 L56 218 L108 182 L150 196 L192 182 L244 218 L258 400 Z'
-                : 'M46 400 Q62 254 102 204 L150 220 L198 204 Q238 254 254 400 Z'
-            }
-            fill="#0b0b0f"
-            stroke={glowHex}
-            strokeOpacity="0.42"
-            strokeWidth="1.6"
-          />
-          {/* Inner mantle folds */}
-          <path
-            d="M84 400 L114 214 L150 246 L186 214 L216 400 Z"
-            fill={darkRim}
-            fillOpacity="0.58"
-          />
-          {/* Shoulder pauldrons */}
-          <path
-            d="M66 244 Q88 192 126 206 L112 246 Z"
-            fill="#141418"
-            stroke={glowHex}
-            strokeOpacity="0.55"
-            strokeWidth="1.3"
-          />
-          <path
-            d="M234 244 Q212 192 174 206 L188 246 Z"
-            fill="#141418"
-            stroke={glowHex}
-            strokeOpacity="0.55"
-            strokeWidth="1.3"
-          />
-
-          {/* Chest emblem / relic diamond */}
-          <polygon
-            points="150,240 166,264 150,290 134,264"
-            fill={glowHex}
-            fillOpacity="0.22"
-            stroke={glowHex}
-            strokeOpacity="0.72"
-            strokeWidth="1.4"
-          />
-          <polygon points="150,250 158,264 150,278 142,264" fill={glowHex} fillOpacity="0.65" />
-
-          {/* Head / helm / hood */}
-          <ellipse cx="150" cy="146" rx={silhouette === 'juggernaut' ? 36 : 29} ry="34" fill="#0b0a0f" stroke={glowHex} strokeOpacity="0.52" strokeWidth="1.6" />
-
-          {silhouette === 'hooded' && (
-            <path
-              d="M104 198 L120 112 Q150 76 180 112 L196 198 L174 176 Q150 186 126 176 Z"
-              fill="#0d0c10"
-              stroke={glowHex}
-              strokeOpacity="0.45"
-              strokeWidth="1.5"
-            />
-          )}
-
-          {silhouette === 'crowned' && (
-            <path
-              d="M118 124 L112 88 L134 106 L150 72 L166 106 L188 88 L182 124 Z"
-              fill="#171412"
-              stroke={glowHex}
-              strokeOpacity="0.88"
-              strokeWidth="1.6"
-            />
-          )}
-
-          {silhouette === 'horned' && (
-            <g fill="#161314" stroke={glowHex} strokeOpacity="0.78" strokeWidth="1.6">
-              <path d="M126 124 Q94 94 96 54 Q112 86 138 112 Z" />
-              <path d="M174 124 Q206 94 204 54 Q188 86 162 112 Z" />
-            </g>
-          )}
-
-          {silhouette === 'knight' && (
-            <g>
-              <path
-                d="M122 146 V108 Q150 86 178 108 V146 L150 176 Z"
-                fill="#141418"
-                stroke={glowHex}
-                strokeOpacity="0.65"
-                strokeWidth="1.4"
-              />
-              <line x1="150" y1="92" x2="150" y2="174" stroke={glowHex} strokeOpacity="0.35" strokeWidth="1.2" />
-            </g>
-          )}
-
-          {silhouette === 'monarch' && (
-            <path
-              d="M104 172 Q150 112 196 172 L182 184 Q150 144 118 184 Z"
-              fill="#161318"
-              stroke={glowHex}
-              strokeOpacity="0.48"
-              strokeWidth="1.2"
-            />
-          )}
-
-          {/* Piercing chiaroscuro eyes */}
-          <ellipse cx={150 - eyeSpacing} cy={eyeY} rx="5.2" ry="2.2" fill={eyeColor} />
-          <ellipse cx={150 + eyeSpacing} cy={eyeY} rx="5.2" ry="2.2" fill={eyeColor} />
-          <circle cx={150 - eyeSpacing} cy={eyeY} r="1.4" fill="#ffffff" />
-          <circle cx={150 + eyeSpacing} cy={eyeY} r="1.4" fill="#ffffff" />
-
-          {/* Diagonal heroic blade / staff glint */}
-          <line
-            x1="232"
-            y1="96"
-            x2="94"
-            y2="380"
-            stroke={glowHex}
-            strokeOpacity="0.36"
-            strokeWidth={silhouette === 'knight' ? 4 : 2.2}
-            strokeLinecap="round"
-          />
-          <line
-            x1="232"
-            y1="96"
-            x2="94"
-            y2="380"
-            stroke="#ffffff"
-            strokeOpacity="0.22"
-            strokeWidth="0.9"
-            strokeLinecap="round"
-          />
-        </g>
-
-        {/* Atmospheric embers / dust motes */}
-        <g>
-          {particles.map((p, idx) => (
-            <circle key={idx} cx={p.cx} cy={p.cy} r={p.r} fill={glowHex} fillOpacity={p.o} />
-          ))}
-        </g>
-
-        {/* Museum spotlight cone & dark vignette */}
-        <polygon points="90,0 210,0 290,400 10,400" fill="#fef3c7" fillOpacity="0.035" />
-        <rect width="300" height="400" fill={`url(#${vigId})`} />
-
-        {/* Subtle inner archival plate pinstripe */}
-        <rect x="8" y="8" width="284" height="384" fill="none" stroke={glowHex} strokeOpacity="0.22" strokeWidth="1" />
-      </svg>
+      />
     </div>
   );
 }

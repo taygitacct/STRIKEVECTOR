@@ -1,23 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const FLAGSHIP_IDS = [
-  'player_hero',
-  'ironmouse',
-  'vaelor',
-  'trogdor',
-  'adam_smasher',
-  'sukuna',
-  'cyberdemon',
-  'shoe0nhead',
-  'artorias',
-  'bowser',
-  'malakor_soul_of_cinder',
-  'master_hand',
-  'chaos_zero',
-  'arena_brazier_kit',
-  'arena_pillar_kit',
-];
+const manifestPath = path.resolve(process.cwd(), 'src', 'rendering', 'entityAtlasManifest.ts');
+const manifestText = fs.readFileSync(manifestPath, 'utf8');
+const FLAGSHIP_IDS = [...manifestText.matchAll(/assetPath:\s*'\.\/assets\/entities\/([^']+)'/g)].map(
+  (m) => m[1],
+);
+if (FLAGSHIP_IDS.length === 0) {
+  console.error('Could not parse flagship atlas IDs from entityAtlasManifest.ts');
+  process.exit(1);
+}
 
 const root = path.resolve(process.cwd(), 'public', 'assets', 'entities');
 let baked = 0;

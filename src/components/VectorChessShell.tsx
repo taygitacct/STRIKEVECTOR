@@ -20,7 +20,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngine } from '../game/audio';
+import { getBossCatalogEntry } from '../game/bossCatalog';
 import { getBossThemeTrack } from '../game/musicTracks';
+import type { FighterAction } from '../game/types';
+import { RigCache, drawRigToCanvas } from '../rendering/canvas2dRigAdapter';
 import {
   BENCH_SLOTS,
   BOARD_COLS,
@@ -210,6 +213,7 @@ export function VectorChessShell({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const rigCacheRef = useRef<RigCache>(new RigCache());
   const sizeRef = useRef<{ w: number; h: number }>({ w: 960, h: 460 });
   const boardMetricsRef = useRef<{ ox: number; oy: number; cellW: number; cellH: number }>({
     ox: 40,
@@ -337,79 +341,128 @@ export function VectorChessShell({
         star: 1 | 2 | 3;
         team: 'player' | 'enemy';
         hpRatio: number;
+        bossId: string;
+        rigKey: string;
         shieldRatio: number;
         manaRatio: number;
         hitFlash: number;
         specialFlash: number;
         faintProgress: number;
         selected: boolean;
+        attacking?: boolean;
+        timeSec: number;
+        dt: number;
       },
     ) => {
       const alpha = Math.max(0, 1 - opts.faintProgress);
       if (alpha <= 0.02) return;
       ctx.save();
       ctx.globalAlpha = alpha;
-      const scale = (opts.star === 3 ? 1.18 : opts.star === 2 ? 1.09 : 1) * (1 - opts.faintProgress * 0.35);
+      const starMul = opts.star === 3 ? 1.18 : opts.star === 2 ? 1.09 : 1;
+      const scale = starMul * (1 - opts.faintProgress * 0.35);
       const r = radius * scale;
 
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      const entry = getBossCatalogEntry(opts.bossId);
+      const isPaperCutout = Boolean(entry?.southParkSpec);
+
+      // Ground contact shadow + team base ring
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + r * 0.78, r * 0.9, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + r * 0.72, r * 0.92, r * 0.28, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Team ring + selection pulse
-      if (opts.selected || opts.specialFlash > 0) {
-        ctx.strokeStyle = opts.specialFlash > 0 ? '#fde047' : '#38bdf8';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // Main circular token body
-      const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.12, cx, cy, r);
-      const baseHex = opts.hitFlash > 0 ? '#ffffff' : colorToHex(opts.primaryColor);
-      grad.addColorStop(0, opts.hitFlash > 0 ? '#fef9c3' : opts.accentHex);
-      grad.addColorStop(0.68, baseHex);
-      grad.addColorStop(1, '#090d16');
-      ctx.fillStyle = grad;
+      ctx.strokeStyle = opts.selected
+        ? '#fde047'
+        : opts.specialFlash > 0
+          ? '#fde047'
+          : opts.team === 'player'
+            ? '#38bdf8'
+            : '#fb7185';
+      ctx.lineWidth = opts.selected || opts.specialFlash > 0 ? 3.2 : opts.star === 3 ? 2.8 : 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = opts.team === 'player' ? '#38bdf8' : '#fb7185';
-      ctx.lineWidth = opts.star === 3 ? 3.5 : opts.star === 2 ? 2.8 : 2.2;
+      ctx.ellipse(cx, cy + r * 0.7, r * 0.88, r * 0.26, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Role glyph badge top-right
-      drawRoleGlyph(ctx, opts.role, cx + r * 0.62, cy - r * 0.56, Math.max(7, r * 0.25), '#f8fafc');
+      if (entry) {
+        // Real in-game boss rig standing inside the tactical tile
+        const feetY = cy + r * 0.68;
+        const facing: 1 | -1 = opts.team === 'player' ? 1 : -1;
+        const targetRigScale = Math.max(0.62, Math.min(1.18, (radius / 32) * 0.84 * starMul));
+        const cached = rigCacheRef.current.getBossRig(
+          opts.rigKey,
+          entry,
+          cx,
+          feetY,
+          facing,
+          targetRigScale,
+          false,
+        );
+        const action: FighterAction =
+          opts.specialFlash > 0
+            ? 'special'
+            : opts.hitFlash > 0
+              ? 'hitstun'
+              : opts.attacking
+                ? 'light1'
+                : 'idle';
+        drawRigToCanvas(ctx, {
+          rig: cached.rig,
+          x: cx,
+          y: feetY,
+          facing,
+          action,
+          actionProgress: opts.attacking || opts.specialFlash > 0 ? 0.5 : 0,
+          runPhase: 0,
+          vy: 0,
+          time: opts.timeSec,
+          dt: opts.dt,
+          appearance: cached.appearance,
+          flashWhite: opts.hitFlash > 0,
+          glowAlpha: isPaperCutout ? 0 : 0.28,
+        });
+      } else {
+        // Safe fallback monogram token if a custom boss ID is missing
+        const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.12, cx, cy, r);
+        const baseHex = opts.hitFlash > 0 ? '#ffffff' : colorToHex(opts.primaryColor);
+        grad.addColorStop(0, opts.hitFlash > 0 ? '#fef9c3' : opts.accentHex);
+        grad.addColorStop(0.68, baseHex);
+        grad.addColorStop(1, '#090d16');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.82, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = opts.team === 'player' ? '#38bdf8' : '#fb7185';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
 
-      // Initials monogram inside token
-      const initials = opts.name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('');
-      ctx.fillStyle = '#0b1120';
-      ctx.font = `900 ${Math.max(12, Math.round(r * 0.52))}px ui-sans-serif, system-ui, sans-serif`;
+        const initials = opts.name
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() ?? '')
+          .join('');
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 ${Math.max(12, Math.round(r * 0.45))}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(initials || 'B', cx, cy);
+      }
+
+      // Role glyph badge top-right
+      drawRoleGlyph(ctx, opts.role, cx + r * 0.72, cy - r * 0.62, Math.max(7, r * 0.23), '#f8fafc');
+
+      // Star badges above head
+      const starsText = '★'.repeat(opts.star);
+      ctx.font = `800 ${Math.max(10, Math.round(r * 0.32))}px ui-sans-serif, system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(initials || 'B', cx + 1, cy + 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(initials || 'B', cx, cy + 1);
-
-      // Star badges above token
-      const starsText = '★'.repeat(opts.star);
-      ctx.font = `800 ${Math.max(10, Math.round(r * 0.34))}px ui-sans-serif, system-ui, sans-serif`;
       ctx.fillStyle = opts.star === 3 ? '#fde047' : opts.star === 2 ? '#e2e8f0' : '#fbbf24';
-      ctx.fillText(starsText, cx, cy - r - 11);
+      ctx.fillText(starsText, cx, cy - r - 12);
 
-      // HP + Shield + Mana bars below token
-      const bw = Math.max(46, r * 2.1);
+      // HP + Shield + Mana bars below base ring
+      const bw = Math.max(46, r * 2.05);
       const bx = cx - bw / 2;
-      const by = cy + r + 5;
+      const by = cy + r * 0.86;
       ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
       ctx.fillRect(bx - 1, by - 1, bw + 2, 10);
       ctx.fillStyle = opts.team === 'player' ? '#22c55e' : '#ef4444';
@@ -425,7 +478,7 @@ export function VectorChessShell({
       ctx.font = `700 ${Math.max(9, Math.round(radius * 0.28))}px ui-sans-serif, system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
       const shortName = opts.name.length > 13 ? `${opts.name.slice(0, 12)}…` : opts.name;
-      ctx.fillText(shortName, cx, by + 17);
+      ctx.fillText(shortName, cx, by + 16);
 
       ctx.restore();
     },
@@ -610,6 +663,8 @@ export function VectorChessShell({
           const cx = ox + (u.x + u.lungeDx * lungeAmt) * cellW;
           const cy = oy + (u.y + u.lungeDy * lungeAmt) * cellH;
           drawUnitToken(ctx, cx, cy, tokenRadius, {
+            bossId: u.bossId,
+            rigKey: `battle:${u.uid}`,
             name: u.name,
             accentHex: u.accentHex,
             primaryColor: u.primaryColor,
@@ -623,6 +678,9 @@ export function VectorChessShell({
             specialFlash: u.specialFlash,
             faintProgress: u.faintProgress,
             selected: false,
+            attacking: u.lungeTimer > 0,
+            timeSec: now * 0.001,
+            dt,
           });
         }
 
@@ -684,6 +742,8 @@ export function VectorChessShell({
           const def = getChessUnitDef(u.bossId);
           if (!def) continue;
           drawUnitToken(ctx, ox + (u.col + 0.5) * cellW, oy + (u.row + 0.5) * cellH, tokenRadius, {
+            bossId: u.bossId,
+            rigKey: `prep_p:${u.uid}`,
             name: def.name,
             accentHex: def.accentHex,
             primaryColor: def.primaryColor,
@@ -697,6 +757,8 @@ export function VectorChessShell({
             specialFlash: 0,
             faintProgress: 0,
             selected: selectedUidRef.current === u.uid,
+            timeSec: now * 0.001,
+            dt,
           });
         }
 
@@ -704,6 +766,8 @@ export function VectorChessShell({
           const def = getChessUnitDef(u.bossId);
           if (!def) continue;
           drawUnitToken(ctx, ox + (u.col + 0.5) * cellW, oy + (u.row + 0.5) * cellH, tokenRadius, {
+            bossId: u.bossId,
+            rigKey: `prep_e:${u.uid}`,
             name: def.name,
             accentHex: def.accentHex,
             primaryColor: def.primaryColor,
@@ -717,6 +781,8 @@ export function VectorChessShell({
             specialFlash: 0,
             faintProgress: 0,
             selected: false,
+            timeSec: now * 0.001,
+            dt,
           });
         }
 

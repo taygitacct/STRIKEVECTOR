@@ -15,7 +15,11 @@ if (
   'serviceWorker' in navigator &&
   (window.location.protocol === 'https:' || window.location.hostname === 'localhost')
 ) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
-  });
+  window.addEventListener(
+    'load',
+    () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    },
+    { once: true },
+  );
 }

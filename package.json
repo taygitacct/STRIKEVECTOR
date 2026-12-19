@@ -18,6 +18,9 @@
     "electron:preview": "electron .",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server dist-electron release server.js",
+    "check:atlases": "node scripts/check-flagship-atlases.mjs",
+    "check:models": "node scripts/check-3d-models.mjs",
+    "check:bundle": "node scripts/check-bundle-size.mjs",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

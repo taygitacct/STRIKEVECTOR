@@ -1,10 +1,4 @@
-import { authFetch, isFirestoreConfigured } from './firebase';
-import {
-  fetchFirestoreLeaderboard,
-  fetchOrCreateFirestoreProfile,
-  saveFirestoreNickname,
-  submitRunToFirestore,
-} from './firestoreLeaderboard';
+import { isFirestoreConfigured } from './firebaseConfig';
 import type {
   LeaderboardCategory,
   PlayerProfile,
@@ -45,6 +39,7 @@ export async function fetchLeaderboardWithStatus(
   limit = 25,
 ): Promise<LeaderboardResponse> {
   if (useFirestoreBackend()) {
+    const { fetchFirestoreLeaderboard } = await import('./firestoreLeaderboard');
     const entries = await fetchFirestoreLeaderboard(category, limit);
     return {
       entries,
@@ -102,9 +97,11 @@ export async function fetchServerHealth(): Promise<{
 
 export async function fetchProfile(): Promise<PlayerProfile> {
   if (useFirestoreBackend()) {
+    const { fetchOrCreateFirestoreProfile } = await import('./firestoreLeaderboard');
     return fetchOrCreateFirestoreProfile();
   }
 
+  const { authFetch } = await import('./firebase');
   const res = await authFetch('/api/profile');
   if (!res.ok) {
     throw new Error(await parseError(res, 'Failed to load profile.'));
@@ -115,9 +112,11 @@ export async function fetchProfile(): Promise<PlayerProfile> {
 
 export async function saveNickname(nickname: string): Promise<PlayerProfile> {
   if (useFirestoreBackend()) {
+    const { saveFirestoreNickname } = await import('./firestoreLeaderboard');
     return saveFirestoreNickname(nickname);
   }
 
+  const { authFetch } = await import('./firebase');
   const res = await authFetch('/api/profile/nickname', {
     method: 'PATCH',
     body: JSON.stringify({ nickname }),
@@ -145,9 +144,11 @@ export async function submitRunToLeaderboard(
   >,
 ): Promise<{ runId: number; profile: PlayerProfile }> {
   if (useFirestoreBackend()) {
+    const { submitRunToFirestore } = await import('./firestoreLeaderboard');
     return submitRunToFirestore(summary);
   }
 
+  const { authFetch } = await import('./firebase');
   const res = await authFetch('/api/runs', {
     method: 'POST',
     body: JSON.stringify({

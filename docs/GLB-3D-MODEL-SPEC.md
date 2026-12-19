@@ -20,6 +20,10 @@ Currently registered showcase slots:
 | **Master Hand** | `public/assets/models/master_hand.glb` | `nin_boss_master_hand`, `master_hand` | `18,000` | `2.5 MB` |
 | **Chaos Zero** | `public/assets/models/chaos_zero.glb` | `sg_boss_chaos_zero`, `chaos_zero` | `22,000` | `3.0 MB` |
 | **Malakor, Soul of Cinder** | `public/assets/models/malakor_soul_of_cinder.glb` | `ds_malakor`, `malakor_soul_of_cinder` | `28,000` | `3.5 MB` |
+| **Knight Artorias** | `public/assets/models/ds_artorias.glb` | `ds_artorias`, `artorias` | `24,000` | `3.0 MB` |
+| **Bowser, King of the Koopas** | `public/assets/models/bowser.glb` | `nin_boss_bowser`, `bowser` | `24,000` | `3.0 MB` |
+| **Cyberdemon** | `public/assets/models/cyberdemon.glb` | `dm_boss_cyberdemon`, `cyberdemon` | `26,000` | `3.2 MB` |
+| **Adam Smasher** | `public/assets/models/adam_smasher.glb` | `cp_boss_smasher`, `adam_smasher` | `26,000` | `3.2 MB` |
 
 **Zero-404 Runtime Contract:**
 - Every boss already ships with a multi-part procedural Three.js 3D rig (`src/rendering/finale3DBossModels.ts`).
@@ -76,11 +80,11 @@ Name glTF animation clips **lowercase** so `Finale3DBossLayer` maps them automat
 | Clip Name | Triggered By | Loop Behavior |
 | :--- | :--- | :--- |
 | `idle` | Standing, floating, moving, fallback | Looping |
-| `windup` | `windupTimer > 0` telegraph | Play once / hold |
-| `attack` | `attack`, `attack1`, `attack2`, `heavy`, `slash`, `shoot`, `bossCombo`, `powerup` | Play once |
-| `slam` | `slam`, `bossSlam`, `ground_pound` | Play once |
+| `windup` | `windupTimer > 0` / `windup` telegraph | Play once / hold |
+| `attack` | `light1`, `light2`, `light3`, `heavy`, `special`, `riposte`, `powerup` (+ legacy `attack`, `attack1`, `attack2`, `slash`, `shoot`, `bossCombo`) | Play once |
+| `slam` | `airSlam` (+ legacy `slam`, `bossSlam`, `ground_pound`) | Play once |
 | `hitstun` | `hitstunTimer > 0` / `hitstun` | Play once |
-| `stagger` | `staggerTimer > 0` poise break | Looping / sway |
+| `stagger` | `staggerTimer > 0` / `staggered` poise break | Looping / sway |
 
 *Missing clips degrade gracefully to `idle` rather than crashing.*
 
@@ -90,6 +94,12 @@ Keeping these empty/bone names lets future VFX attach cleanly:
 - **`master_hand`:** `PalmRoot`, `WristCuff`, `IndexTip`, `SigilRing`
 - **`chaos_zero`:** `CoreBrain`, `TorsoGel`, `CrownCrest`, `AuraRing`
 - **`malakor_soul_of_cinder`:** `HelmCrown`, `ChestCore`, `CoiledSword`, `CapeRoot`
+- **`ds_artorias`:** `HelmPlume`, `ChestCuirass`, `AbyssGreatsword`, `CapeRoot`
+- **`bowser`:** `ShellRoot`, `HeadJaw`, `FlameCore`, `SpikedCollar`
+- **`cyberdemon`:** `HornCrown`, `ChestReactor`, `RocketCannon`, `CyberLeg`
+- **`adam_smasher`:** `OpticHead`, `BallisticTorso`, `MissilePod`, `AutocannonArm`
+
+*Tip: You can drag and drop any local `.glb` file directly into the **Boss Gallery → 3D / .GLB Model** viewer to preview it under STRIKEVECTOR's exact `RoomEnvironment` PBR lighting and check triangle/draw-call/material/bone/size budgets before committing.*
 
 ---
 

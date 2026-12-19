@@ -5447,9 +5447,7 @@ export const THEMED_UNIVERSES: Record<ThemedUniverseId, ThemedUniverseDef> = {
   ...THEMED_UNIVERSES_BATCH_B,
 };
 
-export function isThemedUniverseMode(mode: string): mode is ThemedUniverseId {
-  return Object.prototype.hasOwnProperty.call(THEMED_UNIVERSES, mode);
-}
+export { isThemedUniverseMode } from './themedUniverseIds';
 
 export function getThemedUniverse(id: ThemedUniverseId): ThemedUniverseDef {
   return THEMED_UNIVERSES[id];

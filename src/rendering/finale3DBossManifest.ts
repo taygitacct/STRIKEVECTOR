@@ -1,4 +1,11 @@
-export type Finale3DBossId = 'master_hand' | 'chaos_zero' | 'malakor_soul_of_cinder';
+export type Finale3DBossId =
+  | 'master_hand'
+  | 'chaos_zero'
+  | 'malakor_soul_of_cinder'
+  | 'ds_artorias'
+  | 'bowser'
+  | 'cyberdemon'
+  | 'adam_smasher';
 
 export const FINALE_3D_STANDARD_CLIPS = [
   'idle',
@@ -100,6 +107,70 @@ export const FINALE_3D_BOSS_SPECS: Readonly<Record<Finale3DBossId, Finale3DBossS
     maxTriangles: 28_000,
     maxFileSizeBytes: 3_500_000,
   },
+  ds_artorias: {
+    id: 'ds_artorias',
+    label: 'Knight Artorias',
+    matchBossIds: ['ds_artorias', 'artorias'],
+    matchNameTokens: ['artorias', 'abysswalker'],
+    modelPath: './assets/models/ds_artorias.glb',
+    baseWorldHeight: 114,
+    yOffsetUnits: 0,
+    keyColorHex: 0xbfdbfe,
+    rimColorHex: 0x8b5cf6,
+    emissiveHex: 0x6d28d9,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['HelmPlume', 'ChestCuirass', 'AbyssGreatsword', 'CapeRoot'],
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+  },
+  bowser: {
+    id: 'bowser',
+    label: 'Bowser, King of the Koopas',
+    matchBossIds: ['nin_boss_bowser', 'bowser'],
+    matchNameTokens: ['bowser', 'king_koopa'],
+    modelPath: './assets/models/bowser.glb',
+    baseWorldHeight: 118,
+    yOffsetUnits: 0,
+    keyColorHex: 0xfef3c7,
+    rimColorHex: 0xf97316,
+    emissiveHex: 0xea580c,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['ShellRoot', 'HeadJaw', 'FlameCore', 'SpikedCollar'],
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
+  },
+  cyberdemon: {
+    id: 'cyberdemon',
+    label: 'Cyberdemon',
+    matchBossIds: ['dm_boss_cyberdemon', 'cyberdemon'],
+    matchNameTokens: ['cyberdemon'],
+    modelPath: './assets/models/cyberdemon.glb',
+    baseWorldHeight: 122,
+    yOffsetUnits: 0,
+    keyColorHex: 0xfecaca,
+    rimColorHex: 0xef4444,
+    emissiveHex: 0xf97316,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['HornCrown', 'ChestReactor', 'RocketCannon', 'CyberLeg'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
+  adam_smasher: {
+    id: 'adam_smasher',
+    label: 'Adam Smasher',
+    matchBossIds: ['cp_boss_smasher', 'adam_smasher'],
+    matchNameTokens: ['adam_smasher', 'smasher'],
+    modelPath: './assets/models/adam_smasher.glb',
+    baseWorldHeight: 116,
+    yOffsetUnits: 0,
+    keyColorHex: 0xe2e8f0,
+    rimColorHex: 0xf43f5e,
+    emissiveHex: 0xef4444,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['OpticHead', 'BallisticTorso', 'MissilePod', 'AutocannonArm'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
 };
 
 export const FINALE_3D_BOSS_LIST: readonly Finale3DBossSpec[] = Object.values(FINALE_3D_BOSS_SPECS);
@@ -161,24 +232,31 @@ export function resolveActiveFinale3DBoss(
   return matchFinale3DBossId(input.bossId, input.bossName);
 }
 
-/** Maps authoritative 2D FighterAction names onto standardized `.glb` clip names. */
+/** Maps authoritative 2D FighterAction names (plus legacy aliases) onto standardized `.glb` clip names. */
 export function mapActionToFinaleClip(
   action: string,
   opts: { isWindingUp?: boolean; isStaggered?: boolean; isHitstun?: boolean } = {},
 ): Finale3DClipName {
-  if (opts.isStaggered) return 'stagger';
+  if (opts.isStaggered || action === 'staggered') return 'stagger';
   if (opts.isHitstun || action === 'hitstun') return 'hitstun';
-  if (opts.isWindingUp) return 'windup';
-  if (action === 'slam' || action === 'bossSlam' || action === 'ground_pound') return 'slam';
+  if (opts.isWindingUp || action === 'windup') return 'windup';
+  if (action === 'airSlam' || action === 'slam' || action === 'bossSlam' || action === 'ground_pound') {
+    return 'slam';
+  }
   if (
+    action === 'light1' ||
+    action === 'light2' ||
+    action === 'light3' ||
+    action === 'heavy' ||
+    action === 'special' ||
+    action === 'riposte' ||
+    action === 'powerup' ||
     action === 'attack' ||
     action === 'attack1' ||
     action === 'attack2' ||
-    action === 'heavy' ||
     action === 'slash' ||
     action === 'shoot' ||
-    action === 'bossCombo' ||
-    action === 'powerup'
+    action === 'bossCombo'
   ) {
     return 'attack';
   }

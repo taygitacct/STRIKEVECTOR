@@ -11,7 +11,13 @@ import {
   getFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  FIREBASE_CONFIG,
+  FIREBASE_DATABASE_ID,
+  isFirestoreConfigured,
+} from './firebaseConfig';
+
+export { isFirestoreConfigured };
 
 export enum OperationType {
   CREATE = 'create',
@@ -39,24 +45,12 @@ export interface FirestoreErrorInfo {
   };
 }
 
-const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-const configuredDatabaseId =
-  typeof (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId === 'string'
-    ? (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId!.trim()
-    : '';
+const app = getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
 
 export const auth = getAuth(app);
-export const db: Firestore = configuredDatabaseId
-  ? getFirestore(app, configuredDatabaseId)
+export const db: Firestore = FIREBASE_DATABASE_ID
+  ? getFirestore(app, FIREBASE_DATABASE_ID)
   : getFirestore(app);
-
-export function isFirestoreConfigured(): boolean {
-  return (
-    Boolean(configuredDatabaseId) &&
-    Boolean(firebaseConfig.projectId) &&
-    firebaseConfig.projectId !== 'remixed-project-id'
-  );
-}
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

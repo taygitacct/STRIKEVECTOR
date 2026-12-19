@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   BarChart3,
   Calendar,
@@ -85,6 +85,12 @@ const VectorBrawlShell = lazy(() =>
 );
 const CoreSiegeShell = lazy(() =>
   import('./components/CoreSiegeShell').then((m) => ({ default: m.CoreSiegeShell })),
+);
+const DraftArenaShell = lazy(() =>
+  import('./components/DraftArenaShell').then((m) => ({ default: m.DraftArenaShell })),
+);
+const VectormonPvpShell = lazy(() =>
+  import('./components/VectormonPvpShell').then((m) => ({ default: m.VectormonPvpShell })),
 );
 const VectorChessShell = lazy(() =>
   import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
@@ -246,7 +252,6 @@ import {
   submitRunToLeaderboard,
   type PlayerProfile,
 } from './lib/api';
-import { auth, logOut, signInWithGoogle } from './lib/firebase';
 import { useGamepadMenuController } from './lib/gamepadMenuNav';
 import { fetchPublicRooms, OnlineClient, type ConnectionStatus } from './lib/multiplayer';
 import {
@@ -972,6 +977,8 @@ export default function App() {
   const [arenaForgeActive, setArenaForgeActive] = useState<boolean>(false);
   const [vectorBrawlActive, setVectorBrawlActive] = useState<boolean>(false);
   const [coreSiegeActive, setCoreSiegeActive] = useState<boolean>(false);
+  const [draftArenaActive, setDraftArenaActive] = useState<boolean>(false);
+  const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
   const [hubSection, setHubSection] = useState<MenuHubSection>('play');
   const [activeMutators, setActiveMutators] = useState<MutatorId[]>(() => loadActiveMutators());
   const toggleMutator = (id: MutatorId) => {
@@ -1027,6 +1034,8 @@ export default function App() {
   const [pvpThemeIndex, setPvpThemeIndex] = useState<number>(0);
 
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  authUserRef.current = authUser;
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
@@ -1103,11 +1112,25 @@ export default function App() {
       return;
     }
 
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stopTimer = () => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const ensureTimer = () => {
+      if (timer === null) {
+        timer = setInterval(refreshPads, detectingSlot !== null ? 70 : 280);
+      }
+    };
+
     const refreshPads = () => {
       const pads = listConnectedGamepads();
       setConnectedPads(pads);
 
       if (detectingSlot !== null) {
+        ensureTimer();
         const active = pads.find((p) => p.isActiveNow);
         if (active) {
           const targetSource = `gamepad:${active.index}` as InputSourceId;
@@ -1125,15 +1148,18 @@ export default function App() {
           });
           setDetectingSlot(null);
         }
+      } else if (pads.length > 0) {
+        ensureTimer();
+      } else {
+        stopTimer();
       }
     };
 
     refreshPads();
-    const timer = setInterval(refreshPads, detectingSlot !== null ? 70 : 280);
     window.addEventListener('gamepadconnected', refreshPads);
     window.addEventListener('gamepaddisconnected', refreshPads);
     return () => {
-      clearInterval(timer);
+      stopTimer();
       window.removeEventListener('gamepadconnected', refreshPads);
       window.removeEventListener('gamepaddisconnected', refreshPads);
     };
@@ -1315,7 +1341,7 @@ export default function App() {
   }, [hud.score, displayScore]);
 
   const submitQueuedRun = useCallback(async (runEntry: LocalRunEntry) => {
-    if (!auth.currentUser) return null;
+    if (!authUserRef.current) return null;
     const res = await submitRunToLeaderboard(runEntry);
     updateLocalRunSyncState(runEntry.id, true);
     setLocalRuns(loadLocalRuns());
@@ -1327,7 +1353,7 @@ export default function App() {
     if (
       runSummary.mode === 'pvp' ||
       isLocalOnlyMode(runSummary.mode) ||
-      !auth.currentUser
+      !authUserRef.current
     )
       return;
     setSubmissionState('submitting');
@@ -1358,7 +1384,7 @@ export default function App() {
 
   const handleSubmitLocalRun = async (runId: string) => {
     const entry = loadLocalRuns().find((r) => r.id === runId);
-    if (!entry || entry.synced || !auth.currentUser) return;
+    if (!entry || entry.synced || !authUserRef.current) return;
     setSubmittingRunId(runId);
     setSyncError(null);
     try {
@@ -1375,7 +1401,7 @@ export default function App() {
   };
 
   const handleSubmitAllPending = async () => {
-    if (!auth.currentUser) return;
+    if (!authUserRef.current) return;
     const pending = loadLocalRuns().filter(
       (r) => !r.synced && !isLocalOnlyMode(r.mode),
     );
@@ -1424,23 +1450,39 @@ export default function App() {
     if (IS_STATIC_ITCH) {
       return;
     }
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setAuthUser(user);
-      if (user) {
-        try {
-          const synced = await fetchProfile();
-          setProfile(synced);
-          setOnlineNickname((prev) =>
-            prev === 'VectorFighter' ? synced.nickname : prev,
-          );
-        } catch {
-          setProfile(null);
-        }
-      } else {
-        setProfile(null);
-      }
-    });
-    return () => unsub();
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    const bootTimer = window.setTimeout(() => {
+      void Promise.all([import('firebase/auth'), import('./lib/firebase')])
+        .then(([{ onAuthStateChanged }, { auth }]) => {
+          if (cancelled) return;
+          unsub = onAuthStateChanged(auth, async (user) => {
+            authUserRef.current = user;
+            setAuthUser(user);
+            if (user) {
+              try {
+                const synced = await fetchProfile();
+                setProfile(synced);
+                setOnlineNickname((prev) =>
+                  prev === 'VectorFighter' ? synced.nickname : prev,
+                );
+              } catch {
+                setProfile(null);
+              }
+            } else {
+              setProfile(null);
+            }
+          });
+        })
+        .catch(() => {
+          // Offline or Firebase chunk unavailable
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(bootTimer);
+      unsub?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -1490,7 +1532,7 @@ export default function App() {
               );
             } else if (IS_STATIC_ITCH) {
               setSubmissionMessage('Score saved locally on this device.');
-            } else if (auth.currentUser && dbAvailableRef.current) {
+            } else if (authUserRef.current && dbAvailableRef.current) {
               void handleSubmitRun(runSummary, saved?.id ?? null);
             } else if (!dbAvailableRef.current) {
               setSubmissionMessage(
@@ -1616,7 +1658,7 @@ export default function App() {
 
   // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1626,7 +1668,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2125,7 +2167,10 @@ export default function App() {
   ) => {
     setAuthBusy(true);
     try {
-      await signInWithGoogle();
+      const { auth, signInWithGoogle } = await import('./lib/firebase');
+      const cred = await signInWithGoogle();
+      authUserRef.current = cred.user ?? auth.currentUser;
+      setAuthUser(authUserRef.current);
       const synced = await fetchProfile();
       setProfile(synced);
       if (
@@ -2145,7 +2190,10 @@ export default function App() {
   const handleSignOut = async () => {
     setAuthBusy(true);
     try {
+      const { logOut } = await import('./lib/firebase');
       await logOut();
+      authUserRef.current = null;
+      setAuthUser(null);
       setProfile(null);
     } finally {
       setAuthBusy(false);
@@ -2552,6 +2600,67 @@ export default function App() {
                         }}
                       />
                     </div>
+                  )}
+                  {hud.darkSoulsMeta?.bossPoisePct !== null && hud.darkSoulsMeta?.bossPoisePct !== undefined && (
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className={`text-[10px] font-mono font-bold whitespace-nowrap ${hud.darkSoulsMeta.bossPoiseBroken ? 'text-amber-300' : 'text-amber-400/80'}`}>
+                        {hud.darkSoulsMeta.bossPoiseBroken ? 'POISE BROKEN · RIPOSTE!' : `POISE ${hud.darkSoulsMeta.bossPoisePct}%`}
+                      </span>
+                      <div className="h-1 flex-1 bg-slate-950 rounded-sm overflow-hidden">
+                        <div
+                          className={`h-full transition-[width] duration-75 ${hud.darkSoulsMeta.bossPoiseBroken ? 'bg-amber-300' : 'bg-amber-500/85'}`}
+                          style={{ width: `${Math.max(0, Math.min(100, hud.darkSoulsMeta.bossPoisePct))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Dark Souls 1.5 Interconnected Bonfire Trail, Bloodstain & Golden Phantom Sign */}
+              {hud.mode === 'dark_souls' && hud.darkSoulsMeta && (
+                <div className="mt-1.5 pointer-events-auto flex flex-wrap items-center justify-center gap-2 px-3 py-1 rounded-lg border border-amber-500/30 bg-[#0d1018]/85 text-[11px] font-mono text-amber-100">
+                  <div className="flex items-center gap-1" title={`Bonfire Checkpoint: Floor ${hud.darkSoulsMeta.bonfireFloor}`}>
+                    {hud.darkSoulsMeta.nodes.map((node) => (
+                      <span
+                        key={node.floor}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                          node.current
+                            ? 'border-amber-300 bg-amber-500/30 text-amber-200'
+                            : node.hasBloodstain
+                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300'
+                              : node.cleared
+                                ? 'border-slate-700 bg-slate-800/70 text-slate-400'
+                                : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                        }`}
+                      >
+                        {node.kind === 'bonfire' ? '🔥' : node.kind === 'fog_gate' ? 'FOG' : '⚔'} F{node.floor}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="text-amber-300 font-bold">
+                    {hud.darkSoulsMeta.vectorSouls.toLocaleString()} Souls
+                  </span>
+                  {hud.darkSoulsMeta.bloodstainFloor !== null && (
+                    <span className="text-emerald-300 font-bold">
+                      {hud.darkSoulsMeta.bloodstainHere
+                        ? `● Stain Here (${hud.darkSoulsMeta.bloodstainSouls.toLocaleString()})`
+                        : `Stain F${hud.darkSoulsMeta.bloodstainFloor}`}
+                    </span>
+                  )}
+                  {hud.darkSoulsMeta.phantomAvailable && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.summonGoldenPhantom()}
+                      className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] cursor-pointer"
+                    >
+                      Summon Phantom
+                    </button>
+                  )}
+                  {hud.darkSoulsMeta.phantomActive && (
+                    <span className="text-yellow-300 font-bold">
+                      ★ {hud.darkSoulsMeta.phantomName}
+                    </span>
                   )}
                 </div>
               )}
@@ -2978,10 +3087,32 @@ export default function App() {
           }}
         />
       )}
+      {/* Ranked 1v1 / 2v2 Draft Arena (Best of 3) */}
+      {!shutdownComplete && draftArenaActive && (
+        <DraftArenaShell
+          audio={engineRef.current?.audio ?? null}
+          reducedFlashing={isReducedFlashing}
+          onExit={() => {
+            setDraftArenaActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
+      {/* Vectormon PvP Bridge (Hot-Seat 2P / AI / SVTM1 Import) */}
+      {!shutdownComplete && vectormonPvpActive && (
+        <VectormonPvpShell
+          audio={engineRef.current?.audio ?? null}
+          reducedFlashing={isReducedFlashing}
+          onExit={() => {
+            setVectormonPvpActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
       </Suspense>
 
       {/* Title Screen & Character Select */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && (
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && (
         <div
           data-sv-menu-overlay="true"
           className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
@@ -3210,6 +3341,14 @@ export default function App() {
                   onLaunchCoreSiege={() => {
                     engineRef.current?.audio.unlock();
                     setCoreSiegeActive(true);
+                  }}
+                  onLaunchDraftArena={() => {
+                    engineRef.current?.audio.unlock();
+                    setDraftArenaActive(true);
+                  }}
+                  onLaunchVectormonPvp={() => {
+                    engineRef.current?.audio.unlock();
+                    setVectormonPvpActive(true);
                   }}
                 />
               </div>
@@ -5697,6 +5836,31 @@ export default function App() {
           setDailyState(loadDailyChallengesState());
         }}
         onStateUpdated={setDailyState}
+        onLaunchSeededRun={(spec) => {
+          engineRef.current?.audio.unlock();
+          if (spec.mode === 'vampire_survivors') {
+            setMenuTab('vampire_survivors');
+            return;
+          }
+          if (spec.mode === 'mega_sonic') {
+            setMenuTab('mega_sonic');
+            setMegaSonicActive(true);
+            return;
+          }
+          setMenuTab('roguelike');
+          engineRef.current?.startRun({
+            mode: 'roguelike',
+            difficulty,
+            p1Color,
+            p2Color,
+            playerCount: 1,
+            pvpRoundsToWin,
+            pvpThemeIndex,
+            seedNumber: spec.seedNumber,
+            seedCode: spec.seedCode,
+            mutators: activeMutators,
+          });
+        }}
       />
       </Suspense>
       )}

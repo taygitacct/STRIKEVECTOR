@@ -1,4 +1,5 @@
 import { BOSS_CATALOG, type BossCatalogEntry } from './bossCatalog';
+import { BESPOKE_SPRITES_EXTRA } from './vectormonSpritesExtra';
 import type { FacingDir, VectormonSpecies } from './vectormonTypes';
 
 const BOSS_BY_ID: Record<string, BossCatalogEntry> = Object.fromEntries(
@@ -1594,15 +1595,25 @@ const BESPOKE_SPRITES: Record<
   vsauce_michael: drawVsauceMichael,
   hr_boss_trogdor: drawTrogdor,
   cp_boss_smasher: drawAdamSmasher,
-  nin_boss_mario: drawMario,
   nin_boss_ganondorf: drawGanondorf,
   db_boss_frieza: drawFrieza,
   db_boss_cell: drawCell,
-  db_boss_buu: drawBuu,
+  db_boss_kid_buu: drawBuu,
+  db_boss_majin_buu: drawBuu,
   nin_boss_master_hand: drawMasterHand,
-  sg_boss_chaos: drawChaos,
+  sg_boss_chaos_zero: drawChaos,
   op_boss_doflamingo: drawDoflamingo,
+  // Expanded Iconic Bosses & Creators (Batch 2: +25 -> 52 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_EXTRA,
 };
+
+export function getBespokeSpriteIds(): string[] {
+  return Object.keys(BESPOKE_SPRITES);
+}
+
+export function getBespokeSpriteCount(): number {
+  return Object.keys(BESPOKE_SPRITES).length;
+}
 
 // ---------------------------------------------------------------------------
 // NAMESAKE-AWARE PROCEDURAL FALLBACK (All remaining species out of 324!)

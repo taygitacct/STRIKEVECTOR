@@ -10,9 +10,9 @@ import {
   resolveActiveFinale3DBoss,
 } from './finale3DBossManifest';
 
-describe('Finale 3D Boss Manifest & Gating (Section 3.8)', () => {
-  test('registers the 3 colossal finale encounters with relative .glb paths and bounded budgets', () => {
-    assert.equal(FINALE_3D_BOSS_LIST.length, 3);
+describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
+  test('registers the 7 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
+    assert.equal(FINALE_3D_BOSS_LIST.length, 7);
     for (const spec of FINALE_3D_BOSS_LIST) {
       assert.ok(
         spec.modelPath.startsWith('./assets/models/') && spec.modelPath.endsWith('.glb'),
@@ -29,6 +29,10 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8)', () => {
     assert.equal(FINALE_3D_BOSS_SPECS.master_hand.maxTriangles, 18_000);
     assert.equal(FINALE_3D_BOSS_SPECS.chaos_zero.maxTriangles, 22_000);
     assert.equal(FINALE_3D_BOSS_SPECS.malakor_soul_of_cinder.maxTriangles, 28_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.ds_artorias.maxTriangles, 24_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.bowser.maxTriangles, 24_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.cyberdemon.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.adam_smasher.maxTriangles, 26_000);
   });
 
   test('matches exact catalog IDs and boss names cleanly without false positives', () => {
@@ -39,8 +43,11 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8)', () => {
       'malakor_soul_of_cinder',
     );
     assert.equal(matchFinale3DBossId('custom_stage', 'Soul of Cinder Echo'), 'malakor_soul_of_cinder');
-    assert.equal(matchFinale3DBossId('ds_artorias', 'Knight Artorias'), null);
-    assert.equal(matchFinale3DBossId('nin_boss_bowser', 'Bowser'), null);
+    assert.equal(matchFinale3DBossId('ds_artorias', 'Knight Artorias'), 'ds_artorias');
+    assert.equal(matchFinale3DBossId('nin_boss_bowser', 'Bowser'), 'bowser');
+    assert.equal(matchFinale3DBossId('dm_boss_cyberdemon', 'Cyberdemon'), 'cyberdemon');
+    assert.equal(matchFinale3DBossId('cp_boss_smasher', 'Adam Smasher'), 'adam_smasher');
+    assert.equal(matchFinale3DBossId('nin_boss_kirby', 'Kirby'), null);
   });
 
   test('disables 3D overlay in South Park matte mode, Reduced Flashing, or when disabled', () => {
@@ -83,13 +90,24 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8)', () => {
     );
   });
 
-  test('maps 2D combat actions onto standardized .glb animation clips', () => {
+  test('maps real FighterAction values and legacy aliases onto standardized .glb clips', () => {
     assert.equal(mapActionToFinaleClip('idle'), 'idle');
+    assert.equal(mapActionToFinaleClip('run'), 'idle');
+    assert.equal(mapActionToFinaleClip('windup'), 'windup');
     assert.equal(mapActionToFinaleClip('idle', { isWindingUp: true }), 'windup');
+    assert.equal(mapActionToFinaleClip('light1'), 'attack');
+    assert.equal(mapActionToFinaleClip('light2'), 'attack');
+    assert.equal(mapActionToFinaleClip('light3'), 'attack');
+    assert.equal(mapActionToFinaleClip('heavy'), 'attack');
+    assert.equal(mapActionToFinaleClip('special'), 'attack');
+    assert.equal(mapActionToFinaleClip('riposte'), 'attack');
     assert.equal(mapActionToFinaleClip('attack1'), 'attack');
     assert.equal(mapActionToFinaleClip('bossCombo'), 'attack');
+    assert.equal(mapActionToFinaleClip('airSlam'), 'slam');
     assert.equal(mapActionToFinaleClip('slam'), 'slam');
+    assert.equal(mapActionToFinaleClip('hitstun'), 'hitstun');
     assert.equal(mapActionToFinaleClip('idle', { isHitstun: true }), 'hitstun');
+    assert.equal(mapActionToFinaleClip('staggered'), 'stagger');
     assert.equal(mapActionToFinaleClip('attack1', { isStaggered: true }), 'stagger');
   });
 });

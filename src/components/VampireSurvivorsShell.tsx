@@ -43,6 +43,11 @@ import {
   VampireSurvivorsEngine,
   type VsHudSnapshot,
 } from '../game/vampireSurvivorsEngine';
+import {
+  loadVsRenderMode,
+  saveVsRenderMode,
+  type VsRenderMode,
+} from '../game/vsRenderMode';
 import { VsTacticalMap } from './VsTacticalMap';
 
 type VsMenuScreen = 'home' | 'characters' | 'stages' | 'powerups' | 'grimoire';
@@ -80,9 +85,22 @@ export function VampireSurvivorsShell({
   const [charFilter, setCharFilter] = useState<string>('all');
   const [charQuery, setCharQuery] = useState('');
 
+  const [renderMode, setRenderMode] = useState<VsRenderMode>(() => loadVsRenderMode());
+
+  const floorCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<VampireSurvivorsEngine | null>(null);
+  const renderModeRef = useRef<VsRenderMode>(renderMode);
+  renderModeRef.current = renderMode;
   const [hud, setHud] = useState<VsHudSnapshot | null>(null);
+
+  const handleToggleRenderMode = () => {
+    const next: VsRenderMode = renderModeRef.current === 'webgl_pixi' ? 'canvas2d' : 'webgl_pixi';
+    saveVsRenderMode(next);
+    setRenderMode(next);
+    engineRef.current?.setRenderMode(next);
+  };
 
   const selectedCharacterRef = useRef<VsCharacterDef>(null as unknown as VsCharacterDef);
   const selectedStageRef = useRef<VsStageDef>(null as unknown as VsStageDef);
@@ -170,6 +188,9 @@ export function VampireSurvivorsShell({
 
     const engine = new VampireSurvivorsEngine({
       canvas: canvasRef.current,
+      floorCanvas: floorCanvasRef.current,
+      webglCanvas: webglCanvasRef.current,
+      renderMode: renderModeRef.current,
       character: selectedCharacterRef.current,
       stage: selectedStageRef.current,
       audio: audioRef.current,
@@ -269,7 +290,22 @@ export function VampireSurvivorsShell({
 
     return (
       <div className="fixed inset-0 z-40 bg-[#0b070a] text-slate-100 select-none overflow-hidden font-sans">
-        <canvas ref={canvasRef} className="w-full h-full block touch-none cursor-crosshair" />
+        <canvas
+          ref={floorCanvasRef}
+          className="absolute inset-0 w-full h-full pointer-events-none z-0"
+        />
+        <canvas
+          ref={webglCanvasRef}
+          className={
+            renderMode === 'webgl_pixi'
+              ? 'absolute inset-0 w-full h-full pointer-events-none z-[1]'
+              : 'hidden'
+          }
+        />
+        <canvas
+          ref={canvasRef}
+          className="relative w-full h-full block touch-none cursor-crosshair z-[2]"
+        />
 
         {/* Classic Vampire Survivors Top Full-Width XP Bar */}
         <div className="fixed top-0 inset-x-0 z-20 pointer-events-none">
@@ -751,6 +787,13 @@ export function VampireSurvivorsShell({
                       Return to Stickfighter
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleRenderMode}
+                    className="w-full h-8 rounded bg-slate-950/90 hover:bg-slate-900 border border-cyan-500/40 text-[11px] font-bold text-cyan-200 cursor-pointer"
+                  >
+                    Renderer: {renderMode === 'webgl_pixi' ? 'WebGL2 GPU Horde' : 'Canvas 2D Classic'} (Switch)
+                  </button>
                 </div>
               </div>
             </div>
@@ -919,6 +962,14 @@ export function VampireSurvivorsShell({
             >
               <SkipForward className="w-3.5 h-3.5 text-rose-400 shrink-0" />
               <span className="truncate">{musicTrackTitle ?? 'Gothic OST'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleRenderMode}
+              className="h-9 px-3 rounded bg-black/60 border border-cyan-500/40 hover:border-cyan-400 text-[11px] font-sans font-bold text-cyan-200 cursor-pointer"
+              title="Switch Vampire Survivors enemy and XP gem renderer"
+            >
+              {renderMode === 'webgl_pixi' ? 'WebGL2' : 'Canvas 2D'}
             </button>
             <button
               type="button"

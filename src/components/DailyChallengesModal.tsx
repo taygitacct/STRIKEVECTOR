@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Coins, History, Sparkles, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Coins, Copy, History, Play, Sparkles, Timer, X } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
 import {
   claimDailyChallenge,
@@ -8,6 +8,12 @@ import {
   type DailyChallengesState,
   type SlotClaimOutcome,
 } from '../game/dailyChallenges';
+import {
+  formatResetCountdown,
+  getActiveSeededChallenges,
+  loadSeededRecords,
+  type SeededChallengeSpec,
+} from '../game/seededChallenges';
 
 interface DailyChallengesModalProps {
   open: boolean;
@@ -15,6 +21,7 @@ interface DailyChallengesModalProps {
   reducedFlashing?: boolean;
   onClose: () => void;
   onStateUpdated?: (state: DailyChallengesState) => void;
+  onLaunchSeededRun?: (spec: SeededChallengeSpec) => void;
 }
 
 const REEL_SYMBOLS = ['7', '⚡', '★', '💎', '🔥', '👑'] as const;
@@ -25,9 +32,13 @@ export function DailyChallengesModal({
   reducedFlashing = false,
   onClose,
   onStateUpdated,
+  onLaunchSeededRun,
 }: DailyChallengesModalProps) {
   const [state, setState] = useState<DailyChallengesState>(() => loadDailyChallengesState());
-  const [tab, setTab] = useState<'today' | 'history'>('today');
+  const [tab, setTab] = useState<'today' | 'seeded' | 'history'>('today');
+  const [copiedSeedId, setCopiedSeedId] = useState<string | null>(null);
+  const [seededState, setSeededState] = useState(() => loadSeededRecords());
+  const activeSeeds = getActiveSeededChallenges();
   const [displayPoints, setDisplayPoints] = useState<number>(() => loadDailyChallengesState().dailyPoints);
   const [spinning, setSpinning] = useState(false);
   const [lockedReels, setLockedReels] = useState(3);
@@ -38,6 +49,7 @@ export function DailyChallengesModal({
     if (!open) return;
     const latest = loadDailyChallengesState();
     setState(latest);
+    setSeededState(loadSeededRecords());
     setDisplayPoints(latest.dailyPoints);
     onStateUpdated?.(latest);
   }, [open, onStateUpdated]);
@@ -235,6 +247,18 @@ export function DailyChallengesModal({
             </button>
             <button
               type="button"
+              onClick={() => setTab('seeded')}
+              className={`h-9 px-3.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                tab === 'seeded'
+                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              <span>Seeded Runs ({activeSeeds.weekKey})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('history')}
               className={`h-9 px-3.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'history'
@@ -353,6 +377,107 @@ export function DailyChallengesModal({
                 </span>
               </div>
             </>
+          ) : tab === 'seeded' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/20 px-4 py-2.5 text-xs">
+                <span className="text-emerald-200 font-semibold">
+                  Shared daily &amp; weekly seeds — identical layout for every challenger.
+                </span>
+                <span className="font-mono text-emerald-300 font-bold">
+                  Weekly Reset in {formatResetCountdown(activeSeeds.resetInMs)}
+                </span>
+              </div>
+
+              {(['daily', 'weekly'] as const).map((period) => {
+                const list = period === 'daily' ? activeSeeds.daily : activeSeeds.weekly;
+                return (
+                  <div key={period} className="space-y-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+                      {period === 'daily'
+                        ? `Daily Seeds · ${activeSeeds.dailyKey}`
+                        : `Weekly Seeds · ${activeSeeds.weekKey}`}
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {list.map((spec) => {
+                        const rec = seededState.entries[spec.id];
+                        return (
+                          <div
+                            key={spec.id}
+                            className="rounded-xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-white">{spec.title}</span>
+                              </div>
+                              <div className="text-[11px] font-mono text-sky-300 font-bold">
+                                {spec.seedCode}
+                              </div>
+                              <div className="text-[11px] text-amber-300/90 font-medium">
+                                {spec.modifierTag}
+                              </div>
+                              <p className="text-[11px] text-slate-400 leading-relaxed">
+                                {spec.description}
+                              </p>
+                            </div>
+                            <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                              <div className="flex items-center justify-between text-[11px] font-mono">
+                                <span className="text-slate-400">Best {spec.scoreLabel}</span>
+                                <span className="text-emerald-300 font-bold">
+                                  {rec ? rec.bestScore.toLocaleString() : '—'}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(spec.seedCode).catch(() => {});
+                                    setCopiedSeedId(spec.id);
+                                    window.setTimeout(() => setCopiedSeedId(null), 1500);
+                                  }}
+                                  className="flex-1 h-8 px-2.5 rounded-md border border-slate-700 bg-slate-950 hover:border-slate-500 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  {copiedSeedId === spec.id ? 'Copied' : 'Copy Seed'}
+                                </button>
+                                {onLaunchSeededRun && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      audio?.unlock();
+                                      onLaunchSeededRun(spec);
+                                      onClose();
+                                    }}
+                                    className="flex-1 h-8 px-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    <Play className="w-3 h-3" />
+                                    Play
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {seededState.weeklyHistory.length > 0 && (
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-400 uppercase">
+                    Archived Weekly Totals
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-xs font-mono text-slate-300">
+                    {seededState.weeklyHistory.map((h) => (
+                      <span key={h.weekKey}>
+                        {h.weekKey}: <strong className="text-amber-300">{h.totalBestScore.toLocaleString()}</strong> ({h.completedCount}/3)
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : state.history.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-8 text-center">
               <p className="text-sm font-semibold text-slate-200">

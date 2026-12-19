@@ -3,6 +3,7 @@ import type { InputSourceId } from './gamepad';
 import type { MusicThemeId } from './musicTracks';
 import type { MutatorId } from './coreUpgrades';
 import type { ForgeArenaDef } from './arenaForgeLogic';
+import type { DarkSoulsHudMeta } from './darkSoulsLoop';
 import type { DraftOption } from './perks';
 import type {
   MeleeWeaponId,
@@ -334,6 +335,8 @@ export interface RunOptions {
   pvpThemeIndex: number;
   mutators?: MutatorId[];
   customArena?: ForgeArenaDef;
+  seedNumber?: number;
+  seedCode?: string;
 }
 
 export interface HudSnapshot {
@@ -344,6 +347,7 @@ export interface HudSnapshot {
   threatTier?: number;
   darkSoulsMaxFloors?: number;
   darkSoulsVictory?: boolean;
+  darkSoulsMeta?: DarkSoulsHudMeta;
   players: PlayerHudInfo[];
   combo: number;
   comboTimerRatio: number;
