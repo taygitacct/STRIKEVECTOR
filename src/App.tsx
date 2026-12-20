@@ -62,6 +62,8 @@ import {
 import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
+import { SplashScreenOverlay } from './components/SplashScreenOverlay';
+import { hasBootSplashCompleted } from './game/splashScreenData';
 
 const ArenaForgeShell = lazy(() =>
   import('./components/ArenaForgeShell').then((m) => ({ default: m.ArenaForgeShell })),
@@ -1000,6 +1002,11 @@ export default function App() {
   const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
   const [bongoBossActive, setBongoBossActive] = useState<boolean>(false);
   const [bongoWardrobeInitOpen, setBongoWardrobeInitOpen] = useState<boolean>(false);
+  const [splashActive, setSplashActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || hasBootSplashCompleted()) return false;
+    const params = new URLSearchParams(window.location.search);
+    return !params.has('bongoPet') && params.get('autostart') !== '1';
+  });
   const [cpuAutoPlay, setCpuAutoPlay] = useCpuAutoPlay(false);
   const [demoActive, setDemoActive] = useState<boolean>(false);
   const [demoIndex, setDemoIndex] = useState<number>(0);
@@ -1329,6 +1336,7 @@ export default function App() {
     disableSpatialNav: gameState === 'DRAFT_PICK' && !anyModalOpen,
     suspend:
       Boolean(shutdownComplete) ||
+      splashActive ||
       detectingSlot !== null ||
       capturingKeybind ||
       (vectormonActive && !anyModalOpen),
@@ -3483,6 +3491,14 @@ export default function App() {
         />
       )}
       </Suspense>
+
+      {/* Cold-launch splash screen with random favorite title, 4-category tagline, and parody scene */}
+      {!shutdownComplete && splashActive && (
+        <SplashScreenOverlay
+          reducedFlashing={isReducedFlashing}
+          onComplete={() => setSplashActive(false)}
+        />
+      )}
 
       {/* Arcade Demo Mode floating banner */}
       {demoActive && (

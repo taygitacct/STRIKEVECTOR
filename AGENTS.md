@@ -96,6 +96,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `menuTheme.ts` / `mmtm.ts` / `storage.ts` | Menu palette themes, MMTM visualizer settings, user preferences, per-mode best records, and local run history (`localStorage`) |
 | `cpuAutoPlay.ts` | Shared `localStorage`-persisted CPU Auto-Play toggle (`strikevector_cpu_autoplay_v1`), subscriber hook state, active Demo Mode guard (`isDemoModeActive`/`setDemoModeActive` blocking boss unlocks in `recordBossDefeat`), and 13-mode **Arcade Demo Mode** playlist (`DEMO_PLAYLIST`, `75–90s` each) with Fisher-Yates shuffled queue helpers (`buildShuffledDemoOrder`, `advanceDemoQueue`, `cpuAutoPlay.test.ts`) |
 | `bongoBossLogic.ts` & `bongoCosmeticsCatalog.ts` | **Bongo Boss** companion clicker logic (`strikevector_bongo_boss_v1`), **209 unique cosmetics** (52 Desks / 53 Props / 52 Hats / 52 Click FX), 28 click milestones up to `1,000,000+` clicks, shout/action pickers, save sanitization, and zero-spoiler boss roster (`bongoBossLogic.test.ts`); shared procedural Canvas 2D renderer in `src/rendering/bongoCosmeticRenderer.ts` |
+| `splashScreenData.ts` | Cold-launch **Splash Screen** data pools synced with `docs/TITLES.md` (7 favorite main titles, 27 four-category taglines, **38 parody scenes** at `24–30s` each: 33 2D + 5 HD 3D) and zero-spoiler `castSplashActors()` (`splashScreenData.test.ts`); modular renderers in `src/rendering/splashSceneShared.ts`, `splashSceneRenderer.ts`, `splashScenesExtraA.ts` (13 movies/TV), `splashScenesExtraB.ts` (12 anime/sci-fi/cinema), `splashScenesHd.ts` (5 HD 3D PBR backdrops using lazy `Finale3DBossLayer`), and overlay in `src/components/SplashScreenOverlay.tsx` (`docs/SPLASHSCREEN.md`) |
 
 ### Visual Fidelity, Lighting & Asset Pipeline (`src/rendering/`, `tools/`)
 | Module / Path | Responsibility |
@@ -178,7 +179,7 @@ npm run build
 # Server bundle check (required whenever editing server.ts or src/server/)
 npm run build:server
 
-# Run all 32 unit & security rule test suites
+# Run all 33 unit & security rule test suites
 npx --yes tsx --test \
   firestore.rules.test.ts \
   src/game/arenaForgeLogic.test.ts \
@@ -196,6 +197,7 @@ npx --yes tsx --test \
   src/game/packValidator.test.ts \
   src/game/sideScrollLogic.test.ts \
   src/game/southParkExtras.test.ts \
+  src/game/splashScreenData.test.ts \
   src/game/trainingLabLogic.test.ts \
   src/game/transformAudioProfile.test.ts \
   src/game/universeMechanics.test.ts \
