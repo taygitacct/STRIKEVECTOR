@@ -30,15 +30,33 @@ export interface StrikevectorDesktopBridge {
   getDisplaySettings?: () => Promise<DesktopDisplayState>;
   applyDisplaySettings?: (next: DisplaySettings) => Promise<DesktopDisplayState>;
   onDisplaySettingsChanged?: (listener: (state: DesktopDisplayState) => void) => () => void;
-  openBongoPet?: (opts?: { opacity?: number; alwaysOnTop?: boolean; scale?: number }) => Promise<boolean>;
+  openBongoPet?: (opts?: {
+    opacity?: number;
+    alwaysOnTop?: boolean;
+    scale?: number;
+    posX?: number | null;
+    posY?: number | null;
+  }) => Promise<boolean>;
   closeBongoPet?: () => Promise<boolean>;
-  restoreMainFromBongo?: (openWardrobe?: boolean) => Promise<boolean>;
+  restoreMainFromBongo?: (target?: boolean | 'menu') => Promise<boolean>;
+  showBongoContextMenu?: (state: {
+    bossName: string;
+    totalClicks: number;
+    muted: boolean;
+    showVocalizations: boolean;
+    alwaysOnTop: boolean;
+    scale: number;
+  }) => Promise<boolean>;
   setBongoPetOpacity?: (opacity: number) => Promise<boolean>;
   setBongoPetAlwaysOnTop?: (alwaysOnTop: boolean) => Promise<boolean>;
   setBongoPetClickThrough?: (ignore: boolean) => Promise<boolean>;
   setBongoPetScale?: (scale: number) => Promise<boolean>;
+  getBongoPetPosition?: () => Promise<{ x: number; y: number } | null>;
+  setBongoPetPosition?: (x: number, y: number) => Promise<boolean>;
   resetBongoPetPosition?: () => Promise<boolean>;
   onBongoOpenWardrobe?: (listener: () => void) => () => void;
+  onBongoOpenMainMenu?: (listener: () => void) => () => void;
+  onBongoGlobalInput?: (listener: (payload: { kind: 'mouse' | 'key' }) => void) => () => void;
   onBongoSettingsUpdated?: (listener: (patch: Record<string, unknown>) => void) => () => void;
 }
 

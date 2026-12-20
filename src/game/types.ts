@@ -471,6 +471,9 @@ export interface LocalRecords {
   bestCombo: number;
   lifetimeKills: number;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   reducedFlashing: boolean;
   difficulty: DifficultyId;
   darkSoulsControls: DarkSoulsControlsConfig;

@@ -29,43 +29,63 @@ export function drawBongoDesk(
   isPaper: boolean,
   reducedFlashing = false,
 ): void {
-  const dw = w - 28;
-  const dh = 46;
-  const dx = 14;
+  const dw = w - 18;
+  const dh = 32;
+  const dx = 9;
+  const tilt = 7; // subtle Bongo Cat perspective slant (higher left, lower right)
   const v = def.visual;
   const pattern = v.deskPattern ?? 'glass';
   const matte = isPaper || Boolean(v.matte);
   const animT = reducedFlashing ? 0 : time;
 
+  const traceDeskPath = (inset = 0, extraY = 0) => {
+    const lx = dx + inset;
+    const rx = dx + dw - inset;
+    const lyTop = deskY - tilt * 0.45 + inset * 0.5 + extraY;
+    const ryTop = deskY + tilt * 0.55 + inset * 0.5 + extraY;
+    const lyBot = lyTop + dh - inset;
+    const ryBot = ryTop + dh - inset;
+    const r = Math.max(3, (matte ? 5 : 8) - inset * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(lx + r, lyTop);
+    ctx.lineTo(rx - r, ryTop);
+    ctx.quadraticCurveTo(rx, ryTop, rx, ryTop + r);
+    ctx.lineTo(rx, ryBot - r);
+    ctx.quadraticCurveTo(rx, ryBot, rx - r, ryBot);
+    ctx.lineTo(lx + r, lyBot);
+    ctx.quadraticCurveTo(lx, lyBot, lx, lyBot - r);
+    ctx.lineTo(lx, lyTop + r);
+    ctx.quadraticCurveTo(lx, lyTop, lx + r, lyTop);
+    ctx.closePath();
+  };
+
   ctx.save();
 
-  const baseGrad = ctx.createLinearGradient(0, deskY, 0, deskY + dh);
-  if (matte) {
-    baseGrad.addColorStop(0, v.primaryHex);
-    baseGrad.addColorStop(1, v.secondaryHex);
-  } else {
-    baseGrad.addColorStop(0, v.primaryHex);
-    baseGrad.addColorStop(1, v.secondaryHex);
-  }
+  // Thin crisp underside lip so the floating desk reads cleanly on any wallpaper
+  ctx.fillStyle = matte ? '#1c1917' : 'rgba(2, 6, 23, 0.72)';
+  traceDeskPath(0, matte ? 3.5 : 4);
+  ctx.fill();
+
+  const baseGrad = ctx.createLinearGradient(0, deskY - 4, 0, deskY + dh + 6);
+  baseGrad.addColorStop(0, v.primaryHex);
+  baseGrad.addColorStop(1, v.secondaryHex);
 
   ctx.fillStyle = baseGrad;
   ctx.strokeStyle = matte ? '#1c1917' : v.edgeHex;
-  ctx.lineWidth = matte ? 2.6 : v.glow ? 2.4 : 2;
+  ctx.lineWidth = matte ? 2.8 : v.glow ? 2.3 : 2.1;
   if (!matte && v.glow && !reducedFlashing) {
     ctx.shadowColor = v.edgeHex;
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 7;
   }
 
-  ctx.beginPath();
-  ctx.roundRect(dx, deskY, dw, dh, matte ? 6 : 10);
+  traceDeskPath(0, 0);
   ctx.fill();
   ctx.stroke();
   ctx.shadowBlur = 0;
 
   // Clip interior patterns cleanly inside desk silhouette
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(dx + 1, deskY + 1, dw - 2, dh - 2, matte ? 5 : 9);
+  traceDeskPath(1.2, 0);
   ctx.clip();
 
   switch (pattern) {

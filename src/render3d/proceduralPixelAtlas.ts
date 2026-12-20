@@ -19,16 +19,22 @@ export const ATLAS_TILE_PX = 16;
 export const ATLAS_PAD_PX = 1;
 export const ATLAS_CELL_PX = ATLAS_TILE_PX + ATLAS_PAD_PX * 2; // 18 px (1 px extruded border each side)
 export const ATLAS_COLS = 8;
-export const ATLAS_ROWS = 6;
+export const ATLAS_ROWS = 7;
 export const ATLAS_WIDTH = ATLAS_COLS * ATLAS_CELL_PX; // 144
-export const ATLAS_HEIGHT = ATLAS_ROWS * ATLAS_CELL_PX; // 108
+export const ATLAS_HEIGHT = ATLAS_ROWS * ATLAS_CELL_PX; // 126
 
-/** Extra virtual tile slot indices inside the atlas for dedicated vertical side walls. */
+/** Extra virtual tile slot indices inside the atlas for dedicated vertical side walls & trims. */
 export const EXTRA_WALL_GIDS = {
   cliffSide: 40,
   buildingBrick: 41,
   roofSlope: 42,
   ledgeSide: 43,
+  buildingBrickPlain: 44,
+  buildingWindow: 45,
+  wallTopTrim: 46,
+  interiorWall: 47,
+  interiorWallCap: 48,
+  roofTrim: 49,
 } as const;
 
 export interface TileAtlasBundle {
@@ -184,19 +190,80 @@ function drawTilePixels(
     return;
   }
 
-  if (gid === VECTOR_TILE_GID.wall || gid === EXTRA_WALL_GIDS.buildingBrick) {
+  if (
+    gid === VECTOR_TILE_GID.wall ||
+    gid === EXTRA_WALL_GIDS.buildingBrick ||
+    gid === EXTRA_WALL_GIDS.buildingBrickPlain
+  ) {
+    // Clean masonry / plain brick with ZERO baked repeating windows (prevents window spam on caps & wings)
     fill('#d6cbb8');
     for (let y = 0; y < S; y += 4) {
-      dot(0, y + 3, '#a89a84', S, 1);
+      dot(0, y + 3, '#b5a790', S, 1);
       const off = (y / 4) % 2 === 0 ? 0 : 4;
       for (let x = off; x < S; x += 8) {
-        dot(x, y, '#a89a84', 1, 4);
+        dot(x, y, '#b5a790', 1, 4);
+      }
+      if (hash2d(y, 3, 73) > 0.45) {
+        dot(off + 1, y + 1, '#e1d7c6', 3, 1);
       }
     }
-    dot(3, 5, '#1e293b', 4, 5);
-    dot(4, 6, '#fbbf24', 2, 3); // warm lantern-lit window hint
-    dot(10, 5, '#1e293b', 4, 5);
-    dot(11, 6, '#f59e0b', 2, 3);
+    return;
+  }
+
+  if (gid === EXTRA_WALL_GIDS.buildingWindow) {
+    // Dedicated framed facade window overlay tile (sill + mullions + warm amber pane)
+    fill('#3b2c20');
+    dot(1, 1, '#1e293b', S - 2, S - 3);
+    dot(2, 2, '#f59e0b', 5, 5);
+    dot(9, 2, '#fbbf24', 5, 5);
+    dot(2, 8, '#d97706', 5, 4);
+    dot(9, 8, '#f59e0b', 5, 4);
+    dot(3, 3, '#fef3c7', 2, 2);
+    dot(10, 3, '#fef3c7', 2, 2);
+    dot(0, S - 2, '#c8bfa9', S, 2);
+    return;
+  }
+
+  if (gid === EXTRA_WALL_GIDS.wallTopTrim) {
+    // Clean stone parapet cap — never windows!
+    fill('#a8a095');
+    dot(0, 0, '#c8c1b6', S, 2);
+    dot(0, S - 2, '#78716c', S, 2);
+    for (let x = 0; x < S; x += 8) {
+      dot(x, 0, '#78716c', 1, S);
+    }
+    return;
+  }
+
+  if (gid === EXTRA_WALL_GIDS.interiorWall) {
+    // Warm cream plaster upper wall + timber wainscoting dado rail (zero exterior night windows)
+    fill('#e7dfd1');
+    dot(0, 0, '#c7bca9', S, 1);
+    for (let y = 2; y < 9; y += 3) {
+      dot(2, y, '#dfd5c3', 12, 1);
+    }
+    // Dado rail
+    dot(0, 9, '#6b4728', S, 1);
+    dot(0, 10, '#a67449', S, 1);
+    // Wainscoting lower panels
+    dot(0, 11, '#855834', S, 5);
+    for (let x = 0; x < S; x += 4) {
+      dot(x, 11, '#5e3c22', 1, 5);
+    }
+    return;
+  }
+
+  if (gid === EXTRA_WALL_GIDS.interiorWallCap) {
+    // Dark matte architectural cutaway ceiling cap
+    fill('#1f2430');
+    dot(0, 1, '#2b3242', S, S - 2);
+    return;
+  }
+
+  if (gid === EXTRA_WALL_GIDS.roofTrim) {
+    fill('#3b2a1e');
+    dot(0, 0, '#5c412d', S, 4);
+    dot(0, S - 3, '#251910', S, 3);
     return;
   }
 
@@ -295,9 +362,16 @@ function drawTilePixels(
     return;
   }
 
-  // Safe fallback for interior furniture/props
-  fill(gid === VECTOR_TILE_GID.void_tile ? '#0f172a' : palette.pathEdge);
-  dot(2, 2, '#94a3b8', S - 4, S - 4);
+  // Clean underlying floor for furniture tiles (actual 3D props built in TileChunkBuilder)
+  if (gid === VECTOR_TILE_GID.void_tile) {
+    fill('#0b101b');
+    return;
+  }
+  fill('#b08962');
+  dot(0, 3, '#916e4b', S, 1);
+  dot(0, 7, '#916e4b', S, 1);
+  dot(0, 11, '#916e4b', S, 1);
+  dot(0, 15, '#916e4b', S, 1);
 }
 
 /** Extrude outer 1 px border of a tile cell to avoid neighbor bleeding. */
@@ -517,9 +591,10 @@ export function isWallTileGid(gid: number): boolean {
   );
 }
 
-export function resolveSideWallGid(topGid: number): number {
+export function resolveSideWallGid(topGid: number, isIndoor = false): number {
+  if (isIndoor) return EXTRA_WALL_GIDS.interiorWall;
   if (topGid === VECTOR_TILE_GID.ledge) return EXTRA_WALL_GIDS.ledgeSide;
-  if (isWallTileGid(topGid)) return EXTRA_WALL_GIDS.buildingBrick;
+  if (isWallTileGid(topGid)) return EXTRA_WALL_GIDS.buildingBrickPlain;
   return EXTRA_WALL_GIDS.cliffSide;
 }
 

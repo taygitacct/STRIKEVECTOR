@@ -35,6 +35,7 @@ export function SplashScreenOverlay({
   const onCompleteRef = useRef(onComplete);
   const doneRef = useRef(hasBootSplashCompleted());
   const skipStartRef = useRef<number | null>(null);
+  const skipTimerRef = useRef<number | null>(null);
   const elapsedRef = useRef(0);
   const mountedAtRef = useRef(typeof performance !== 'undefined' ? performance.now() : 0);
 
@@ -43,6 +44,10 @@ export function SplashScreenOverlay({
   }, [onComplete]);
 
   const finishSplash = useCallback(() => {
+    if (skipTimerRef.current !== null) {
+      window.clearTimeout(skipTimerRef.current);
+      skipTimerRef.current = null;
+    }
     if (doneRef.current) return;
     doneRef.current = true;
     markBootSplashComplete();
@@ -53,10 +58,24 @@ export function SplashScreenOverlay({
     if (doneRef.current) return;
     if (skipStartRef.current === null) {
       skipStartRef.current = elapsedRef.current;
+      // Fallback ensures first click/key/gamepad press still exits if rAF stalls or throws
+      skipTimerRef.current = window.setTimeout(() => {
+        finishSplash();
+      }, Math.round(SKIP_FADE_SEC * 1000) + 80);
     } else {
       finishSplash();
     }
   }, [finishSplash]);
+
+  useEffect(() => {
+    return () => {
+      if (skipTimerRef.current !== null) {
+        window.clearTimeout(skipTimerRef.current);
+        skipTimerRef.current = null;
+      }
+      rigCacheRef.current?.clear();
+    };
+  }, []);
 
   // Capture-phase keydown skip so pressed key never triggers Main Menu hotkeys
   useEffect(() => {
@@ -77,13 +96,16 @@ export function SplashScreenOverlay({
     let cancelled = false;
     void import('../rendering/Finale3DBossLayer')
       .then(({ Finale3DBossLayer: LayerCtor }) => {
-        if (cancelled || !hdHostRef.current) return;
+        if (cancelled || doneRef.current || !hdHostRef.current) return;
+        let layer: Finale3DBossLayer | null = null;
         try {
-          const layer = new LayerCtor(hdHostRef.current);
+          layer = new LayerCtor(hdHostRef.current);
           layer.ensureBoss(hdBossId);
           hdLayerRef.current = layer;
         } catch {
-          // Gracefully fall back to atmospheric 2D backdrop if WebGL fails
+          // Dispose partial WebGL state and fall back cleanly to the atmospheric 2D backdrop
+          layer?.dispose();
+          hdLayerRef.current = null;
         }
       })
       .catch(() => undefined);
@@ -101,9 +123,15 @@ export function SplashScreenOverlay({
     }
 
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) {
+      finishSplash();
+      return;
+    }
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      finishSplash();
+      return;
+    }
 
     if (!rigCacheRef.current) rigCacheRef.current = new RigCache();
 
@@ -165,16 +193,22 @@ export function SplashScreenOverlay({
 
       const w = window.innerWidth;
       const h = window.innerHeight;
-      renderSplashScene(ctx, {
-        width: w,
-        height: h,
-        scene: selection.scene,
-        actors,
-        elapsed,
-        dt,
-        reducedFlashing,
-        rigCache: rigCacheRef.current!,
-      });
+      try {
+        renderSplashScene(ctx, {
+          width: w,
+          height: h,
+          scene: selection.scene,
+          actors,
+          elapsed,
+          dt,
+          reducedFlashing,
+          rigCache: rigCacheRef.current!,
+        });
+      } catch (err) {
+        console.warn('Splash scene render failed; skipping to menu.', err);
+        finishSplash();
+        return;
+      }
 
       const hdBossId = selection.scene.hd3dBossId;
       if (hdBossId && hdLayerRef.current) {
@@ -182,25 +216,31 @@ export function SplashScreenOverlay({
         const phase = (elapsed * 0.55) % 4;
         const action =
           phase < 1.2 ? 'idle' : phase < 2.0 ? 'windup' : phase < 3.0 ? 'heavy' : 'airSlam';
-        hdLayerRef.current.syncAndRender(dt, {
-          bossId: hdBossId,
-          screenX: w * 0.62 + Math.sin(elapsed * 0.65) * Math.min(48, w * 0.04),
-          screenY:
-            hdBossId === 'master_hand' || hdBossId === 'sg_boss_metal_sonic'
-              ? h * 0.62 + Math.sin(elapsed * 1.4) * 18
-              : h * 0.78,
-          worldScale: Math.max(1.35, Math.min(2.65, Math.min(w, h) / 310)),
-          facing: -1,
-          action,
-          isWindingUp: action === 'windup',
-          isHitstun: false,
-          isStaggered: false,
-          hitFlash: false,
-          // Trigger the real Phase II enrage ring + pillar once past 45% (disabled in Reduced Flashing)
-          hpRatio: !reducedFlashing && normT > 0.45 ? 0.35 : 0.9,
-          viewportWidth: w,
-          viewportHeight: h,
-        });
+        try {
+          hdLayerRef.current.syncAndRender(dt, {
+            bossId: hdBossId,
+            screenX: w * 0.62 + Math.sin(elapsed * 0.65) * Math.min(48, w * 0.04),
+            screenY:
+              hdBossId === 'master_hand' || hdBossId === 'sg_boss_metal_sonic'
+                ? h * 0.62 + Math.sin(elapsed * 1.4) * 18
+                : h * 0.78,
+            worldScale: Math.max(1.35, Math.min(2.65, Math.min(w, h) / 310)),
+            facing: -1,
+            action,
+            isWindingUp: action === 'windup',
+            isHitstun: false,
+            isStaggered: false,
+            hitFlash: false,
+            // Trigger the real Phase II enrage ring + pillar once past 45% (disabled in Reduced Flashing)
+            hpRatio: !reducedFlashing && normT > 0.45 ? 0.35 : 0.9,
+            viewportWidth: w,
+            viewportHeight: h,
+          });
+        } catch {
+          // Drop failed 3D overlay and keep the atmospheric 2D backdrop running smoothly
+          hdLayerRef.current?.dispose();
+          hdLayerRef.current = null;
+        }
       }
 
       const pct = Math.min(1, elapsed / duration);
@@ -234,9 +274,15 @@ export function SplashScreenOverlay({
       rafId = requestAnimationFrame(step);
     };
 
+    const remainingMs = Math.max(0, (duration - elapsedRef.current) * 1000);
+    const maxDurationTimer = window.setTimeout(() => {
+      finishSplash();
+    }, remainingMs + 2500);
+
     rafId = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(rafId);
+      window.clearTimeout(maxDurationTimer);
       window.removeEventListener('resize', resize);
     };
   }, [actors, finishSplash, reducedFlashing, selection.scene, triggerSkip]);

@@ -71,6 +71,9 @@ const DEFAULT_RECORDS: LocalRecords = {
   bestCombo: 0,
   lifetimeKills: 0,
   muted: false,
+  masterVolume: 0.85,
+  musicVolume: 0.8,
+  sfxVolume: 0.85,
   reducedFlashing: false,
   difficulty: 'easy',
   darkSoulsControls: { ...DEFAULT_DARK_SOULS_CONTROLS },
@@ -112,6 +115,18 @@ function sanitizeLocalRecords(payload: unknown): LocalRecords {
   return {
     ...DEFAULT_RECORDS,
     ...parsed,
+    masterVolume:
+      typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)
+        ? Math.max(0, Math.min(1, parsed.masterVolume))
+        : DEFAULT_RECORDS.masterVolume,
+    musicVolume:
+      typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+        ? Math.max(0, Math.min(1, parsed.musicVolume))
+        : DEFAULT_RECORDS.musicVolume,
+    sfxVolume:
+      typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+        ? Math.max(0, Math.min(1, parsed.sfxVolume))
+        : DEFAULT_RECORDS.sfxVolume,
     musicPreference:
       typeof parsed.musicPreference === 'string' && isValidMusicPreference(parsed.musicPreference)
         ? parsed.musicPreference
@@ -298,6 +313,30 @@ export function commitRunRecords(
 export function setMutedPreference(muted: boolean): LocalRecords {
   const records = loadRecords();
   records.muted = muted;
+  saveRecords(records);
+  return records;
+}
+
+export function setAudioVolumesPreference(patch: {
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  muted?: boolean;
+}): LocalRecords {
+  const records = loadRecords();
+  const clamp = (n: number) => Math.max(0, Math.min(1, n));
+  if (typeof patch.masterVolume === 'number' && Number.isFinite(patch.masterVolume)) {
+    records.masterVolume = clamp(patch.masterVolume);
+  }
+  if (typeof patch.musicVolume === 'number' && Number.isFinite(patch.musicVolume)) {
+    records.musicVolume = clamp(patch.musicVolume);
+  }
+  if (typeof patch.sfxVolume === 'number' && Number.isFinite(patch.sfxVolume)) {
+    records.sfxVolume = clamp(patch.sfxVolume);
+  }
+  if (typeof patch.muted === 'boolean') {
+    records.muted = patch.muted;
+  }
   saveRecords(records);
   return records;
 }

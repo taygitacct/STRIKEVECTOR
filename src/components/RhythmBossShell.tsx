@@ -1,4 +1,4 @@
-import { ArrowLeft, Music2, Play, RotateCcw, Sparkles, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Music2, Play, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngine } from '../game/audio';
 import { BOSS_CATALOG } from '../game/bossCatalog';
@@ -22,12 +22,17 @@ import {
 } from '../game/rhythmLogic';
 import { loadRhythmScores, saveRhythmScore } from '../lib/crossModeProfile';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
 interface RhythmBossShellProps {
   initialBossId?: string | null;
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -62,7 +67,11 @@ export function RhythmBossShell({
   initialBossId,
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   onToggleMute,
+  onChangeVolumes,
   onExitToMenu,
   demoMode = false,
 }: RhythmBossShellProps) {
@@ -134,11 +143,14 @@ export function RhythmBossShell({
 
   useEffect(() => {
     document.body.dataset.state = phase === 'playing' ? 'playing' : 'paused';
+  }, [phase]);
+
+  useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       stopMusic();
     };
-  }, [phase, stopMusic]);
+  }, [stopMusic]);
 
   const finishSong = useCallback(() => {
     if (rafRef.current !== null) {
@@ -713,14 +725,17 @@ export function RhythmBossShell({
             compact
             disabled={demoMode}
           />
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            <span>{muted ? 'Muted' : 'Audio'}</span>
-          </button>
+          <VolumeControlButton
+            muted={muted}
+            masterVolume={masterVolume}
+            musicVolume={musicVolume}
+            sfxVolume={sfxVolume}
+            onToggleMute={onToggleMute}
+            onChangeVolumes={onChangeVolumes}
+            compact={false}
+            className="h-8"
+            buttonClassName="sv-btn-bevel border-slate-700 bg-slate-900"
+          />
         </div>
       </div>
 

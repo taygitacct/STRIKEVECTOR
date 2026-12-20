@@ -43,7 +43,13 @@ test('10-slot encounter table weights sum to 256 and roll deterministically', ()
 });
 
 test('All 42 real Vectormon maps pass warp, reachability, trainer flag & pacing audit', () => {
-  const tileMaps = ALL_MAP_IDS.map((id) => vectormonMapToTileMapData(VECTORMON_MAPS[id]!));
+  const mapDims = Object.fromEntries(
+    ALL_MAP_IDS.map((id) => {
+      const m = VECTORMON_MAPS[id]!;
+      return [id, { width: m.width, height: m.height }];
+    }),
+  );
+  const tileMaps = ALL_MAP_IDS.map((id) => vectormonMapToTileMapData(VECTORMON_MAPS[id]!, 1, mapDims));
   const trainers: TrainerAuditMeta[] = [];
   for (const id of ALL_MAP_IDS) {
     const map = VECTORMON_MAPS[id]!;

@@ -94,3 +94,43 @@ test('parseTiledJsonToTileMapData handles cross-game object layers', () => {
   assert.equal(map.warps[0]!.targetMapId, 'town_1');
   assert.equal(map.atmosphereZones[0]!.lightingPresetId, 'dusk');
 });
+
+test('vectormonMapToTileMapData centers warp targetX/targetZ in target map space', async () => {
+  const { extractBuildingFootprints, isInteriorSouthCutawayTile } = await import('./vectormonMapAdapter');
+  const dims = Object.fromEntries(
+    Object.entries(VECTORMON_MAPS).map(([id, m]) => [id, { width: m.width, height: m.height }]),
+  );
+  const town1 = vectormonMapToTileMapData(VECTORMON_MAPS.town_1!, 1, dims);
+  const homeWarp = town1.warps.find((w) => w.targetMapId === 'home_downstairs')!;
+  assert.ok(homeWarp);
+  // home_downstairs is 10x8, target tile (4, 6) centered -> (4.5 - 5, 6.5 - 4) = (-0.5, 2.5)
+  assert.equal(homeWarp.targetX, -0.5);
+  assert.equal(homeWarp.targetZ, 2.5);
+
+  // Verify every warp across all 42 maps stays strictly inside its target map's centered bounds
+  for (const def of Object.values(VECTORMON_MAPS)) {
+    const mapped = vectormonMapToTileMapData(def, 1, dims);
+    for (const w of mapped.warps) {
+      const dest = dims[w.targetMapId];
+      assert.ok(dest, `Missing dest map ${w.targetMapId}`);
+      assert.ok(Math.abs(w.targetX) < dest.width * 0.5, `Warp ${w.id} targetX ${w.targetX} out of bounds`);
+      assert.ok(Math.abs(w.targetZ) < dest.height * 0.5, `Warp ${w.id} targetZ ${w.targetZ} out of bounds`);
+    }
+  }
+
+  // Building footprint extraction on New Vector Town detects all 4 buildings with upright doors
+  const bldgs = extractBuildingFootprints(VECTORMON_MAPS.town_1!, 1);
+  assert.equal(bldgs.length, 4);
+  for (const b of bldgs) {
+    assert.equal(b.hasFrontWallRow, true);
+    assert.equal(b.height, 3);
+    assert.ok(b.doorOffsetCol >= 0 && b.doorWorldX !== null);
+  }
+
+  // Interior south-wall cutaway detection
+  assert.equal(isInteriorSouthCutawayTile('interior', 8, 7, 'wall'), true);
+  assert.equal(isInteriorSouthCutawayTile('interior', 8, 7, 'rug'), true);
+  assert.equal(isInteriorSouthCutawayTile('interior', 8, 0, 'wall'), false);
+  assert.equal(isInteriorSouthCutawayTile('town', 16, 15, 'wall'), false);
+});
+

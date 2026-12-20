@@ -9,8 +9,6 @@ import {
   SkipForward,
   Sparkles,
   Swords,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
 import {
@@ -28,8 +26,9 @@ import type { FacingDir, VectormonHudSnapshot } from '../game/vectormonTypes';
 import { loadGraphicsQuality, type GraphicsQualityId } from '../rendering/graphicsQuality';
 import { mapGraphicsQualityToPostFxTier, type RenderEditionId } from '../rendering/renderEdition';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
-const LazyHd2dDioramaPreview = lazy(() => import('../render3d/Hd2dDioramaPreview'));
+const LazyVectormonHd2dViewport = lazy(() => import('../render3d/VectormonHd2dViewport'));
 
 type HandheldStyle = 'gamegear' | 'gameboy';
 type ShellColorId = 'carbon' | 'berry' | 'teal' | 'amber';
@@ -71,10 +70,14 @@ const SHELL_COLORS: Record<
 interface VectormonShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   graphicsQuality?: GraphicsQualityId;
   reducedFlashing?: boolean;
   renderEdition?: RenderEditionId;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
   onNextTrack: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
@@ -83,10 +86,14 @@ interface VectormonShellProps {
 export function VectormonShell({
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   graphicsQuality,
   reducedFlashing = false,
   renderEdition = 'classic',
   onToggleMute,
+  onChangeVolumes,
   onNextTrack,
   onExitToMenu,
   demoMode = false,
@@ -105,8 +112,9 @@ export function VectormonShell({
   const [activeNote, setActiveNote] = useState<string>('');
   const [nowPlaying, setNowPlaying] = useState<string>('');
   const [extrasOpen, setExtrasOpen] = useState<boolean>(false);
-  const [hd2dPreviewOpen, setHd2dPreviewOpen] = useState<boolean>(false);
-  const closeHd2dPreview = useCallback(() => setHd2dPreviewOpen(false), []);
+  const [hd2dMode, setHd2dMode] = useState<boolean>(renderEdition === 'hd2d');
+  const [engineInstance, setEngineInstance] = useState<VectormonEngine | null>(null);
+  const switchToClassic = useCallback(() => setHd2dMode(false), []);
   const [endgame, setEndgame] = useState({
     nuzlocke: false,
     randomizerSeed: null as number | null,
@@ -160,6 +168,7 @@ export function VectormonShell({
       },
     });
     engineRef.current = engine;
+    setEngineInstance(engine);
     document.body.dataset.state = 'playing';
 
     if (audioRef.current) {
@@ -174,6 +183,7 @@ export function VectormonShell({
       audioRef.current?.setVectormonTownScope(null);
       engine.destroy();
       engineRef.current = null;
+      setEngineInstance(null);
     };
   }, []);
 
@@ -182,12 +192,14 @@ export function VectormonShell({
   }, [muted]);
 
   useEffect(() => {
-    engineRef.current?.setInputSuspended(hd2dPreviewOpen);
-  }, [hd2dPreviewOpen]);
+    const safeMaster = typeof masterVolume === 'number' && Number.isFinite(masterVolume) ? masterVolume : 0.85;
+    const safeSfx = typeof sfxVolume === 'number' && Number.isFinite(sfxVolume) ? sfxVolume : 0.85;
+    engineRef.current?.setSfxVolume(safeMaster * safeSfx);
+  }, [masterVolume, sfxVolume]);
 
   // CPU Auto-Play autonomous trainer loop
   useEffect(() => {
-    if (!cpuEnabled || hd2dPreviewOpen) return;
+    if (!cpuEnabled) return;
     let activeDir: FacingDir | null = null;
     let roamSteps = 0;
     const allDirs: FacingDir[] = ['down', 'right', 'up', 'left'];
@@ -242,7 +254,7 @@ export function VectormonShell({
       window.clearInterval(tick);
       releaseDir();
     };
-  }, [cpuEnabled, hd2dPreviewOpen]);
+  }, [cpuEnabled]);
 
   const handleBtn = (btn: HandheldButton) => {
     engineRef.current?.pressButton(btn);
@@ -313,16 +325,18 @@ export function VectormonShell({
 
           <button
             type="button"
-            onClick={() => setHd2dPreviewOpen(true)}
+            onClick={() => setHd2dMode((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
-              renderEdition === 'hd2d'
-                ? 'bg-sky-500/30 hover:bg-sky-500/40 border-sky-300/75 text-white'
-                : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/50 text-sky-100'
+              hd2dMode
+                ? 'bg-sky-500/35 hover:bg-sky-500/45 border-sky-300/85 text-white'
+                : renderEdition === 'hd2d'
+                  ? 'bg-sky-500/25 hover:bg-sky-500/35 border-sky-300/65 text-sky-50'
+                  : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/50 text-sky-100'
             }`}
-            title="Launch HD-2D 3D diorama view (Phase 2 lighting, TOD, LUTs & tiered post-FX)"
+            title="Toggle live HD-2D 3D diorama view without losing state or save progress"
           >
             <Box className="w-3.5 h-3.5 text-sky-300" />
-            <span className="hidden md:inline">HD-2D</span>
+            <span className="hidden md:inline">{hd2dMode ? 'HD-2D ON' : 'HD-2D'}</span>
           </button>
 
           <div className="relative">
@@ -492,19 +506,48 @@ export function VectormonShell({
             compact
             disabled={demoMode}
           />
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer shrink-0"
-          >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
-          </button>
+          <VolumeControlButton
+            muted={muted}
+            masterVolume={masterVolume}
+            musicVolume={musicVolume}
+            sfxVolume={sfxVolume}
+            onToggleMute={onToggleMute}
+            onChangeVolumes={onChangeVolumes}
+            compact
+            className="h-8"
+            buttonClassName="bg-slate-800 border-slate-700"
+          />
         </div>
       </header>
 
-      {/* Main Handheld Stage */}
-      <main className="flex-1 flex flex-col lg:flex-row items-center justify-center gap-4 lg:gap-6 px-3 sm:px-5 py-3 min-h-0">
+      {/* Live Inline HD-2D Stage (engine stays mounted & live with zero state drift) */}
+      {hd2dMode && engineInstance && (
+        <div className="flex-1 flex flex-col min-h-0 w-full relative">
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center bg-[#080d18] text-sm font-semibold text-sky-200">
+                Loading HD-2D diorama…
+              </div>
+            }
+          >
+            <LazyVectormonHd2dViewport
+              engine={engineInstance}
+              initialTier={mapGraphicsQualityToPostFxTier(graphicsQuality ?? loadGraphicsQuality())}
+              initialReducedFlashing={reducedFlashing}
+              onSwitchToClassic={switchToClassic}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Main Handheld Stage (kept mounted when HD-2D is active for zero-frame toggle) */}
+      <main
+        className={
+          hd2dMode
+            ? 'hidden'
+            : 'flex-1 flex flex-col lg:flex-row items-center justify-center gap-4 lg:gap-6 px-3 sm:px-5 py-3 min-h-0'
+        }
+      >
         {/* Virtual Handheld Console Chassis */}
         <div
           className={`relative border-2 shadow-2xl transition-all duration-200 ${
@@ -737,22 +780,6 @@ export function VectormonShell({
           </div>
         </aside>
       </main>
-      {hd2dPreviewOpen && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080d18] text-sm font-semibold text-sky-200">
-              Loading HD-2D diorama preview…
-            </div>
-          }
-        >
-          <LazyHd2dDioramaPreview
-            initialMapId={hud?.mapId || 'town_1'}
-            initialTier={mapGraphicsQualityToPostFxTier(graphicsQuality ?? loadGraphicsQuality())}
-            initialReducedFlashing={reducedFlashing}
-            onClose={closeHd2dPreview}
-          />
-        </Suspense>
-      )}
     </div>
   );
 }

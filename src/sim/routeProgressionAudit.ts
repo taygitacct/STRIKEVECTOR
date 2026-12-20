@@ -145,16 +145,9 @@ export interface ProgressionAuditReport {
 
 function isPointInsideSolid(
   colliders: readonly ColliderBox[],
-  targetWidth: number,
-  targetHeight: number,
-  targetTileSize: number,
-  x: number,
-  z: number,
+  wx: number,
+  wz: number,
 ): boolean {
-  const halfW = targetWidth * 0.5 * targetTileSize;
-  const halfH = targetHeight * 0.5 * targetTileSize;
-  const wx = x * targetTileSize - halfW + targetTileSize * 0.5;
-  const wz = z * targetTileSize - halfH + targetTileSize * 0.5;
   for (let i = 0; i < colliders.length; i += 1) {
     const c = colliders[i]!;
     if ((c.layer & COLLISION_LAYERS.WALL_SOLID) === 0) continue;
@@ -198,11 +191,13 @@ export function auditProgressionGraph(
         });
         continue;
       }
+      const halfW = target.width * 0.5 * target.tileSize;
+      const halfH = target.height * 0.5 * target.tileSize;
       if (
-        w.targetX < 0 ||
-        w.targetZ < 0 ||
-        w.targetX >= target.width ||
-        w.targetZ >= target.height
+        w.targetX < -halfW ||
+        w.targetZ < -halfH ||
+        w.targetX > halfW ||
+        w.targetZ > halfH
       ) {
         issues.push({
           severity: 'error',
@@ -212,16 +207,7 @@ export function auditProgressionGraph(
         });
         continue;
       }
-      if (
-        isPointInsideSolid(
-          target.colliders,
-          target.width,
-          target.height,
-          target.tileSize,
-          w.targetX,
-          w.targetZ,
-        )
-      ) {
+      if (isPointInsideSolid(target.colliders, w.targetX, w.targetZ)) {
         issues.push({
           severity: 'error',
           code: 'WARP_LANDS_ON_SOLID',

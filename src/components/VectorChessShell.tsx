@@ -13,8 +13,6 @@ import {
   Trash2,
   Trophy,
   Unlock,
-  Volume2,
-  VolumeX,
   Wand2,
   X,
 } from 'lucide-react';
@@ -54,11 +52,16 @@ import {
 } from '../game/vectorChessLogic';
 
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
 interface VectorChessShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -191,7 +194,11 @@ function drawRoleGlyph(ctx: CanvasRenderingContext2D, role: ChessRole, x: number
 export function VectorChessShell({
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   onToggleMute,
+  onChangeVolumes,
   onExitToMenu,
   demoMode = false,
 }: VectorChessShellProps) {
@@ -245,8 +252,21 @@ export function VectorChessShell({
   enemyRef.current = enemyWave;
   const selectedUidRef = useRef(selectedUid);
   selectedUidRef.current = selectedUid;
+  const lastSpecialSfxMsRef = useRef(0);
+  const lastCritSfxMsRef = useRef(0);
+  const lastHitSfxMsRef = useRef(0);
+
   const showHowToPlayRef = useRef(showHowToPlay);
   showHowToPlayRef.current = showHowToPlay;
+
+  // Duck SFX slightly during Vector Chess so music stays front-and-center, and restore on exit
+  useEffect(() => {
+    audioRef.current?.setSfxDuck(0.38);
+    return () => {
+      audioRef.current?.setSfxDuck(1.0);
+      audioRef.current?.setBossThemeOverride(null);
+    };
+  }, []);
 
   const teamCap = getTeamCap(mode);
   const boardUnits = useMemo(() => roster.filter((u) => u.col >= 0 && u.row >= 0), [roster]);
@@ -564,9 +584,20 @@ export function VectorChessShell({
       if (phaseRef.current === 'battle' && battle && battle.outcome === 'ongoing') {
         const events = stepBattle(battle, dt * speedRef.current);
         if (!mutedRef.current) {
-          if (events.specials > 0) audioRef.current?.playSpecial();
-          else if (events.crits > 0) audioRef.current?.playImpact(true, true);
-          else if (events.hits > 0 && Math.random() < 0.35) audioRef.current?.playImpact(false, false);
+          if (events.specials > 0 && now - lastSpecialSfxMsRef.current >= 220) {
+            lastSpecialSfxMsRef.current = now;
+            audioRef.current?.playSpecial();
+          } else if (events.crits > 0 && now - lastCritSfxMsRef.current >= 140) {
+            lastCritSfxMsRef.current = now;
+            audioRef.current?.playImpact(true, true);
+          } else if (
+            events.hits > 0 &&
+            now - lastHitSfxMsRef.current >= 180 &&
+            Math.random() < 0.45
+          ) {
+            lastHitSfxMsRef.current = now;
+            audioRef.current?.playImpact(false, false);
+          }
         }
         if (battle.outcome !== 'ongoing') {
           resolveBattleOutcome(battle);
@@ -923,6 +954,9 @@ export function VectorChessShell({
     setGold((g) => g - def.cost);
     setRoster(merged.roster);
     setShop((prev) => prev.map((o) => (o.offerId === offer.offerId ? { ...o, sold: true } : o)));
+    if (!muted) {
+      audioRef.current?.unlock();
+    }
     if (merged.merges.length > 0) {
       const m = merged.merges[merged.merges.length - 1];
       const mDef = getChessUnitDef(m.bossId);
@@ -986,11 +1020,14 @@ export function VectorChessShell({
     battleRef.current = createBattleState(boardUnits, enemyWave, round, Date.now() & 0xfffff);
     setPhase('battle');
     const leadBoss = enemyWave[0]?.bossId ?? boardUnits[0]?.bossId;
-    if (leadBoss && audioRef.current) {
-      const leadDef = getChessUnitDef(leadBoss);
-      audioRef.current.setBossThemeOverride(
-        getBossThemeTrack(leadBoss, 'story', leadDef?.name),
-      );
+    if (audioRef.current) {
+      audioRef.current.unlock();
+      if (leadBoss) {
+        const leadDef = getChessUnitDef(leadBoss);
+        audioRef.current.setBossThemeOverride(
+          getBossThemeTrack(leadBoss, 'story', leadDef?.name),
+        );
+      }
     }
     if (!muted) audioRef.current?.playWaveTransition(true);
   };
@@ -1156,14 +1193,17 @@ export function VectorChessShell({
             compact
             disabled={demoMode}
           />
-          <button
-            type="button"
-            onClick={onToggleMute}
-            title={muted ? 'Unmute' : 'Mute'}
-            className="h-8 w-8 rounded-md bg-slate-900 border border-slate-700 hover:border-slate-500 flex items-center justify-center cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
+          <VolumeControlButton
+            muted={muted}
+            masterVolume={masterVolume}
+            musicVolume={musicVolume}
+            sfxVolume={sfxVolume}
+            onToggleMute={onToggleMute}
+            onChangeVolumes={onChangeVolumes}
+            compact
+            className="h-8"
+            buttonClassName="rounded-md bg-slate-900 border-slate-700"
+          />
         </div>
       </header>
 

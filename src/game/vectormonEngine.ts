@@ -85,6 +85,143 @@ const TILE = 24;
 
 export type HandheldButton = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'start' | 'select';
 
+export interface VectormonBattleSnapshot {
+  isTrainer: boolean;
+  isGymLeader: boolean;
+  trainerNpcId?: string;
+  trainerName: string;
+  trainerTitle?: string;
+  prizeMoney: number;
+  badgeId?: string;
+  badgeName?: string;
+  badgeColor?: string;
+  isBattleTower?: boolean;
+  towerFloor?: number;
+  enemyTeam: readonly VectormonInstance[];
+  enemyIndex: number;
+  playerIndex: number;
+  playerLead: VectormonInstance;
+  enemyLead: VectormonInstance;
+  phase: BattleState['phase'];
+  cursor: number;
+  moveCursor: number;
+  bagCursor: number;
+  partyCursor: number;
+  messageText: string;
+  hasMoreMessages: boolean;
+  playerLunge: number;
+  enemyLunge: number;
+  playerFlash: number;
+  enemyFlash: number;
+  enemyAlpha: number;
+  playerAlpha: number;
+  ballThrow: number;
+  ballShakes: number;
+  ballCaught: boolean;
+  lastBallId?: VectormonItemId;
+  introSlide: number;
+  displayPlayerHp: number;
+  displayEnemyHp: number;
+  battleShake: number;
+  enemyFaintDrop: number;
+  forcedSwap: boolean;
+  moveVfx: BattleState['moveVfx'];
+}
+
+export interface VectormonNpcRenderSnapshot {
+  id: string;
+  name: string;
+  role: MapNpc['role'];
+  x: number;
+  y: number;
+  facing: FacingDir;
+  spriteColor: string;
+  hairColor?: string;
+  skinColor?: string;
+  accentHex?: string;
+  alert: boolean;
+  defeated: boolean;
+}
+
+export interface VectormonRenderSnapshot {
+  screen: VectormonModeScreen;
+  mapId: string;
+  map: VectormonMapDef;
+  time: number;
+  titleCursor: number;
+  hasExistingSave: boolean;
+  player: {
+    gridX: number;
+    gridY: number;
+    x: number;
+    y: number;
+    facing: FacingDir;
+    moving: boolean;
+    moveIsHop: boolean;
+    moveProgress: number;
+    walkFrame: number;
+    stepToggle: boolean;
+  };
+  follower: {
+    visible: boolean;
+    speciesId: string | null;
+    shiny: boolean;
+    x: number;
+    y: number;
+    facing: FacingDir;
+  };
+  npcs: VectormonNpcRenderSnapshot[];
+  footprints: ReadonlyArray<{ x: number; y: number; life: number; maxLife: number; color: string }>;
+  rustleParticles: ReadonlyArray<{
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    color: string;
+  }>;
+  dialog: {
+    speaker: string;
+    fullText: string;
+    visibleText: string;
+    done: boolean;
+  };
+  waypoint: {
+    name: string | null;
+    shortName: string | null;
+    hops: number;
+    direction: FacingDir | null;
+    nextMapId: string | null;
+    nextWarp: { x: number; y: number } | null;
+    path: string[];
+  };
+  healAnimTimer: number;
+  fadeTimer: number;
+  flashTimer: number;
+  waypointBanner: string;
+  waypointBannerTimer: number;
+  menuState: {
+    menuCursor: number;
+    partyCursor: number;
+    bagCursor: number;
+    shopCursor: number;
+    shopQty: number;
+    mapCursor: number;
+    mapActionOpen: boolean;
+    mapActionCursor: number;
+    mapActionOptions: string[];
+    optionsCursor: number;
+    dexScroll: number;
+    dexSelected: number;
+    dexDetailOpen: boolean;
+    pcMode: 'deposit' | 'withdraw';
+    pcCursor: number;
+  };
+  save: Readonly<VectormonSaveData>;
+  battle: VectormonBattleSnapshot | null;
+}
+
 interface BattleState {
   isTrainer: boolean;
   isGymLeader: boolean;
@@ -148,9 +285,10 @@ class RetroSfx {
   private ctx: AudioContext | null = null;
   private lastVoiceBlipMs = 0;
   public muted = false;
+  public volume = 0.72;
 
   private ensure(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.muted || this.volume <= 0.001) return null;
     if (!this.ctx && typeof window !== 'undefined') {
       const AC =
         window.AudioContext ||
@@ -174,6 +312,7 @@ class RetroSfx {
     if (!ctx) return;
     try {
       const t = ctx.currentTime;
+      const peak = Math.max(0.001, gain * this.volume);
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = type;
@@ -181,7 +320,8 @@ class RetroSfx {
       if (endFreq !== undefined) {
         osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur);
       }
-      g.gain.setValueAtTime(gain, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + Math.min(0.004, dur * 0.25));
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       osc.connect(g);
       g.connect(ctx.destination);
@@ -550,6 +690,11 @@ export class VectormonEngine {
     this.sfx.muted = muted;
   }
 
+  public setSfxVolume(volume01: number): void {
+    if (!Number.isFinite(volume01)) return;
+    this.sfx.volume = Math.max(0, Math.min(1, volume01));
+  }
+
   public startNewGame(): void {
     this.save = createFreshSave();
     this.hasExistingSave = false;
@@ -736,6 +881,154 @@ export class VectormonEngine {
     }
   }
 
+  public getCurrentMapDef(): VectormonMapDef {
+    return this.getCurrentMap();
+  }
+
+  public getRenderSnapshot(): VectormonRenderSnapshot {
+    const map = this.getCurrentMap();
+    const px = this.moving
+      ? this.moveFromX + (this.moveToX - this.moveFromX) * this.moveProgress
+      : this.save.playerX;
+    const py = this.moving
+      ? this.moveFromY + (this.moveToY - this.moveFromY) * this.moveProgress
+      : this.save.playerY;
+    const leadCompanion = this.save.party.find((m) => m.hp > 0) ?? null;
+    const fx = this.moving
+      ? this.followerFromX + (this.followerX - this.followerFromX) * this.moveProgress
+      : this.followerX;
+    const fy = this.moving
+      ? this.followerFromY + (this.followerY - this.followerFromY) * this.moveProgress
+      : this.followerY;
+
+    const npcs: VectormonNpcRenderSnapshot[] = [];
+    for (const npc of map.npcs) {
+      if (!this.isNpcVisible(npc)) continue;
+      npcs.push({
+        id: npc.id,
+        name: npc.name,
+        role: npc.role,
+        x: npc.x,
+        y: npc.y,
+        facing: npc.facing,
+        spriteColor: npc.spriteColor,
+        hairColor: npc.hairColor,
+        skinColor: npc.skinColor,
+        accentHex: npc.accentHex,
+        alert: this.alertNpcId === npc.id && this.alertTimer > 0,
+        defeated: this.save.defeatedTrainers.includes(npc.id),
+      });
+    }
+
+    const battleSnap: VectormonBattleSnapshot | null = this.battle
+      ? {
+          isTrainer: this.battle.isTrainer,
+          isGymLeader: this.battle.isGymLeader,
+          trainerNpcId: this.battle.trainerNpcId,
+          trainerName: this.battle.trainerName,
+          trainerTitle: this.battle.trainerTitle,
+          prizeMoney: this.battle.prizeMoney,
+          badgeId: this.battle.badgeId,
+          badgeName: this.battle.badgeName,
+          badgeColor: this.battle.badgeColor,
+          isBattleTower: this.battle.isBattleTower,
+          towerFloor: this.battle.towerFloor,
+          enemyTeam: this.battle.enemyTeam,
+          enemyIndex: this.battle.enemyIndex,
+          playerIndex: this.battle.playerIndex,
+          playerLead: this.getPlayerLead(),
+          enemyLead: this.getEnemyLead(),
+          phase: this.battle.phase,
+          cursor: this.battle.cursor,
+          moveCursor: this.battle.moveCursor,
+          bagCursor: this.battle.bagCursor,
+          partyCursor: this.battle.partyCursor,
+          messageText: this.battle.messageText,
+          hasMoreMessages: this.battle.messageQueue.length > 0,
+          playerLunge: this.battle.playerLunge,
+          enemyLunge: this.battle.enemyLunge,
+          playerFlash: this.battle.playerFlash,
+          enemyFlash: this.battle.enemyFlash,
+          enemyAlpha: this.battle.enemyAlpha,
+          playerAlpha: this.battle.playerAlpha,
+          ballThrow: this.battle.ballThrow,
+          ballShakes: this.battle.ballShakes,
+          ballCaught: this.battle.ballCaught,
+          lastBallId: this.battle.lastBallId,
+          introSlide: this.battle.introSlide,
+          displayPlayerHp: this.battle.displayPlayerHp,
+          displayEnemyHp: this.battle.displayEnemyHp,
+          battleShake: this.battle.battleShake,
+          enemyFaintDrop: this.battle.enemyFaintDrop,
+          forcedSwap: this.battle.forcedSwap,
+          moveVfx: this.battle.moveVfx,
+        }
+      : null;
+
+    return {
+      screen: this.screen,
+      mapId: map.id,
+      map,
+      time: this.time,
+      titleCursor: this.titleCursor,
+      hasExistingSave: this.hasExistingSave,
+      player: {
+        gridX: this.save.playerX,
+        gridY: this.save.playerY,
+        x: px,
+        y: py,
+        facing: this.save.facing,
+        moving: this.moving,
+        moveIsHop: this.moveIsHop,
+        moveProgress: this.moveProgress,
+        walkFrame: this.walkFrame,
+        stepToggle: this.stepToggle,
+      },
+      follower: {
+        visible: Boolean(leadCompanion && this.followerInit && !this.moveIsHop),
+        speciesId: leadCompanion?.speciesId ?? null,
+        shiny: Boolean(leadCompanion?.shiny),
+        x: fx,
+        y: fy,
+        facing: this.followerFacing,
+      },
+      npcs,
+      footprints: this.footprints,
+      rustleParticles: this.rustleParticles,
+      dialog: {
+        speaker: this.dialogSpeaker,
+        fullText: this.dialogText,
+        visibleText: this.dialogText.slice(0, Math.floor(this.dialogCharIdx)),
+        done: this.dialogCharIdx >= this.dialogText.length,
+      },
+      waypoint: this.getActiveWaypointGuidance(),
+      healAnimTimer: this.healAnimTimer,
+      fadeTimer: this.fadeTimer,
+      flashTimer: this.flashTimer,
+      waypointBanner: this.waypointBanner,
+      waypointBannerTimer: this.waypointBannerTimer,
+      menuState: {
+        menuCursor: this.menuCursor,
+        partyCursor: this.partyCursor,
+        bagCursor: this.bagCursor,
+        shopCursor: this.shopCursor,
+        shopQty: this.shopQty,
+        mapCursor: this.mapCursor,
+        mapActionOpen: this.mapActionOpen,
+        mapActionCursor: this.mapActionCursor,
+        mapActionOptions: this.getMapActionOptions(),
+        optionsCursor: this.optionsCursor,
+        dexScroll: this.dexScroll,
+        dexSelected: this.dexSelected,
+        dexDetailOpen: this.dexDetailOpen,
+        pcMode: this.pcMode,
+        pcCursor: this.pcCursor,
+      },
+      save: this.save,
+      battle: battleSnap,
+    };
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.unsubKeyBindings?.();
@@ -786,7 +1079,7 @@ export class VectormonEngine {
     const isDown = matchesKeyAction(code, 'p1_block', kb, { includeAlts: false }) || matchesKeyAction(code, 'p2_block', kb, { includeAlts: false });
     const isLeft = matchesKeyAction(code, 'p1_left', kb, { includeAlts: false }) || matchesKeyAction(code, 'p2_left', kb, { includeAlts: false });
     const isRight = matchesKeyAction(code, 'p1_right', kb, { includeAlts: false }) || matchesKeyAction(code, 'p2_right', kb, { includeAlts: false });
-    const isConfirm = matchesKeyAction(code, 'vm_confirm', kb);
+    const isConfirm = code === 'KeyE' || matchesKeyAction(code, 'vm_confirm', kb);
     const isBack = matchesKeyAction(code, 'vm_back', kb);
     const isMap = matchesKeyAction(code, 'vm_map', kb);
     const isMenu = code === 'Escape' || matchesKeyAction(code, 'vm_menu', kb);

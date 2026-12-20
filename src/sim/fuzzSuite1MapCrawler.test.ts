@@ -17,7 +17,10 @@ import {
 } from './vectormonMapAdapter.ts';
 
 test('CI Suite 1: all 42 Vectormon maps pass warp, solid-landing, and BFS reachability crawl', () => {
-  const maps = Object.values(VECTORMON_MAPS).map((def) => vectormonMapToTileMapData(def));
+  const mapDims = Object.fromEntries(
+    Object.values(VECTORMON_MAPS).map((def) => [def.id, { width: def.width, height: def.height }]),
+  );
+  const maps = Object.values(VECTORMON_MAPS).map((def) => vectormonMapToTileMapData(def, 1, mapDims));
   assert.ok(maps.length >= 42, `Expected >= 42 maps, got ${maps.length}`);
 
   const report = auditProgressionGraph(maps, 'town_1');

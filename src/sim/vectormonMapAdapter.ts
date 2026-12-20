@@ -117,7 +117,7 @@ export function getTileElevation(tile: VectormonTile): number {
   return CLIFF_HEIGHT_BY_TILE[tile] ?? 0;
 }
 
-function isRoofTile(tile: VectormonTile): boolean {
+export function isRoofTile(tile: VectormonTile): boolean {
   return (
     tile === 'roof_home' ||
     tile === 'roof_lab' ||
@@ -125,6 +125,144 @@ function isRoofTile(tile: VectormonTile): boolean {
     tile === 'roof_gym' ||
     tile === 'roof_house'
   );
+}
+
+export function isInteriorMapKind(kind: TileMapKind | VectormonMapDef['kind']): boolean {
+  return kind === 'interior' || kind === 'center' || kind === 'gym';
+}
+
+export function isInteriorSouthCutawayTile(
+  kind: TileMapKind | VectormonMapDef['kind'],
+  height: number,
+  row: number,
+  tile: VectormonTile,
+): boolean {
+  return isInteriorMapKind(kind) && row === height - 1 && (tile === 'wall' || tile === 'rug');
+}
+
+export interface BuildingFootprint {
+  id: string;
+  col: number;
+  row: number;
+  width: number;
+  height: number;
+  roofTile: VectormonTile;
+  /** World-space bounds centered at `(0, 0)`. */
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  centerX: number;
+  centerZ: number;
+  /** Door column relative to `col` (`-1` if doorless). */
+  doorOffsetCol: number;
+  /** Door center X in world space (`null` if doorless). */
+  doorWorldX: number | null;
+  /** South front facade Z coordinate in world space (`maxZ`). */
+  facadeZ: number;
+  /** Whether the building uses the standard `w × 2` roof + `w × 1` wall/door layout. */
+  hasFrontWallRow: boolean;
+}
+
+/**
+ * Detect connected rectangular building footprints (`roof_*` rows + optional
+ * south front `wall`/`door` row emitted by `drawBuilding()`).
+ */
+export function extractBuildingFootprints(
+  map: Pick<VectormonMapDef, 'id' | 'width' | 'height' | 'tiles'>,
+  tileSize = 1,
+): BuildingFootprint[] {
+  const { width, height, tiles } = map;
+  const halfW = width * 0.5 * tileSize;
+  const halfH = height * 0.5 * tileSize;
+  const visited = new Uint8Array(width * height);
+  const footprints: BuildingFootprint[] = [];
+  let idxCount = 0;
+
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const idx = row * width + col;
+      if (visited[idx]) continue;
+      const tile = tiles[row]?.[col];
+      if (!tile || !isRoofTile(tile)) continue;
+
+      // Flood-measure maximal uniform roof rectangle starting at (col, row)
+      let rw = 0;
+      while (col + rw < width && !visited[row * width + (col + rw)] && tiles[row]?.[col + rw] === tile) {
+        rw += 1;
+      }
+      let rh = 1;
+      outer: while (row + rh < height) {
+        for (let c = col; c < col + rw; c += 1) {
+          if (visited[(row + rh) * width + c] || tiles[row + rh]?.[c] !== tile) {
+            break outer;
+          }
+        }
+        rh += 1;
+      }
+
+      for (let r = row; r < row + rh; r += 1) {
+        for (let c = col; c < col + rw; c += 1) {
+          visited[r * width + c] = 1;
+        }
+      }
+
+      // Check for the flush front wall+door row directly south of the roof
+      const frontRow = row + rh;
+      let hasFrontWallRow = false;
+      let doorOffsetCol = -1;
+      if (frontRow < height) {
+        let wallOrDoorCount = 0;
+        for (let c = col; c < col + rw; c += 1) {
+          const ft = tiles[frontRow]?.[c];
+          if (ft === 'wall' || ft === 'door') {
+            wallOrDoorCount += 1;
+            if (ft === 'door' && doorOffsetCol === -1) {
+              doorOffsetCol = c - col;
+            }
+          }
+        }
+        if (wallOrDoorCount === rw) {
+          hasFrontWallRow = true;
+          for (let c = col; c < col + rw; c += 1) {
+            visited[frontRow * width + c] = 1;
+          }
+        }
+      }
+
+      const totalH = rh + (hasFrontWallRow ? 1 : 0);
+      const minX = col * tileSize - halfW;
+      const maxX = (col + rw) * tileSize - halfW;
+      const minZ = row * tileSize - halfH;
+      const maxZ = (row + totalH) * tileSize - halfH;
+
+      footprints.push({
+        id: `${map.id}_bldg_${idxCount++}`,
+        col,
+        row,
+        width: rw,
+        height: totalH,
+        roofTile: tile,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        centerX: (minX + maxX) * 0.5,
+        centerZ: (minZ + maxZ) * 0.5,
+        doorOffsetCol,
+        doorWorldX: doorOffsetCol >= 0 ? (col + doorOffsetCol + 0.5) * tileSize - halfW : null,
+        facadeZ: maxZ,
+        hasFrontWallRow,
+      });
+    }
+  }
+
+  return footprints;
+}
+
+export interface TargetMapDimension {
+  width: number;
+  height: number;
 }
 
 /**
@@ -217,11 +355,16 @@ export function mergeSolidTileColliders(
  * Convert a `VectormonMapDef` into a pure-data `TileMapData` centered around
  * world origin `(0, 0, 0)` for Three.js diorama rendering and headless testing.
  */
-export function vectormonMapToTileMapData(map: VectormonMapDef, tileSize = 1): TileMapData {
+export function vectormonMapToTileMapData(
+  map: VectormonMapDef,
+  tileSize = 1,
+  targetMapDims?: Readonly<Record<string, TargetMapDimension>>,
+): TileMapData {
   const { width, height, tiles } = map;
   const total = width * height;
   const halfW = width * 0.5 * tileSize;
   const halfH = height * 0.5 * tileSize;
+  const isIndoor = isInteriorMapKind(map.kind);
 
   const groundData = new Array<number>(total).fill(0);
   const waterData = new Array<number>(total).fill(0);
@@ -247,10 +390,9 @@ export function vectormonMapToTileMapData(map: VectormonMapDef, tileSize = 1): T
         groundData[idx] = gid;
       } else if (elev > 0) {
         // Keep base floor under buildings/rocks/ledges so no void peeks through
-        groundData[idx] =
-          map.kind === 'interior' || map.kind === 'center' || map.kind === 'gym'
-            ? VECTOR_TILE_GID.floor_wood
-            : VECTOR_TILE_GID.grass;
+        groundData[idx] = isIndoor
+          ? VECTOR_TILE_GID.floor_wood
+          : VECTOR_TILE_GID.grass;
         cliffData[idx] = gid;
       } else {
         groundData[idx] = gid;
@@ -316,17 +458,22 @@ export function vectormonMapToTileMapData(map: VectormonMapDef, tileSize = 1): T
     });
   }
 
-  const warps: WarpDef[] = map.warps.map((w, i) => ({
-    id: `${map.id}_warp_${i}`,
-    x: w.x * tileSize - halfW,
-    z: w.y * tileSize - halfH,
-    width: tileSize,
-    height: tileSize,
-    targetMapId: w.toMap,
-    targetX: w.toX * tileSize,
-    targetZ: w.toY * tileSize,
-    facing: w.facing,
-  }));
+  const warps: WarpDef[] = map.warps.map((w, i) => {
+    const destDims = targetMapDims?.[w.toMap];
+    const destHalfW = (destDims ? destDims.width : width) * 0.5 * tileSize;
+    const destHalfH = (destDims ? destDims.height : height) * 0.5 * tileSize;
+    return {
+      id: `${map.id}_warp_${i}`,
+      x: (w.x + 0.5) * tileSize - halfW,
+      z: (w.y + 0.5) * tileSize - halfH,
+      width: tileSize,
+      height: tileSize,
+      targetMapId: w.toMap,
+      targetX: (w.toX + 0.5) * tileSize - destHalfW,
+      targetZ: (w.toY + 0.5) * tileSize - destHalfH,
+      facing: w.facing,
+    };
+  });
 
   const waveAnchors: WaveAnchorDef[] =
     map.kind === 'route'

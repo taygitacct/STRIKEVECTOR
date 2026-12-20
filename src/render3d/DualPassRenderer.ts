@@ -40,6 +40,16 @@ import {
   type ResolvedLightingState,
 } from '../sim/lightingMath';
 import type { TodOverrideId } from '../rendering/renderEdition';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  getFinale3DBossSpec,
+  type Finale3DBossId,
+  type Finale3DClipName,
+} from '../rendering/finale3DBossManifest';
+import {
+  createProceduralFinale3DBoss,
+  type ProceduralBossRig,
+} from '../rendering/finale3DBossModels';
 import { renderLetterboxBars } from '../hud2d/pixelHudPrimitives';
 import { Hd2dPostProcessing } from './Hd2dPostProcessing';
 
@@ -155,6 +165,20 @@ export class DualPassRenderer {
   private camPivotZ = 0;
   private lastHudKey = '';
   private contextLost = false;
+
+  // Single-context optional flagship 3D battle boss mount (14 bosses, zero 2nd canvas)
+  private readonly battleBossGroup = new THREE.Group();
+  private readonly gltfLoader = new GLTFLoader();
+  private readonly bossGlbProbed = new Set<Finale3DBossId>();
+  private activeBossId: Finale3DBossId | null = null;
+  private activeProceduralBoss: ProceduralBossRig | null = null;
+  private activeGlbBoss: { root: THREE.Group; mixer: THREE.AnimationMixer | null; naturalHeight: number } | null = null;
+  private bossPrevHpRatio = 1;
+  private bossEnrageTimer = 0;
+  private readonly bossEnrageRing: THREE.Mesh;
+  private readonly bossEnrageRingMat: THREE.MeshBasicMaterial;
+  private readonly bossEnragePillar: THREE.Mesh;
+  private readonly bossEnragePillarMat: THREE.MeshBasicMaterial;
   private readonly onContextLost = (e: Event) => {
     e.preventDefault();
     this.contextLost = true;
@@ -268,6 +292,35 @@ export class DualPassRenderer {
       this.scene.add(pl);
       this.lanternPool.push(pl);
     }
+
+    // Pre-allocated single-context flagship 3D battle boss anchor & Phase II enrage VFX
+    this.battleBossGroup.name = 'hd2d_battle_boss_mount';
+    this.battleBossGroup.visible = false;
+    const ringGeo = new THREE.RingGeometry(0.65, 1.05, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.bossEnrageRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    this.bossEnrageRing = new THREE.Mesh(ringGeo, this.bossEnrageRingMat);
+    this.bossEnrageRing.position.y = 0.08;
+    const pillarGeo = new THREE.CylinderGeometry(0.32, 0.72, 6.2, 16, 1, true);
+    this.bossEnragePillarMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    this.bossEnragePillar = new THREE.Mesh(pillarGeo, this.bossEnragePillarMat);
+    this.bossEnragePillar.position.y = 3.1;
+    this.battleBossGroup.add(this.bossEnrageRing, this.bossEnragePillar);
+    this.scene.add(this.battleBossGroup);
 
     // Tiered EffectComposer post-FX stack (strictly before PixiJS Pass 2!)
     this.postFx = new Hd2dPostProcessing(
@@ -767,9 +820,133 @@ export class DualPassRenderer {
     setTimeoutRef(window.setTimeout(poll, 5));
   }
 
+  public mountBattleBoss(
+    id: Finale3DBossId,
+    worldX: number,
+    worldZ: number,
+    hpRatio: number,
+    clip: Finale3DClipName,
+    hitFlash: number,
+    dt: number,
+    elapsedSec: number,
+  ): void {
+    if (this.disposed) return;
+    if (this.activeBossId !== id) {
+      this.clearBattleBoss();
+      this.activeBossId = id;
+      this.bossPrevHpRatio = 1;
+      const spec = getFinale3DBossSpec(id);
+      this.bossEnrageRingMat.color.setHex(spec.rimColorHex);
+      this.bossEnragePillarMat.color.setHex(spec.emissiveHex);
+
+      const proc = createProceduralFinale3DBoss(id);
+      proc.root.scale.setScalar(2.4 / Math.max(0.01, proc.naturalHeight));
+      this.activeProceduralBoss = proc;
+      this.battleBossGroup.add(proc.root);
+
+      if (!this.bossGlbProbed.has(id)) {
+        this.bossGlbProbed.add(id);
+        void this.tryUpgradeBattleBossGlb(id, spec.modelPath);
+      }
+    }
+
+    this.battleBossGroup.visible = true;
+    this.battleBossGroup.position.set(worldX, 0.05, worldZ);
+
+    // Phase II enrage VFX below 50% HP (strictly suppressed when reducedFlashing is active)
+    if (hpRatio < 0.5 && this.bossPrevHpRatio >= 0.5 && !this.reducedFlashing) {
+      this.bossEnrageTimer = 1.15;
+      this.addTrauma(0.65);
+    }
+    this.bossPrevHpRatio = hpRatio;
+
+    if (this.bossEnrageTimer > 0 && !this.reducedFlashing) {
+      this.bossEnrageTimer = Math.max(0, this.bossEnrageTimer - dt);
+      const t = 1 - this.bossEnrageTimer / 1.15;
+      this.bossEnrageRing.scale.setScalar(1 + t * 3.8);
+      this.bossEnrageRingMat.opacity = (1 - t) * 0.85;
+      this.bossEnragePillar.scale.set(1 + t * 0.6, 1, 1 + t * 0.6);
+      this.bossEnragePillarMat.opacity = (1 - t) * 0.45;
+    } else {
+      this.bossEnrageRingMat.opacity = 0;
+      this.bossEnragePillarMat.opacity = 0;
+    }
+
+    if (this.activeProceduralBoss) {
+      this.activeProceduralBoss.updatePose(dt, elapsedSec, clip, -1, hitFlash > 0.1, hpRatio);
+    } else if (this.activeGlbBoss) {
+      this.activeGlbBoss.mixer?.update(dt);
+    }
+  }
+
+  private async tryUpgradeBattleBossGlb(id: Finale3DBossId, modelPath: string): Promise<void> {
+    try {
+      const probe = await fetch(modelPath, { method: 'HEAD' });
+      const contentType = probe.headers.get('content-type') ?? '';
+      if (!probe.ok || /text\/html/i.test(contentType) || this.disposed || this.activeBossId !== id) {
+        return;
+      }
+      const gltf = await this.gltfLoader.loadAsync(modelPath);
+      if (this.disposed || this.activeBossId !== id) {
+        return;
+      }
+      const wrapper = new THREE.Group();
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      gltf.scene.position.set(-center.x, -box.min.y, -center.z);
+      const targetScale = 2.4 / Math.max(0.01, size.y);
+      wrapper.scale.setScalar(targetScale);
+      wrapper.add(gltf.scene);
+
+      let mixer: THREE.AnimationMixer | null = null;
+      if (gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(gltf.scene);
+        mixer.clipAction(gltf.animations[0]!).play();
+      }
+      if (this.activeProceduralBoss) {
+        this.battleBossGroup.remove(this.activeProceduralBoss.root);
+        this.activeProceduralBoss.dispose();
+        this.activeProceduralBoss = null;
+      }
+      this.activeGlbBoss = { root: wrapper, mixer, naturalHeight: Math.max(0.01, size.y) };
+      this.battleBossGroup.add(wrapper);
+    } catch {
+      // Quietly remain on procedural 3D boss rig
+    }
+  }
+
+  public clearBattleBoss(): void {
+    this.battleBossGroup.visible = false;
+    this.bossEnrageTimer = 0;
+    this.bossEnrageRingMat.opacity = 0;
+    this.bossEnragePillarMat.opacity = 0;
+    if (this.activeProceduralBoss) {
+      this.battleBossGroup.remove(this.activeProceduralBoss.root);
+      this.activeProceduralBoss.dispose();
+      this.activeProceduralBoss = null;
+    }
+    if (this.activeGlbBoss) {
+      this.battleBossGroup.remove(this.activeGlbBoss.root);
+      this.activeGlbBoss = null;
+    }
+    this.activeBossId = null;
+  }
+
+  public get mountedBattleBossId(): Finale3DBossId | null {
+    return this.activeBossId;
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearBattleBoss();
+    this.bossEnrageRing.geometry.dispose();
+    this.bossEnrageRingMat.dispose();
+    this.bossEnragePillar.geometry.dispose();
+    this.bossEnragePillarMat.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 

@@ -63,6 +63,8 @@ import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
 import { SplashScreenOverlay } from './components/SplashScreenOverlay';
+import { VolumeControlButton, type AudioVolumesPatch } from './components/VolumeControlButton';
+import { loadBongoBossSave } from './game/bongoBossLogic';
 import { hasBootSplashCompleted } from './game/splashScreenData';
 
 const ArenaForgeShell = lazy(() =>
@@ -208,6 +210,7 @@ import {
   setMegaSonicHeroPreference,
   setMusicPreference,
   setMusicTrackIndexPreference,
+  setAudioVolumesPreference,
   setMutedPreference,
   setPlayerInputsPreference,
   setPlayerWeaponsPreference,
@@ -1231,11 +1234,35 @@ export default function App() {
       setBongoWardrobeInitOpen(true);
       setBongoBossActive(true);
     });
+    const unsubscribeBongoMenu = bridge.onBongoOpenMainMenu?.(() => {
+      bongoReturnToMainRef.current();
+    });
     return () => {
       active = false;
       unsubscribe?.();
       unsubscribeBongo?.();
+      unsubscribeBongoMenu?.();
     };
+  }, []);
+
+  const handleLaunchBongoBoss = useCallback(() => {
+    engineRef.current?.audio.unlock();
+    const bridge = getDesktopBridge();
+    if (bridge?.openBongoPet) {
+      const saved = loadBongoBossSave().settings;
+      setBongoWardrobeInitOpen(false);
+      setBongoBossActive(false);
+      void bridge.openBongoPet({
+        opacity: saved.opacity,
+        alwaysOnTop: saved.alwaysOnTop,
+        scale: saved.scale,
+        posX: saved.posX,
+        posY: saved.posY,
+      });
+      return;
+    }
+    setBongoWardrobeInitOpen(false);
+    setBongoBossActive(true);
   }, []);
 
   const handleUpdateDisplaySettings = useCallback((next: DisplaySettings) => {
@@ -1597,6 +1624,11 @@ export default function App() {
       initialRecords.muted,
       initialRecords.p1Color,
       initialRecords.p2Color,
+      {
+        masterVolume: initialRecords.masterVolume,
+        musicVolume: initialRecords.musicVolume,
+        sfxVolume: initialRecords.sfxVolume,
+      },
     );
 
     engineRef.current = engine;
@@ -2156,6 +2188,15 @@ export default function App() {
     }
   };
 
+  const handleChangeAudioVolumes = (patch: AudioVolumesPatch) => {
+    const updated = setAudioVolumesPreference(patch);
+    setRecords(updated);
+    engineRef.current?.setAudioVolumes(patch);
+    if (patch.muted === false || (!updated.muted && (updated.masterVolume ?? 0.85) > 0)) {
+      engineRef.current?.audio.unlock();
+    }
+  };
+
   const handleTogglePause = () => {
     engineRef.current?.togglePause();
   };
@@ -2195,6 +2236,15 @@ export default function App() {
     setBongoBossActive(false);
     setBongoWardrobeInitOpen(false);
   }, []);
+
+  const bongoReturnToMainRef = useRef<() => void>(() => {});
+  bongoReturnToMainRef.current = () => {
+    clearAllStandaloneModes();
+    setSummary(null);
+    setMenuTab('survival');
+    engineRef.current?.returnToTitle();
+    engineRef.current?.clearBossThemePreview('survival');
+  };
 
   const exitDemoMode = useCallback(() => {
     setDemoModeActive(false);
@@ -3066,14 +3116,18 @@ export default function App() {
                 >
                   {gameState === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={records.muted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="h-11 w-11 flex items-center justify-center rounded-xl bg-[#0e1118]/86 border border-slate-800 hover:border-slate-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  {records.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                </button>
+                <VolumeControlButton
+                  muted={records.muted}
+                  masterVolume={records.masterVolume}
+                  musicVolume={records.musicVolume}
+                  sfxVolume={records.sfxVolume}
+                  onToggleMute={handleToggleMute}
+                  onChangeVolumes={handleChangeAudioVolumes}
+                  compact
+                  placement="left"
+                  className="h-11"
+                  buttonClassName="rounded-xl bg-[#0e1118]/86 border-slate-800 hover:border-slate-600"
+                />
                 <CpuAutoPlayToggle
                   enabled={demoActive || cpuAutoPlay}
                   onToggle={setCpuAutoPlay}
@@ -3287,10 +3341,14 @@ export default function App() {
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
           graphicsQuality={graphicsQuality}
           reducedFlashing={isReducedFlashing}
           renderEdition={renderEdition}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
           onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
@@ -3311,7 +3369,11 @@ export default function App() {
           initialBossId={rhythmInitialBossId}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3331,7 +3393,11 @@ export default function App() {
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3613,11 +3679,7 @@ export default function App() {
               <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    engineRef.current?.audio.unlock();
-                    setBongoWardrobeInitOpen(false);
-                    setBongoBossActive(true);
-                  }}
+                  onClick={handleLaunchBongoBoss}
                   aria-label="Open Bongo Boss"
                   title="Bongo Boss — Desktop Companion Clicker"
                   className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-pink-400/70 hover:text-pink-200 text-slate-200 transition-colors shrink-0 cursor-pointer"
@@ -3634,15 +3696,18 @@ export default function App() {
                   <MonitorPlay className="w-3.5 h-3.5 text-emerald-300" />
                   <span className="hidden sm:inline">Demo</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={records.muted ? 'Unmute Audio' : 'Mute Audio'}
-                  title={records.muted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-200 transition-colors shrink-0 cursor-pointer"
-                >
-                  {records.muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-emerald-300" />}
-                </button>
+                <VolumeControlButton
+                  muted={records.muted}
+                  masterVolume={records.masterVolume}
+                  musicVolume={records.musicVolume}
+                  sfxVolume={records.sfxVolume}
+                  onToggleMute={handleToggleMute}
+                  onChangeVolumes={handleChangeAudioVolumes}
+                  compact
+                  placement="bottom-end"
+                  className="h-9"
+                  buttonClassName="rounded-lg bg-slate-900 border-slate-700 hover:border-slate-500"
+                />
                 {!IS_STATIC_ITCH && (
                   authUser && profile ? (
                     <button
@@ -3784,11 +3849,7 @@ export default function App() {
                     engineRef.current?.audio.unlock();
                     setVectormonPvpActive(true);
                   }}
-                  onLaunchBongoBoss={() => {
-                    engineRef.current?.audio.unlock();
-                    setBongoWardrobeInitOpen(false);
-                    setBongoBossActive(true);
-                  }}
+                  onLaunchBongoBoss={handleLaunchBongoBoss}
                 />
               </div>
             )}
@@ -3836,6 +3897,9 @@ export default function App() {
                   musicTrackTitle={hud.musicTrackTitle ?? null}
                   totalTrackCount={ALL_MUSIC_CATALOG.length}
                   muted={records.muted}
+                  masterVolume={records.masterVolume}
+                  musicVolume={records.musicVolume}
+                  sfxVolume={records.sfxVolume}
                   themeModalOpen={themeModalOpen}
                   displayModalOpen={displayModalOpen}
                   jukeboxOpen={musicJukeboxOpen}
@@ -3849,6 +3913,7 @@ export default function App() {
                   onOpenMusicJukebox={handleOpenMusicJukebox}
                   onNextMusicTrack={handleNextMusicTrack}
                   onToggleMute={handleToggleMute}
+                  onChangeVolumes={handleChangeAudioVolumes}
                 >
                   <MmtmControlsPanel
                     settings={mmtmSettings}

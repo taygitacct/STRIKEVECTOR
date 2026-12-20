@@ -24,10 +24,9 @@ import {
   Swords,
   Trophy,
   Users,
-  Volume2,
-  VolumeX,
   Zap,
 } from 'lucide-react';
+import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 import { useMemo, useState } from 'react';
 import { NON_STANDARD_MODE_OPTIONS } from '../game/themedUniverses';
 import type { ThemedUniverseId } from '../game/types';
@@ -679,6 +678,10 @@ interface VisualsAudioHubProps {
   onOpenMusicJukebox: () => void;
   onNextMusicTrack: () => void;
   onToggleMute: () => void;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
   children?: React.ReactNode;
 }
 
@@ -693,6 +696,9 @@ export function VisualsAudioHub({
   musicTrackTitle,
   totalTrackCount,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   themeModalOpen,
   displayModalOpen,
   jukeboxOpen,
@@ -706,6 +712,7 @@ export function VisualsAudioHub({
   onOpenMusicJukebox,
   onNextMusicTrack,
   onToggleMute,
+  onChangeVolumes,
   children,
 }: VisualsAudioHubProps) {
   return (
@@ -819,14 +826,18 @@ export function VisualsAudioHub({
               <SkipForward className="w-4 h-4 shrink-0" />
               <span className="truncate">{musicTrackTitle ?? 'Next Track'}</span>
             </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="h-11 px-3 rounded-lg bg-slate-900/90 border border-slate-800 hover:border-slate-600 text-xs font-semibold text-slate-100 flex items-center gap-2 cursor-pointer"
-            >
-              {muted ? <VolumeX className="w-4 h-4 text-rose-300 shrink-0" /> : <Volume2 className="w-4 h-4 text-emerald-300 shrink-0" />}
-              <span>{muted ? 'Audio Muted' : 'Audio On'}</span>
-            </button>
+            <VolumeControlButton
+              muted={muted}
+              masterVolume={masterVolume}
+              musicVolume={musicVolume}
+              sfxVolume={sfxVolume}
+              onToggleMute={onToggleMute}
+              onChangeVolumes={onChangeVolumes}
+              compact={false}
+              label={muted ? 'Audio Muted' : 'Audio On'}
+              className="h-11 w-full"
+              buttonClassName="w-full bg-slate-900/90 border-slate-800 hover:border-slate-600 justify-between"
+            />
             <button
               type="button"
               onClick={onOpenMusicJukebox}

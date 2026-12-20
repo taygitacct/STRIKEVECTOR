@@ -789,10 +789,11 @@ export class StickFighterEngine {
     initialMuted = false,
     initialP1Color: FighterColorId = 'cyan',
     initialP2Color: FighterColorId = 'red',
+    initialVolumes?: { masterVolume?: number; musicVolume?: number; sfxVolume?: number },
   ) {
     this.container = container;
     this.callbacks = callbacks;
-    this.audio = new AudioEngine(initialMuted);
+    this.audio = new AudioEngine(initialMuted, initialVolumes);
     this.lastRunOptions.p1Color = initialP1Color;
     this.lastRunOptions.p2Color = initialP2Color;
     this.players = [
@@ -2474,6 +2475,26 @@ export class StickFighterEngine {
 
   public setMuted(muted: boolean): void {
     this.audio.setMuted(muted);
+  }
+
+  public setAudioVolumes(patch: {
+    masterVolume?: number;
+    musicVolume?: number;
+    sfxVolume?: number;
+    muted?: boolean;
+  }): void {
+    if (typeof patch.muted === 'boolean') {
+      this.audio.setMuted(patch.muted);
+    }
+    if (typeof patch.masterVolume === 'number') {
+      this.audio.setMasterVolume(patch.masterVolume);
+    }
+    if (typeof patch.musicVolume === 'number') {
+      this.audio.setMusicVolume(patch.musicVolume);
+    }
+    if (typeof patch.sfxVolume === 'number') {
+      this.audio.setSfxVolume(patch.sfxVolume);
+    }
   }
 
   private createPlayer(

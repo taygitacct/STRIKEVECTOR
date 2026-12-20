@@ -246,7 +246,10 @@ export class Finale3DBossLayer {
   private async tryUpgradeToGlb(id: Finale3DBossId, modelPath: string): Promise<void> {
     try {
       const probe = await fetch(modelPath, { method: 'HEAD' });
-      if (!probe.ok || this.disposed || this.activeBossId !== id) return;
+      const contentType = probe.headers.get('content-type') ?? '';
+      if (!probe.ok || /text\/html/i.test(contentType) || this.disposed || this.activeBossId !== id) {
+        return;
+      }
 
       const gltf = await this.gltfLoader.loadAsync(modelPath);
       if (this.disposed || this.activeBossId !== id) {
