@@ -20,6 +20,10 @@ import type {
   VsHordeGemDraw,
   VsWebGLHordeLayer,
 } from '../rendering/VsWebGLHordeLayer';
+import {
+  drawBespokeBossSprite,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 import { SpatialHashGrid } from './spatialGrid';
 import { FixedTimestepAccumulator } from '../sim/simClock.ts';
 import { sweptSegmentCircleT } from '../sim/spatialHash.ts';
@@ -4497,6 +4501,7 @@ export class VampireSurvivorsEngine {
     if (useWebGL && this.webglLayer) {
       const enemyBuf = this.hordeEnemyBuffer;
       let eCount = 0;
+      const bespokeBosses: typeof this.enemies = [];
       for (const e of this.enemies) {
         const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
         const rawSin = Math.sin(e.wobblePhase * 1.15);
@@ -4505,6 +4510,11 @@ export class VampireSurvivorsEngine {
         const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
         const isBoss = e.template.kind === 'boss';
         const isMiniBoss = e.template.kind === 'miniboss';
+        const hasSprite = isBoss && Boolean(e.template.catalogId) && hasBespokeBossSprite(e.template.catalogId);
+        if (hasSprite) {
+          bespokeBosses.push(e);
+          continue;
+        }
 
         let slot = enemyBuf[eCount];
         if (!slot) {
@@ -4559,6 +4569,39 @@ export class VampireSurvivorsEngine {
         enemies: enemyBuf,
         gems: gemBuf,
       });
+      // Render bespoke pixel sprites for active bosses on top of the WebGL slime horde
+      for (const e of bespokeBosses) {
+        const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
+        const bounce = frozen ? 0 : Math.abs(Math.sin(e.wobblePhase * 1.15));
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(e.x, e.y + e.radius * 0.42, e.radius * (1.1 - bounce * 0.22), e.radius * 0.34, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = e.template.glowColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y - 6, e.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+        drawBespokeBossSprite(ctx, {
+          bossId: e.template.catalogId!,
+          x: e.x,
+          y: e.y + e.radius * 0.42 - bounce * 6,
+          facing: e.vx >= 0 ? 1 : -1,
+          scale: Math.max(0.85, e.radius / 26),
+          time: this.elapsedSeconds,
+          action: e.hitFlash > 0 ? 'hitstun' : 'run',
+          runPhase: e.wobblePhase,
+          flashWhite: e.hitFlash > 0,
+          glowColorHex: e.template.glowColor,
+        });
+        if (e.hp < e.maxHp) {
+          const bw = e.radius * 2.1;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
+          ctx.fillStyle = e.template.glowColor;
+          ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+        }
+      }
     } else {
       for (const e of this.enemies) {
         const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
@@ -4584,6 +4627,33 @@ export class VampireSurvivorsEngine {
           ctx.beginPath();
           ctx.arc(e.x, baseY - ry * 0.35, e.radius + 7, 0, Math.PI * 2);
           ctx.stroke();
+        }
+
+        if (
+          e.template.kind === 'boss' &&
+          e.template.catalogId &&
+          hasBespokeBossSprite(e.template.catalogId)
+        ) {
+          drawBespokeBossSprite(ctx, {
+            bossId: e.template.catalogId,
+            x: e.x,
+            y: e.y + e.radius * 0.42 - bounce * 6,
+            facing: e.vx >= 0 ? 1 : -1,
+            scale: Math.max(0.85, e.radius / 26),
+            time: this.elapsedSeconds,
+            action: e.hitFlash > 0 ? 'hitstun' : 'run',
+            runPhase: e.wobblePhase,
+            flashWhite: e.hitFlash > 0,
+            glowColorHex: e.template.glowColor,
+          });
+          if (e.hp < e.maxHp) {
+            const bw = e.radius * 2.1;
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
+            ctx.fillStyle = e.template.glowColor;
+            ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
+          }
+          continue;
         }
 
         // Gelatinous Slime Bell Silhouette

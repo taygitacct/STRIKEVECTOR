@@ -9,6 +9,7 @@ import {
   Play,
   Search,
   Skull,
+  Sparkles,
   Square,
   Swords,
   Volume2,
@@ -38,12 +39,14 @@ import {
 } from '../game/bossPortraits';
 import { getBossThemeTrack } from '../game/musicTracks';
 import {
+  BOSS_PAGE_SIZE,
   GALLERY_POSES,
   computePoseFrameState,
   exportBossTradingCardPng,
   getGalleryComparePairs,
   getGalleryRepLabel,
   mapGalleryPoseTo3DClip,
+  paginateItems,
   type GalleryPoseId,
   type GalleryRepresentationId,
 } from '../game/bossGalleryHelpers';
@@ -53,6 +56,11 @@ import {
   drawRigToCanvas,
 } from '../rendering/canvas2dRigAdapter';
 import { BossGalleryPortrait } from './BossGalleryPortrait';
+import { BossPaginationBar } from './BossPaginationBar';
+import {
+  BESPOKE_BOSS_SPRITE_COUNT,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 
 interface BossGalleryModalProps {
   open: boolean;
@@ -72,6 +80,7 @@ interface BossGalleryModalProps {
 
 type GalleryFilterId =
   | 'all'
+  | 'sprite'
   | '3d'
   | 'oil'
   | 'creator'
@@ -97,15 +106,19 @@ export function BossGalleryModal({
 }: BossGalleryModalProps) {
   const [filter, setFilter] = useState<GalleryFilterId>('all');
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
-  const [inspectMode, setInspectMode] = useState<'asset' | 'painting' | '3d' | 'compare'>('asset');
+  const [inspectMode, setInspectMode] = useState<'asset' | 'sprite' | 'painting' | '3d' | 'compare'>('asset');
   const [inspectPose, setInspectPose] = useState<GalleryPoseId>('idle');
+  const [spriteBack, setSpriteBack] = useState(false);
+  const [spriteShiny, setSpriteShiny] = useState(false);
   const [comparePairId, setComparePairId] = useState<string>('');
   const [exportState, setExportState] = useState<'idle' | 'saved' | 'error'>('idle');
   const [labOpen, setLabOpen] = useState(false);
   const [labBossId, setLabBossId] = useState<string | null>(null);
   const [activeQuotes, setActiveQuotes] = useState<Record<string, BossShoutLine>>({});
   const lastQuoteRef = useRef<Record<string, string>>({});
+  const wallScrollRef = useRef<HTMLDivElement | null>(null);
   const exportMediaRef = useRef<HTMLCanvasElement | HTMLImageElement | null>(null);
   const exportTimerRef = useRef<number | null>(null);
 
@@ -146,6 +159,7 @@ export function BossGalleryModal({
   const counts = useMemo(() => {
     return {
       all: unlockedEntries.length,
+      sprite: unlockedEntries.filter((e) => hasBespokeBossSprite(e.id)).length,
       threeD: unlockedEntries.filter((e) => matchFinale3DBossId(e.id, e.name) !== null).length,
       oil: unlockedEntries.filter((e) => getBossPortraitPainting(e.id) !== null).length,
       creator: unlockedEntries.filter((e) => e.kind === 'creator').length,
@@ -168,9 +182,10 @@ export function BossGalleryModal({
   const filteredEntries = useMemo(() => {
     const clean = query.trim().toLowerCase();
     const list = unlockedEntries.filter((entry) => {
+      if (filter === 'sprite' && !hasBespokeBossSprite(entry.id)) return false;
       if (filter === '3d' && !matchFinale3DBossId(entry.id, entry.name)) return false;
       if (filter === 'oil' && !getBossPortraitPainting(entry.id)) return false;
-      if (filter !== 'all' && filter !== 'oil' && filter !== '3d' && entry.kind !== filter) {
+      if (filter !== 'all' && filter !== 'sprite' && filter !== 'oil' && filter !== '3d' && entry.kind !== filter) {
         return false;
       }
       if (!clean) return true;
@@ -180,7 +195,7 @@ export function BossGalleryModal({
         entry.sourceLabel.toLowerCase().includes(clean)
       );
     });
-    // Place 3D showcase & commissioned oil paintings first so highlights greet the viewer
+    // Place 3D showcase, bespoke sprites & commissioned oil paintings first so highlights greet the viewer
     return [...list].sort((a, b) => {
       const a3d = matchFinale3DBossId(a.id, a.name) ? 1 : 0;
       const b3d = matchFinale3DBossId(b.id, b.name) ? 1 : 0;
@@ -188,12 +203,25 @@ export function BossGalleryModal({
       const aOil = getBossPortraitPainting(a.id) ? 1 : 0;
       const bOil = getBossPortraitPainting(b.id) ? 1 : 0;
       if (aOil !== bOil) return bOil - aOil;
+      const aSp = hasBespokeBossSprite(a.id) ? 1 : 0;
+      const bSp = hasBespokeBossSprite(b.id) ? 1 : 0;
+      if (aSp !== bSp) return bSp - aSp;
       const aKills = compendium.defeated[a.id]?.kills ?? 0;
       const bKills = compendium.defeated[b.id]?.kills ?? 0;
       if (aKills !== bKills) return bKills - aKills;
       return a.name.localeCompare(b.name);
     });
   }, [unlockedEntries, filter, query, compendium.defeated]);
+
+  const paginatedEntries = useMemo(
+    () => paginateItems(filteredEntries, page, BOSS_PAGE_SIZE),
+    [filteredEntries, page],
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    wallScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const inspectedEntry = useMemo(
     () => unlockedEntries.find((e) => e.id === inspectedId) ?? null,
@@ -218,10 +246,15 @@ export function BossGalleryModal({
     : null;
 
   const inspectedPainting = inspectedEntry ? getBossPortraitPainting(inspectedEntry.id) : null;
+  const inspectedHasSprite = inspectedEntry ? hasBespokeBossSprite(inspectedEntry.id) : false;
   const inspected3DBossId = inspectedEntry
     ? matchFinale3DBossId(inspectedEntry.id, inspectedEntry.name)
     : null;
-  const comparePairs = getGalleryComparePairs(Boolean(inspectedPainting), Boolean(inspected3DBossId));
+  const comparePairs = getGalleryComparePairs(
+    Boolean(inspectedPainting),
+    Boolean(inspected3DBossId),
+    inspectedHasSprite,
+  );
   const activeComparePair =
     comparePairs.find((p) => p.id === comparePairId) ?? comparePairs[0] ?? null;
   const inspectedLines = inspectedEntry ? getBossAvatarShoutLines(inspectedEntry.id) : [];
@@ -268,15 +301,21 @@ export function BossGalleryModal({
       : 'Secret Unlock';
     const mediumLabel = entry.southParkSpec
       ? 'Paper Cutout'
-      : inspectMode === 'painting' && inspectedPainting
-        ? 'Oil Painting'
-        : inspectMode === '3d'
-          ? '3D Showcase'
-          : 'In-Game Rig';
+      : inspectMode === 'sprite' && inspectedHasSprite
+        ? spriteShiny
+          ? 'Shiny Sprite'
+          : 'Bespoke Sprite'
+        : inspectMode === 'painting' && inspectedPainting
+          ? 'Oil Painting'
+          : inspectMode === '3d'
+            ? '3D Showcase'
+            : 'In-Game Rig';
     const poseLabel =
       inspectMode === 'painting'
         ? null
-        : GALLERY_POSES.find((p) => p.id === inspectPose)?.label ?? 'Idle';
+        : inspectMode === 'sprite'
+          ? `${spriteBack ? 'Back' : 'Front'}${spriteShiny ? ' · Shiny' : ''}`
+          : GALLERY_POSES.find((p) => p.id === inspectPose)?.label ?? 'Idle';
     const artworkSource =
       exportMediaRef.current ?? renderFallbackBossRigCanvas(entry, inspectPose);
     const ok = exportBossTradingCardPng({
@@ -329,17 +368,25 @@ export function BossGalleryModal({
       );
     }
     const isOil = rep === 'painting' && Boolean(inspectedPainting);
+    const isSprite = rep === 'sprite' && inspectedHasSprite;
+    const mode: 'asset' | 'sprite' | 'painting' = isOil ? 'painting' : isSprite ? 'sprite' : 'asset';
     return (
       <div className="space-y-1.5">
-        <div className="text-center text-[10px] font-semibold tracking-wider text-amber-200/85 uppercase">
-          {getGalleryRepLabel(isOil ? 'painting' : 'asset')}
+        <div
+          className={`text-center text-[10px] font-semibold tracking-wider uppercase ${
+            isSprite ? 'text-emerald-300' : 'text-amber-200/85'
+          }`}
+        >
+          {getGalleryRepLabel(mode)}
         </div>
         <div className="border border-stone-700/80 bg-black p-1">
           <BossGalleryPortrait
             entry={entry}
             enlarged
-            displayMode={isOil ? 'painting' : 'asset'}
+            displayMode={mode}
             pose={inspectPose}
+            spriteBack={spriteBack}
+            spriteShiny={spriteShiny}
             onMediaRef={bindExport ? handleExportMediaRef : undefined}
           />
         </div>
@@ -386,11 +433,13 @@ export function BossGalleryModal({
                         ? 'Paper Cutout Asset'
                         : inspectMode === 'compare' && activeComparePair
                           ? `Compare · ${activeComparePair.label}`
-                          : inspectedPainting && inspectMode === 'painting'
-                            ? inspectedPainting.editionLabel
-                            : inspectMode === '3d'
-                              ? 'Interactive 3D / .GLB'
-                              : 'Live In-Game Rig'}
+                          : inspectedHasSprite && inspectMode === 'sprite'
+                            ? 'Bespoke Pixel Sprite'
+                            : inspectedPainting && inspectMode === 'painting'
+                              ? inspectedPainting.editionLabel
+                              : inspectMode === '3d'
+                                ? 'Interactive 3D / .GLB'
+                                : 'Live In-Game Rig'}
                     </span>
                   </>
                 ) : (
@@ -400,7 +449,11 @@ export function BossGalleryModal({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {counts.oil} / {COMMISSIONED_PORTRAIT_COUNT} Oil Paintings Unveiled
+                      {counts.sprite} / {BESPOKE_BOSS_SPRITE_COUNT} Bespoke Sprites
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {counts.oil} / {COMMISSIONED_PORTRAIT_COUNT} Oil Paintings
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{totalDefeats} Total Defeats</span>
@@ -482,8 +535,22 @@ export function BossGalleryModal({
             <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
               {/* Left: Enlarged In-Game Asset, Commissioned Oil Painting, 3D Turntable, or Side-by-Side Compare */}
               <div className={inspectMode === 'compare' && activeComparePair ? 'md:col-span-6' : 'md:col-span-5'}>
-                {(inspectedPainting || inspected3DBossId) && (
+                {(inspectedHasSprite || inspectedPainting || inspected3DBossId) && (
                   <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-stone-800 bg-stone-950 p-1">
+                    {inspectedHasSprite && (
+                      <button
+                        type="button"
+                        onClick={() => setInspectMode('sprite')}
+                        className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          inspectMode === 'sprite'
+                            ? 'bg-emerald-500/20 text-emerald-100'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Sprite
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setInspectMode('asset')}
@@ -494,7 +561,7 @@ export function BossGalleryModal({
                       }`}
                     >
                       <Frame className="h-3.5 w-3.5" />
-                      In-Game
+                      Rig
                     </button>
                     {inspectedPainting && (
                       <button
@@ -591,13 +658,86 @@ export function BossGalleryModal({
                       <BossGalleryPortrait
                         entry={inspectedEntry}
                         enlarged
-                        displayMode={inspectMode === 'painting' ? 'painting' : 'asset'}
+                        displayMode={
+                          inspectMode === 'painting'
+                            ? 'painting'
+                            : inspectMode === 'sprite'
+                              ? 'sprite'
+                              : 'asset'
+                        }
                         pose={inspectPose}
+                        spriteBack={spriteBack}
+                        spriteShiny={spriteShiny}
                         onMediaRef={handleExportMediaRef}
                       />
                     </div>
                   </div>
                 )}
+
+                {/* Bespoke Sprite Angle & Shiny Controls */}
+                {inspectedHasSprite &&
+                  (inspectMode === 'sprite' ||
+                    (inspectMode === 'compare' &&
+                      activeComparePair &&
+                      (activeComparePair.left === 'sprite' ||
+                        activeComparePair.right === 'sprite'))) && (
+                    <div className="mt-3 rounded-lg border border-stone-800/90 bg-stone-950/80 p-2">
+                      <div className="mb-1.5 flex items-center justify-between px-1">
+                        <span className="text-[10px] font-semibold tracking-[0.14em] text-emerald-300 uppercase">
+                          Sprite View
+                        </span>
+                        <span className="text-[10px] text-stone-500">
+                          {spriteBack ? 'Rear view' : 'Front view'} · {spriteShiny ? 'Shiny palette' : 'Standard palette'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setSpriteBack(false)}
+                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                            !spriteBack
+                              ? 'border-emerald-300/70 bg-emerald-500/15 text-emerald-100'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          Front
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSpriteBack(true)}
+                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                            spriteBack
+                              ? 'border-emerald-300/70 bg-emerald-500/15 text-emerald-100'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSpriteShiny(false)}
+                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                            !spriteShiny
+                              ? 'border-amber-200/70 bg-amber-200/15 text-amber-100'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          Normal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSpriteShiny(true)}
+                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                            spriteShiny
+                              ? 'border-yellow-300/70 bg-yellow-500/20 text-yellow-100'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          Shiny
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                 {/* Pose / Action Picker for live rig inspection (and synced 3D comparison) */}
                 {(inspectMode === 'asset' ||
@@ -638,11 +778,13 @@ export function BossGalleryModal({
                 <p className="mt-3 text-center text-xs italic text-stone-400">
                   {inspectMode === 'compare' && activeComparePair
                     ? `Side-by-side comparison: ${getGalleryRepLabel(activeComparePair.left)} vs ${getGalleryRepLabel(activeComparePair.right)}`
-                    : inspected3DBossId && inspectMode === '3d'
-                      ? `Interactive PBR turntable · auto-upgrades with ./assets/models/${inspected3DBossId}.glb`
-                      : inspectMode === 'painting' && inspectedPainting
-                        ? inspectedPainting.artistNote
-                        : `Actual in-game ${inspectedEntry.southParkSpec ? 'construction-paper rig' : 'vector boss rig'} rendered live from ${inspectedEntry.sourceLabel}.`}
+                    : inspectedHasSprite && inspectMode === 'sprite'
+                      ? `Hand-crafted bespoke pixel sprite rendered live from ${inspectedEntry.sourceLabel}.`
+                      : inspected3DBossId && inspectMode === '3d'
+                        ? `Interactive PBR turntable · auto-upgrades with ./assets/models/${inspected3DBossId}.glb`
+                        : inspectMode === 'painting' && inspectedPainting
+                          ? inspectedPainting.artistNote
+                          : `Procedural in-game ${inspectedEntry.southParkSpec ? 'construction-paper rig' : 'vector boss rig'} rendered live from ${inspectedEntry.sourceLabel}.`}
                 </p>
               </div>
 
@@ -783,9 +925,11 @@ export function BossGalleryModal({
                     <dd className="text-right font-medium text-stone-200">
                       {inspectedEntry.southParkSpec
                         ? 'Paper Cutout Rig · Matte'
-                        : inspectedPainting && inspectMode === 'painting'
-                          ? inspectedPainting.medium
-                          : 'In-Game Boss Rig · Live Render'}
+                        : inspectedHasSprite && inspectMode === 'sprite'
+                          ? `Bespoke Pixel Sprite · ${spriteShiny ? 'Shiny' : 'Standard'}`
+                          : inspectedPainting && inspectMode === 'painting'
+                            ? inspectedPainting.medium
+                            : 'In-Game Boss Rig · Live Render'}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5">
@@ -848,6 +992,9 @@ export function BossGalleryModal({
                 {(
                   [
                     { id: 'all', label: `All (${counts.all})` },
+                    ...(counts.sprite > 0
+                      ? [{ id: 'sprite' as GalleryFilterId, label: `Sprites (${counts.sprite})` }]
+                      : []),
                     ...(counts.threeD > 0
                       ? [{ id: '3d' as GalleryFilterId, label: `3D Models (${counts.threeD})` }]
                       : []),
@@ -864,7 +1011,10 @@ export function BossGalleryModal({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setFilter(tab.id)}
+                    onClick={() => {
+                      setFilter(tab.id);
+                      setPage(1);
+                    }}
                     className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       filter === tab.id
                         ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
@@ -881,7 +1031,10 @@ export function BossGalleryModal({
                 <input
                   type="text"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
                   placeholder="Search exhibited bosses..."
                   className="h-9 w-full rounded-lg border border-stone-800 bg-stone-950 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-200/60 focus:outline-none"
                 />
@@ -889,7 +1042,7 @@ export function BossGalleryModal({
             </div>
 
             {/* Museum Exhibition Wall */}
-            <div className="flex-1 overflow-y-auto px-6 py-6">
+            <div ref={wallScrollRef} className="flex-1 overflow-y-auto px-6 py-6">
               {unlockedEntries.length === 0 ? (
                 <div className="mx-auto max-w-4xl py-8 text-center">
                   <h3 className="font-display text-3xl font-bold text-stone-100">
@@ -924,8 +1077,9 @@ export function BossGalleryModal({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {filteredEntries.map((entry) => {
+                  {paginatedEntries.items.map((entry) => {
                     const painting = getBossPortraitPainting(entry.id);
+                    const hasSprite = hasBespokeBossSprite(entry.id);
                     const has3D = matchFinale3DBossId(entry.id, entry.name) !== null;
                     const rec = compendium.defeated[entry.id];
                     const isPlaying = playingBossId === entry.id;
@@ -940,9 +1094,11 @@ export function BossGalleryModal({
                             ? 'border-amber-200/70'
                             : has3D
                               ? 'border-sky-400/35 hover:border-sky-300/65'
-                              : painting
-                                ? 'border-amber-200/25 hover:border-amber-200/50'
-                                : 'border-stone-800/90 hover:border-stone-600'
+                              : hasSprite
+                                ? 'border-emerald-400/30 hover:border-emerald-300/60'
+                                : painting
+                                  ? 'border-amber-200/25 hover:border-amber-200/50'
+                                  : 'border-stone-800/90 hover:border-stone-600'
                         }`}
                       >
                         {/* Matted Picture Frame (click to inspect in full Detail View) */}
@@ -951,15 +1107,20 @@ export function BossGalleryModal({
                             type="button"
                             onClick={() => {
                               setInspectedId(entry.id);
-                              setInspectMode('asset');
+                              setInspectMode(hasSprite ? 'sprite' : 'asset');
                               setInspectPose('idle');
+                              setSpriteBack(false);
+                              setSpriteShiny(false);
                               setComparePairId('');
                               setExportState('idle');
                             }}
-                            title={`Inspect ${entry.name} in-game boss asset`}
+                            title={`Inspect ${entry.name} ${hasSprite ? 'bespoke sprite' : 'in-game boss asset'}`}
                             className="relative block w-full overflow-hidden border border-stone-700/80 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 cursor-pointer"
                           >
-                            <BossGalleryPortrait entry={entry} />
+                            <BossGalleryPortrait
+                              entry={entry}
+                              displayMode={hasSprite ? 'sprite' : 'asset'}
+                            />
                             {quote && (
                               <div className="absolute inset-x-1 bottom-1 border-t border-amber-200/35 bg-black/88 px-3 py-2.5 backdrop-blur-xs">
                                 <p
@@ -971,22 +1132,45 @@ export function BossGalleryModal({
                               </div>
                             )}
                           </button>
-                          {has3D && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setInspectedId(entry.id);
-                                setInspectMode('3d');
-                                setInspectPose('idle');
-                                setComparePairId('');
-                                setExportState('idle');
-                              }}
-                              title={`Inspect ${entry.name} 3D / .GLB model`}
-                              className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded border border-sky-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"
-                            >
-                              <Box className="h-3 w-3" />
-                              3D
-                            </button>
+                          {(has3D || hasSprite) && (
+                            <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
+                              {hasSprite && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInspectedId(entry.id);
+                                    setInspectMode('sprite');
+                                    setInspectPose('idle');
+                                    setSpriteBack(false);
+                                    setSpriteShiny(false);
+                                    setComparePairId('');
+                                    setExportState('idle');
+                                  }}
+                                  title={`Inspect ${entry.name} bespoke pixel sprite`}
+                                  className="flex items-center gap-1 rounded border border-emerald-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-200 uppercase hover:bg-emerald-900/80 cursor-pointer"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  Sprite
+                                </button>
+                              )}
+                              {has3D && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInspectedId(entry.id);
+                                    setInspectMode('3d');
+                                    setInspectPose('idle');
+                                    setComparePairId('');
+                                    setExportState('idle');
+                                  }}
+                                  title={`Inspect ${entry.name} 3D / .GLB model`}
+                                  className="flex items-center gap-1 rounded border border-sky-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"
+                                >
+                                  <Box className="h-3 w-3" />
+                                  3D
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
 
@@ -995,7 +1179,15 @@ export function BossGalleryModal({
                           <div className="flex items-center gap-1.5 text-[11px] tracking-wide text-stone-400 tabular-nums">
                             <span>{getBossAccessionNumber(entry)}</span>
                             <span aria-hidden="true">·</span>
-                            <span>{painting ? 'In-Game + Oil' : 'In-Game Asset'}</span>
+                            <span>
+                              {hasSprite
+                                ? painting
+                                  ? 'Sprite + Oil'
+                                  : 'Bespoke Sprite'
+                                : painting
+                                  ? 'Rig + Oil'
+                                  : 'In-Game Asset'}
+                            </span>
                             {rec && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -1066,6 +1258,19 @@ export function BossGalleryModal({
                 </div>
               )}
             </div>
+
+            {unlockedEntries.length > 0 && (
+              <BossPaginationBar
+                page={paginatedEntries.page}
+                totalPages={paginatedEntries.totalPages}
+                totalItems={paginatedEntries.totalItems}
+                startIndex={paginatedEntries.startIndex}
+                endIndex={paginatedEntries.endIndex}
+                onPageChange={handlePageChange}
+                tone="museum"
+                itemLabel="exhibits"
+              />
+            )}
           </>
         )}
       </div>

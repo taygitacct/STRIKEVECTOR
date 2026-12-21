@@ -6,6 +6,8 @@ interface AboutEasterEggModalProps {
   open: boolean;
   audio?: AudioEngine | null;
   reducedFlashing?: boolean;
+  theCheatUnlocked?: boolean;
+  onUnlockTheCheat?: () => void;
   onClose: () => void;
 }
 
@@ -40,11 +42,14 @@ export function AboutEasterEggModal({
   open,
   audio = null,
   reducedFlashing = false,
+  theCheatUnlocked = false,
+  onUnlockTheCheat,
   onClose,
 }: AboutEasterEggModalProps) {
   const [copiedRepo, setCopiedRepo] = useState(false);
   const [destroying, setDestroying] = useState(false);
   const [windowShattered, setWindowShattered] = useState(false);
+  const [justUnlockedCheat, setJustUnlockedCheat] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -57,6 +62,7 @@ export function AboutEasterEggModal({
       setCopiedRepo(false);
       setDestroying(false);
       setWindowShattered(false);
+      setJustUnlockedCheat(false);
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -771,8 +777,30 @@ export function AboutEasterEggModal({
               id="about-easter-egg-title"
               className="font-display text-3xl font-extrabold tracking-tight text-white mt-1 leading-none"
             >
-              About STRIKEVECTOR
+              <button
+                type="button"
+                onClick={() => {
+                  if (!onUnlockTheCheat) return;
+                  onUnlockTheCheat();
+                  setJustUnlockedCheat(true);
+                  audio?.playTheCheatUnlock();
+                }}
+                title="About STRIKEVECTOR"
+                className="text-left bg-transparent border-0 p-0 text-inherit font-inherit tracking-inherit leading-inherit cursor-pointer focus:outline-none hover:text-amber-200 transition-colors"
+              >
+                About STRIKEVECTOR
+              </button>
             </h2>
+            {(justUnlockedCheat || theCheatUnlocked) && (
+              <p className="mt-2 text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>
+                  {justUnlockedCheat
+                    ? 'The Cheat button unlocked at the bottom center of the main menu!'
+                    : 'Secret active: The Cheat button is enabled at the bottom center of the main menu.'}
+                </span>
+              </p>
+            )}
           </div>
           <button
             type="button"

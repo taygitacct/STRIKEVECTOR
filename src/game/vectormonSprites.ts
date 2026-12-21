@@ -1635,6 +1635,12 @@ export function getBespokeSpriteCount(): number {
   return Object.keys(BESPOKE_SPRITES).length;
 }
 
+export const BESPOKE_SPRITE_COUNT = Object.keys(BESPOKE_SPRITES).length;
+
+export function hasBespokeSprite(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(BESPOKE_SPRITES, id);
+}
+
 // ---------------------------------------------------------------------------
 // NAMESAKE-AWARE PROCEDURAL FALLBACK (All remaining species out of 324!)
 // ---------------------------------------------------------------------------

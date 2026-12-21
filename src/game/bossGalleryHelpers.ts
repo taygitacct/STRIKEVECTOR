@@ -2,7 +2,7 @@ import type { FighterAction } from './types.ts';
 
 export type GalleryPoseId = 'idle' | 'attack' | 'windup' | 'powerup' | 'staggered';
 
-export type GalleryRepresentationId = 'asset' | 'painting' | '3d';
+export type GalleryRepresentationId = 'asset' | 'sprite' | 'painting' | '3d';
 
 export interface GalleryPoseDef {
   id: GalleryPoseId;
@@ -169,6 +169,8 @@ export interface GalleryComparePair {
 
 export function getGalleryRepLabel(rep: GalleryRepresentationId): string {
   switch (rep) {
+    case 'sprite':
+      return 'Bespoke Sprite';
     case 'painting':
       return 'Oil Painting';
     case '3d':
@@ -183,8 +185,33 @@ export function getGalleryRepLabel(rep: GalleryRepresentationId): string {
 export function getGalleryComparePairs(
   hasPainting: boolean,
   has3D: boolean,
+  hasSprite = false,
 ): GalleryComparePair[] {
   const pairs: GalleryComparePair[] = [];
+  if (hasSprite) {
+    pairs.push({
+      id: 'sprite-asset',
+      label: 'Sprite vs Rig',
+      left: 'sprite',
+      right: 'asset',
+    });
+  }
+  if (hasSprite && hasPainting) {
+    pairs.push({
+      id: 'sprite-painting',
+      label: 'Sprite vs Oil',
+      left: 'sprite',
+      right: 'painting',
+    });
+  }
+  if (hasSprite && has3D) {
+    pairs.push({
+      id: 'sprite-3d',
+      label: 'Sprite vs 3D',
+      left: 'sprite',
+      right: '3d',
+    });
+  }
   if (hasPainting) {
     pairs.push({
       id: 'asset-painting',
@@ -210,6 +237,82 @@ export function getGalleryComparePairs(
     });
   }
   return pairs;
+}
+
+export const BOSS_PAGE_SIZE = 8;
+
+export interface PaginatedResult<T> {
+  items: T[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  /** 1-based index of the first item on the current page (0 when empty). */
+  startIndex: number;
+  /** 1-based index of the last item on the current page (0 when empty). */
+  endIndex: number;
+}
+
+/** Slices a list into bounded pages (default 8 items per page) with safe clamping. */
+export function paginateItems<T>(
+  items: readonly T[],
+  requestedPage: number,
+  pageSize = BOSS_PAGE_SIZE,
+): PaginatedResult<T> {
+  const safePageSize = Math.max(
+    1,
+    Math.floor(Number.isFinite(pageSize) ? pageSize : BOSS_PAGE_SIZE),
+  );
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const safeRequested = Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1;
+  const page = Math.min(totalPages, Math.max(1, safeRequested));
+  const offset = (page - 1) * safePageSize;
+  const sliced = items.slice(offset, offset + safePageSize);
+  return {
+    items: sliced,
+    page,
+    totalPages,
+    totalItems,
+    startIndex: totalItems === 0 ? 0 : offset + 1,
+    endIndex: totalItems === 0 ? 0 : offset + sliced.length,
+  };
+}
+
+/** Returns compact clickable page numbers with ellipses when totalPages > 7. */
+export function buildPaginationTokens(
+  currentPage: number,
+  totalPages: number,
+): Array<number | 'ellipsis'> {
+  const safeTotal = Math.max(1, Math.floor(Number.isFinite(totalPages) ? totalPages : 1));
+  const safeCurrent = Math.min(
+    safeTotal,
+    Math.max(1, Math.floor(Number.isFinite(currentPage) ? currentPage : 1)),
+  );
+  if (safeTotal <= 7) {
+    return Array.from({ length: safeTotal }, (_, i) => i + 1);
+  }
+  const tokens: Array<number | 'ellipsis'> = [1];
+  const windowStart = Math.max(2, safeCurrent - 1);
+  const windowEnd = Math.min(safeTotal - 1, safeCurrent + 1);
+
+  if (windowStart > 2) {
+    tokens.push('ellipsis');
+  } else {
+    for (let p = 2; p < windowStart; p += 1) tokens.push(p);
+  }
+
+  for (let p = windowStart; p <= windowEnd; p += 1) {
+    tokens.push(p);
+  }
+
+  if (windowEnd < safeTotal - 1) {
+    tokens.push('ellipsis');
+  } else {
+    for (let p = windowEnd + 1; p < safeTotal; p += 1) tokens.push(p);
+  }
+
+  tokens.push(safeTotal);
+  return tokens;
 }
 
 /** Produces a filesystem-safe download name for exported Boss Gallery cards. */

@@ -52,6 +52,7 @@ export interface ValidatedRunSubmission {
   finalDamage: number;
   finalMaxHp: number;
   finalArmorPct: number;
+  cheatsEnabled?: boolean;
 }
 
 export interface PlayerProfile {
@@ -78,6 +79,7 @@ export interface PublicLeaderboardEntry {
   waveOrStage: number;
   level: number;
   createdAt: string;
+  cheatsEnabled?: boolean;
 }
 
 export function sanitizeNickname(raw: unknown): string | null {
@@ -166,19 +168,21 @@ export function validateRunSubmission(
     return { ok: false, error: 'Run values are outside valid bounds.' };
   }
 
-  if (kills > elapsedSeconds * 8 + 12) {
+  const cheatsEnabled = body.cheatsEnabled === true;
+
+  if (!cheatsEnabled && kills > elapsedSeconds * 8 + 12) {
     return { ok: false, error: 'Run rejected: kill rate exceeds plausible combat limits.' };
   }
 
-  if (score > kills * 18_000 + waveOrStage * 6_000 + 2_500) {
+  if (!cheatsEnabled && score > kills * 18_000 + waveOrStage * 6_000 + 2_500) {
     return { ok: false, error: 'Run rejected: score exceeds plausible combat scaling.' };
   }
 
-  if (maxCombo > kills * 45 + 60) {
+  if (!cheatsEnabled && maxCombo > kills * 45 + 60) {
     return { ok: false, error: 'Run rejected: combo count inconsistent with enemies defeated.' };
   }
 
-  if (waveOrStage > Math.max(3, Math.ceil(elapsedSeconds / 3) + 3)) {
+  if (!cheatsEnabled && waveOrStage > Math.max(3, Math.ceil(elapsedSeconds / 3) + 3)) {
     return { ok: false, error: 'Run rejected: stage progression exceeds plausible clear speed.' };
   }
 
@@ -195,6 +199,7 @@ export function validateRunSubmission(
       finalDamage,
       finalMaxHp,
       finalArmorPct,
+      cheatsEnabled,
     },
   };
 }
@@ -297,6 +302,7 @@ export function buildRunPayloadFromSummary(
     | 'finalDamage'
     | 'finalMaxHp'
     | 'finalArmorPct'
+    | 'cheatsEnabled'
   >,
 ) {
   return {
@@ -310,5 +316,6 @@ export function buildRunPayloadFromSummary(
     finalDamage: summary.finalDamage,
     finalMaxHp: summary.finalMaxHp,
     finalArmorPct: summary.finalArmorPct,
+    ...(summary.cheatsEnabled ? { cheatsEnabled: true } : {}),
   };
 }

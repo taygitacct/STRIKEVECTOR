@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -33,6 +33,7 @@ interface MusicJukeboxModalProps {
   onToggleMute: () => void;
   onResetAutoMode: () => void;
   onReplaySplashScene?: (sceneId: SplashSceneId | 'random') => void;
+  initialTab?: 'soundtracks' | 'splash';
   onClose: () => void;
 }
 
@@ -51,17 +52,26 @@ export function MusicJukeboxModal({
   onToggleMute,
   onResetAutoMode,
   onReplaySplashScene,
+  initialTab = 'soundtracks',
   onClose,
 }: MusicJukeboxModalProps) {
-  const [activeTab, setActiveTab] = useState<'soundtracks' | 'splash'>('soundtracks');
+  const [activeTab, setActiveTab] = useState<'soundtracks' | 'splash'>(initialTab);
   const [filterBank, setFilterBank] = useState<MusicPreference>('all');
   const [query, setQuery] = useState('');
   const [sceneFilter, setSceneFilter] = useState<'all' | '2d' | 'hd3d'>('all');
   const [sceneQuery, setSceneQuery] = useState('');
+  const prevOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setFilterBank(selectedBank);
+      setActiveTab(initialTab);
+    }
+    prevOpenRef.current = open;
+  }, [open, selectedBank, initialTab]);
 
   useEffect(() => {
     if (!open) return;
-    setFilterBank(selectedBank);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -70,7 +80,7 @@ export function MusicJukeboxModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, selectedBank, onClose]);
+  }, [open, onClose]);
 
   const filteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();

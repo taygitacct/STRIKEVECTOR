@@ -35,6 +35,7 @@ export const leaderboardRuns = pgTable('leaderboard_runs', {
   finalMaxHp: integer('final_max_hp').notNull(),
   finalArmorPct: integer('final_armor_pct').notNull(),
   verified: boolean('verified').notNull().default(true),
+  cheatsEnabled: boolean('cheats_enabled').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

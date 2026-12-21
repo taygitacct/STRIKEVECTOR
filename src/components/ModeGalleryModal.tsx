@@ -1,0 +1,645 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LayoutGrid, Play, Search, X } from 'lucide-react';
+import {
+  getCatalogModes,
+  stepModeGalleryIndex,
+  stepModeGalleryPage,
+  type CatalogModeId,
+  type ModeCatalogEntry,
+  type ModeGalleryNavDirection,
+  type ModeGroupId,
+} from '../game/modeCatalog';
+import { BOSS_PAGE_SIZE, paginateItems } from '../game/bossGalleryHelpers';
+import { triggerGamepadRumble } from '../game/gamepadHaptics';
+import { findActiveMenuPadIndex, type MinimalGamepadState } from '../lib/gamepadMenuNav';
+import { BossPaginationBar } from './BossPaginationBar';
+import { ModeArtSlot } from './ModeArtSlot';
+
+interface ModeGalleryModalProps {
+  open: boolean;
+  focusedModeId: CatalogModeId;
+  isStaticItch: boolean;
+  preferredPadIndex?: number | null;
+  onFocusMode: (mode: ModeCatalogEntry) => void;
+  onLaunchMode: (mode: ModeCatalogEntry) => void;
+  onClose: () => void;
+}
+
+type ModeFilterTab = 'all' | ModeGroupId;
+
+const STICK_DEADZONE = 0.45;
+const TRIGGER_DEADZONE = 0.45;
+const REPEAT_INITIAL_MS = 300;
+const REPEAT_INTERVAL_MS = 120;
+
+function isBtnDown(gp: Gamepad, idx: number): boolean {
+  const btn = gp.buttons[idx];
+  return Boolean(btn && (btn.pressed || btn.value >= TRIGGER_DEADZONE));
+}
+
+function readPadDir(gp: Gamepad): ModeGalleryNavDirection | null {
+  if (isBtnDown(gp, 12)) return 'up';
+  if (isBtnDown(gp, 13)) return 'down';
+  if (isBtnDown(gp, 14)) return 'left';
+  if (isBtnDown(gp, 15)) return 'right';
+
+  const ax = gp.axes[0] ?? 0;
+  const ay = gp.axes[1] ?? 0;
+  const absX = Math.abs(ax);
+  const absY = Math.abs(ay);
+  if (absX < STICK_DEADZONE && absY < STICK_DEADZONE) return null;
+  if (absX >= absY) return ax < 0 ? 'left' : 'right';
+  return ay < 0 ? 'up' : 'down';
+}
+
+function detectGridColumns(el: HTMLElement | null): number {
+  if (!el || typeof window === 'undefined') return 4;
+  const raw = window.getComputedStyle(el).gridTemplateColumns;
+  if (!raw || raw === 'none') return 1;
+  const count = raw.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, count);
+}
+
+export function ModeGalleryModal({
+  open,
+  focusedModeId,
+  isStaticItch,
+  preferredPadIndex = null,
+  onFocusMode,
+  onLaunchMode,
+  onClose,
+}: ModeGalleryModalProps) {
+  const [filter, setFilter] = useState<ModeFilterTab>('all');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [cursorIndex, setCursorIndex] = useState(0);
+  const [navMode, setNavMode] = useState<'none' | 'keys' | 'pad'>('none');
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
+
+  const allModes = useMemo(() => getCatalogModes(isStaticItch), [isStaticItch]);
+
+  const counts = useMemo(
+    () => ({
+      all: allModes.length,
+      arcade: allModes.filter((m) => m.group === 'arcade').length,
+      special: allModes.filter((m) => m.group === 'special').length,
+      themed: allModes.filter((m) => m.group === 'themed').length,
+      core: allModes.filter((m) => m.group === 'core').length,
+    }),
+    [allModes],
+  );
+
+  const filteredModes = useMemo(() => {
+    const clean = query.trim().toLowerCase();
+    return allModes.filter((mode) => {
+      if (filter !== 'all' && mode.group !== filter) return false;
+      if (!clean) return true;
+      return (
+        mode.title.toLowerCase().includes(clean) ||
+        mode.tagline.toLowerCase().includes(clean) ||
+        mode.meta.toLowerCase().includes(clean) ||
+        mode.groupLabel.toLowerCase().includes(clean)
+      );
+    });
+  }, [allModes, filter, query]);
+
+  const paginated = useMemo(
+    () => paginateItems(filteredModes, page, BOSS_PAGE_SIZE),
+    [filteredModes, page],
+  );
+
+  // When opening the gallery, jump directly to the currently selected Home mode's page & slot.
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      const idx = filteredModes.findIndex((m) => m.id === focusedModeId);
+      const safeIdx = idx >= 0 ? idx : 0;
+      setCursorIndex(safeIdx);
+      setPage(Math.floor(safeIdx / BOSS_PAGE_SIZE) + 1);
+      setNavMode('none');
+    }
+    prevOpenRef.current = open;
+  }, [open, filteredModes, focusedModeId]);
+
+  // Keep cursor clamped whenever search/filter changes shrink the list.
+  useEffect(() => {
+    if (filteredModes.length === 0) {
+      setCursorIndex(0);
+      return;
+    }
+    if (cursorIndex >= filteredModes.length) {
+      const last = filteredModes.length - 1;
+      setCursorIndex(last);
+      setPage(Math.floor(last / BOSS_PAGE_SIZE) + 1);
+    }
+  }, [filteredModes.length, cursorIndex]);
+
+  // Ensure the active keyboard/gamepad card stays scrolled in view after turns.
+  useEffect(() => {
+    if (!open || navMode === 'none') return;
+    const raf = window.requestAnimationFrame(() => {
+      const cardEl = cardRefs.current.get(cursorIndex);
+      cardEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, navMode, cursorIndex, page]);
+
+  const applyCursorMove = useCallback(
+    (dir: ModeGalleryNavDirection, source: 'keys' | 'pad', padIndex: number | null = null) => {
+      if (filteredModes.length === 0) return;
+      const cols = detectGridColumns(gridRef.current);
+      const next = stepModeGalleryIndex(
+        cursorIndex,
+        filteredModes.length,
+        dir,
+        cols,
+        BOSS_PAGE_SIZE,
+      );
+      setNavMode(source);
+      setCursorIndex(next.index);
+      if (next.page !== page) {
+        setPage(next.page);
+        scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      if (source === 'pad' && padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.5 });
+      }
+    },
+    [filteredModes.length, cursorIndex, page],
+  );
+
+  const applyPageJump = useCallback(
+    (delta: -1 | 1, source: 'keys' | 'pad', padIndex: number | null = null) => {
+      if (filteredModes.length === 0) return;
+      const next = stepModeGalleryPage(cursorIndex, filteredModes.length, delta, BOSS_PAGE_SIZE);
+      setNavMode(source);
+      setCursorIndex(next.index);
+      if (next.page !== page) {
+        setPage(next.page);
+        scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      if (source === 'pad' && padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.65 });
+      }
+    },
+    [filteredModes.length, cursorIndex, page],
+  );
+
+  const launchCurrentCursor = useCallback(
+    (padIndex: number | null = null) => {
+      const mode = filteredModes[cursorIndex];
+      if (!mode) return;
+      if (padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.9 });
+      }
+      onLaunchMode(mode);
+      onClose();
+    },
+    [filteredModes, cursorIndex, onLaunchMode, onClose],
+  );
+
+  const previewCurrentCursor = useCallback(
+    (padIndex: number | null = null) => {
+      const mode = filteredModes[cursorIndex];
+      if (!mode) return;
+      if (padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.65 });
+      }
+      onFocusMode(mode);
+      onClose();
+    },
+    [filteredModes, cursorIndex, onFocusMode, onClose],
+  );
+
+  // Latest callbacks ref so the RAF gamepad loop never restarts on cursor updates.
+  const actionsRef = useRef({
+    applyCursorMove,
+    applyPageJump,
+    launchCurrentCursor,
+    previewCurrentCursor,
+    onClose,
+    preferredPadIndex,
+  });
+  actionsRef.current = {
+    applyCursorMove,
+    applyPageJump,
+    launchCurrentCursor,
+    previewCurrentCursor,
+    onClose,
+    preferredPadIndex,
+  };
+
+  // Switch/Arcade keyboard scrolling & activation
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const inSearch = target === searchInputRef.current;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (inSearch && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopPropagation();
+        searchInputRef.current?.blur();
+        setNavMode('keys');
+        setCursorIndex((paginated.page - 1) * BOSS_PAGE_SIZE);
+        return;
+      }
+      if (inEditable) return;
+
+      const lower = e.key.toLowerCase();
+      if (e.key === 'ArrowRight' || lower === 'd') {
+        e.preventDefault();
+        applyCursorMove('right', 'keys');
+      } else if (e.key === 'ArrowLeft' || lower === 'a') {
+        e.preventDefault();
+        applyCursorMove('left', 'keys');
+      } else if (e.key === 'ArrowDown' || lower === 's') {
+        e.preventDefault();
+        applyCursorMove('down', 'keys');
+      } else if (e.key === 'ArrowUp' || lower === 'w') {
+        e.preventDefault();
+        applyCursorMove('up', 'keys');
+      } else if (e.key === 'PageDown' || e.key === ']') {
+        e.preventDefault();
+        applyPageJump(1, 'keys');
+      } else if (e.key === 'PageUp' || e.key === '[') {
+        e.preventDefault();
+        applyPageJump(-1, 'keys');
+      } else if (lower === 'f') {
+        e.preventDefault();
+        previewCurrentCursor(null);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        // Let focused header/filter/pagination buttons keep their native click behavior.
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && active.closest('[data-mode-gallery-chrome="true"]')) {
+          return;
+        }
+        e.preventDefault();
+        launchCurrentCursor(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    open,
+    paginated.page,
+    applyCursorMove,
+    applyPageJump,
+    launchCurrentCursor,
+    previewCurrentCursor,
+    onClose,
+  ]);
+
+  // Dedicated Gamepad Switch/Arcade poller with first-frame button hold guard
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || typeof navigator === 'undefined') return;
+
+    let rafId = 0;
+    let initialized = false;
+    let lastPadIdx: number | null = null;
+    let prevA = false;
+    let prevB = false;
+    let prevX = false;
+    let prevLb = false;
+    let prevRb = false;
+    let heldDir: ModeGalleryNavDirection | null = null;
+    let nextRepeatAt = 0;
+
+    const step = (now: number) => {
+      rafId = window.requestAnimationFrame(step);
+      if (typeof navigator.getGamepads !== 'function') return;
+
+      const rawPads = navigator.getGamepads();
+      const summaries: MinimalGamepadState[] = [];
+      for (let i = 0; i < Math.min(4, rawPads.length); i++) {
+        const gp = rawPads[i];
+        if (!gp || !gp.connected) continue;
+        const anyBtn = gp.buttons.some((b) => b.pressed || b.value >= TRIGGER_DEADZONE);
+        const anyAxis =
+          Math.abs(gp.axes[0] ?? 0) > STICK_DEADZONE ||
+          Math.abs(gp.axes[1] ?? 0) > STICK_DEADZONE;
+        summaries.push({ index: gp.index, connected: true, anyActive: anyBtn || anyAxis });
+      }
+
+      const activeIdx = findActiveMenuPadIndex(summaries, actionsRef.current.preferredPadIndex);
+      if (activeIdx === null) {
+        lastPadIdx = null;
+        initialized = false;
+        heldDir = null;
+        return;
+      }
+
+      const gp = rawPads[activeIdx];
+      if (!gp || !gp.connected) return;
+
+      const aDown = isBtnDown(gp, 0);
+      const bDown = isBtnDown(gp, 1);
+      const xDown = isBtnDown(gp, 2);
+      const lbDown = isBtnDown(gp, 4);
+      const rbDown = isBtnDown(gp, 5);
+      const dir = readPadDir(gp);
+
+      // Seed initial state on first frame / pad switch so opening via A never auto-launches a mode.
+      if (!initialized || lastPadIdx !== activeIdx) {
+        initialized = true;
+        lastPadIdx = activeIdx;
+        prevA = aDown;
+        prevB = bDown;
+        prevX = xDown;
+        prevLb = lbDown;
+        prevRb = rbDown;
+        heldDir = dir;
+        nextRepeatAt = now + REPEAT_INITIAL_MS;
+        return;
+      }
+
+      const aPressed = aDown && !prevA;
+      const bPressed = bDown && !prevB;
+      const xPressed = xDown && !prevX;
+      const lbPressed = lbDown && !prevLb;
+      const rbPressed = rbDown && !prevRb;
+
+      prevA = aDown;
+      prevB = bDown;
+      prevX = xDown;
+      prevLb = lbDown;
+      prevRb = rbDown;
+
+      let dirTrigger: ModeGalleryNavDirection | null = null;
+      if (dir !== heldDir) {
+        heldDir = dir;
+        if (dir !== null) {
+          dirTrigger = dir;
+          nextRepeatAt = now + REPEAT_INITIAL_MS;
+        }
+      } else if (dir !== null && now >= nextRepeatAt) {
+        dirTrigger = dir;
+        nextRepeatAt = now + REPEAT_INTERVAL_MS;
+      }
+
+      if (bPressed) {
+        actionsRef.current.onClose();
+        return;
+      }
+      if (lbPressed) {
+        actionsRef.current.applyPageJump(-1, 'pad', activeIdx);
+        return;
+      }
+      if (rbPressed) {
+        actionsRef.current.applyPageJump(1, 'pad', activeIdx);
+        return;
+      }
+      if (dirTrigger !== null) {
+        actionsRef.current.applyCursorMove(dirTrigger, 'pad', activeIdx);
+        return;
+      }
+      if (xPressed) {
+        actionsRef.current.previewCurrentCursor(activeIdx);
+        return;
+      }
+      if (aPressed) {
+        actionsRef.current.launchCurrentCursor(activeIdx);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open]);
+
+  if (!open) return null;
+
+  const pageOffset = (paginated.page - 1) * BOSS_PAGE_SIZE;
+
+  const handlePageChange = (nextPage: number) => {
+    const slotOffset = cursorIndex % BOSS_PAGE_SIZE;
+    const nextIdx = Math.min(
+      Math.max(0, filteredModes.length - 1),
+      (nextPage - 1) * BOSS_PAGE_SIZE + slotOffset,
+    );
+    setPage(nextPage);
+    setCursorIndex(nextIdx);
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const tabs: { id: ModeFilterTab; label: string }[] = [
+    { id: 'all', label: `All (${counts.all})` },
+    { id: 'arcade', label: `Arcade (${counts.arcade})` },
+    { id: 'special', label: `Special (${counts.special})` },
+    { id: 'themed', label: `Universes (${counts.themed})` },
+    { id: 'core', label: `Core (${counts.core})` },
+  ];
+
+  return (
+    <div
+      data-sv-menu-overlay="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-5 backdrop-blur-sm"
+    >
+      <div className="flex h-full max-h-[92vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-[#0c0c10] text-stone-100 shadow-2xl">
+        {/* Header matching Boss Gallery tone */}
+        <div
+          data-mode-gallery-chrome="true"
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800/90 bg-gradient-to-b from-[#171512] to-[#0e0e12] px-6 py-4"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-300/25 bg-sky-300/10 text-sky-200">
+              <LayoutGrid className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl sm:text-[28px] font-bold tracking-wide text-stone-50 leading-none truncate">
+                All Modes
+              </h2>
+              <p className="mt-1.5 text-xs text-stone-400 tabular-nums">
+                {counts.all} playable modes · ← → ↑ ↓ Browse &amp; turn pages · LB/RB Page · Enter/A Play · X/F Preview
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close All Modes Gallery"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 text-stone-300 transition-colors hover:border-stone-500 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Filter & Search Toolbar */}
+        <div
+          data-mode-gallery-chrome="true"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 bg-[#101015] px-6 py-3"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setFilter(tab.id);
+                  setPage(1);
+                  setCursorIndex(0);
+                }}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  filter === tab.id
+                    ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
+                    : 'border-stone-800 bg-stone-950/70 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative min-w-[210px] flex-1 max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+                setCursorIndex(0);
+              }}
+              placeholder="Search modes or worlds..."
+              className="h-9 w-full rounded-lg border border-stone-800 bg-stone-950 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-200/60 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* 8-per-page Wireframe Portrait Wall */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6">
+          {filteredModes.length === 0 ? (
+            <div className="py-16 text-center text-sm text-stone-400">
+              No modes match &ldquo;{query}&rdquo;. Clear search to view all {counts.all} modes.
+            </div>
+          ) : (
+            <div
+              ref={gridRef}
+              className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
+              {paginated.items.map((mode, idx) => {
+                const globalIndex = pageOffset + idx;
+                const isFocused = mode.id === focusedModeId;
+                const isCursor = globalIndex === cursorIndex && navMode !== 'none';
+                return (
+                  <article
+                    key={mode.id}
+                    ref={(el) => {
+                      if (el) cardRefs.current.set(globalIndex, el);
+                      else cardRefs.current.delete(globalIndex);
+                    }}
+                    onMouseEnter={() => {
+                      setCursorIndex(globalIndex);
+                      if (navMode !== 'none') setNavMode('none');
+                    }}
+                    className={`flex flex-col rounded-lg border-2 bg-[#141316] p-3 transition-transform transition-colors duration-150 ${
+                      isCursor
+                        ? '-translate-y-1 border-sky-400 ring-2 ring-sky-400/55 shadow-2xl'
+                        : isFocused
+                          ? 'border-amber-200/75'
+                          : 'border-stone-800/90 hover:border-stone-600'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onFocusMode(mode);
+                        onClose();
+                      }}
+                      title={`Select ${mode.title} on Home Screen`}
+                      className="relative block w-full overflow-hidden border border-stone-700/80 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 cursor-pointer"
+                    >
+                      <ModeArtSlot
+                        mode={mode}
+                        variant="portrait"
+                        matte={mode.id === 'south_park'}
+                      />
+                    </button>
+
+                    <div className="mt-3 flex flex-1 flex-col">
+                      <div className="flex items-center gap-1.5 text-[11px] text-stone-400 truncate">
+                        <span>{mode.groupLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{mode.meta}</span>
+                      </div>
+
+                      <h3 className="mt-1 font-display text-xl font-bold leading-tight text-stone-50 truncate">
+                        {mode.title}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-stone-400 line-clamp-2 min-h-[2rem]">
+                        {mode.tagline}
+                      </p>
+
+                      <div className="mt-3.5 flex items-center gap-2 border-t border-stone-800/80 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onLaunchMode(mode);
+                            onClose();
+                          }}
+                          className={`flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            isCursor
+                              ? 'border-sky-300/80 bg-sky-400/20 text-sky-100'
+                              : 'border-stone-700 bg-stone-900 text-stone-100 hover:border-amber-200/60 hover:bg-amber-200/15 hover:text-amber-100'
+                          }`}
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                          <span>Play</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onFocusMode(mode);
+                            onClose();
+                          }}
+                          className={`flex h-10 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            isFocused
+                              ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
+                              : 'border-stone-800 bg-stone-950 text-stone-300 hover:border-stone-600 hover:text-white'
+                          }`}
+                        >
+                          {isFocused ? 'Selected' : 'Preview'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div data-mode-gallery-chrome="true">
+          <BossPaginationBar
+            page={paginated.page}
+            totalPages={paginated.totalPages}
+            totalItems={paginated.totalItems}
+            startIndex={paginated.startIndex}
+            endIndex={paginated.endIndex}
+            onPageChange={handlePageChange}
+            tone="museum"
+            itemLabel="modes"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

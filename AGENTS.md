@@ -47,7 +47,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `package.json` | Scripts (`dev`, `build`, `build:server`, `lint`, `package:itch`, `package:win`, `package:exe`, `electron:preview`), deps, and targeted `overrides` keeping `npm install` warning- and vulnerability-free | Updating scripts or dependencies (keep overrides intact) |
 | `vite.config.ts` | Vite + React + Tailwind v4 build config (`base` uses `./` when `VITE_ITCH_STATIC=true`) | Build/plugin configuration |
 | `electron-builder.json` | Windows Electron x64 Portable & NSIS Setup `.exe` build config (wired to tracked `electron/icon.ico`) | Changing desktop packaging metadata/targets |
-| `electron/` | Desktop host (`main.cjs`, `preload.cjs`, `icon.ico`, `icon.png`): borderless fullscreen default matching desktop resolution, persisted `display-settings.json` IPC (`Native/480p/720p/1080p/1440p/2560p` + borderless toggle), `F11`/`Alt+Enter`, offline `dist-electron/` boot | Window behavior, IPC settings, or desktop icons |
+| `electron/` | Desktop host (`main.cjs`, `preload.cjs`, `icon.ico`, `icon.png`): borderless fullscreen default matching desktop resolution, persisted `display-settings.json` IPC (`Native/480p/720p/1080p/1440p/2560p` + borderless toggle), `F11`/`Alt+Enter`, offline `dist-electron/` boot, strict single-instance lock (`app.exit(0)` on duplicates), and full teardown of tray, Bongo pet window & Windows global input watcher on main-window close (`forceShutdownApp`) | Window behavior, IPC settings, lifecycle teardown, or desktop icons |
 | `firebase-applet-config.json` | Client Firebase project config for optional auth/leaderboard sign-in | Firebase project configuration |
 | `docs/TODO.md` | Living ranked feature backlog (`docs/completed/ACTION-PLAN.md` and `docs/completed/visual-lighting-spec/` archive completed plans and shader/lighting specs) | Planning and tracking upcoming iterations |
 
@@ -63,7 +63,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `southParkExtras.ts` | Canadian DLC / Imaginationland stages (`canada_border`, `scotts_igloo`, `imagination_citadel`), matte comic speech-bubble callouts, cardboard-flap wobble physics, and flat scissors-cut stage props |
 | `bossCatalog.ts` | Unified **324-boss** compendium (`BOSS_CATALOG`), `localStorage` persistence (`strikevector_boss_compendium_v1`), kill tracking across all **24** `BossGameModeCategory` tabs, `getBossAvatarShoutLines`, and zero-spoiler `getModeBossStats` masking |
 | `bossCatchphrasesCore.ts` / `SouthPark.ts` / `Themed.ts` / `FandomsA.ts` / `FandomsB.ts` | Catchphrase banks wired into `getBossAvatarShoutLines()` for all 324 bosses |
-| `bossPortraits.ts` & `bossGalleryHelpers.ts` | 6 commissioned oil-painting museum portrait mappings, archival plate specs, pose frame driver, compare-pair rules, and `750×1050` PNG trading-card export for Boss Gallery Museum |
+| `bossPortraits.ts` & `bossGalleryHelpers.ts` | 6 commissioned oil-painting museum portrait mappings, archival plate specs, pose frame driver, compare-pair rules, `750×1050` PNG trading-card export, and shared 8-per-page pagination (`BOSS_PAGE_SIZE`, `paginateItems`, `buildPaginationTokens`) |
 | `weapons.ts` | Standard arsenal (`10` `MELEE_WEAPONS`, `8` `RANGED_WEAPONS`) and South Park episode weapons (`SOUTH_PARK_MELEE_WEAPONS`, `SOUTH_PARK_RANGED_WEAPONS`, `SOUTH_PARK_BOY_SIGNATURE_LOADOUTS`) |
 | `combat.ts` | Frame data, hitboxes, knockback, and combo attack curves (`PLAYER_MOVES`) |
 | `coreUpgrades.ts` | Boss Phase II transitions (`<=50%` HP), destructible stage props/capped floor decals, 6 Perk Draft Synergy Evolutions, and 5 persisted Ascension Mutators |
@@ -95,6 +95,8 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `gamepad.ts` / `keyBindings.ts` / `displaySettings.ts` | XInput/Gamepad polling, customizable keyboard bindings, and persisted display/resolution presets |
 | `menuTheme.ts` / `mmtm.ts` / `storage.ts` | Menu palette themes, MMTM visualizer settings, user preferences, per-mode best records, and local run history (`localStorage`) |
 | `cpuAutoPlay.ts` | Shared `localStorage`-persisted CPU Auto-Play toggle (`strikevector_cpu_autoplay_v1`), subscriber hook state, active Demo Mode guard (`isDemoModeActive`/`setDemoModeActive` blocking boss unlocks in `recordBossDefeat`), and 13-mode **Arcade Demo Mode** playlist (`DEMO_PLAYLIST`, `75–90s` each) with Fisher-Yates shuffled queue helpers (`buildShuffledDemoOrder`, `advanceDemoQueue`, `cpuAutoPlay.test.ts`) |
+| `modeCatalog.ts` | Single canonical **39-mode** catalog (`MODE_CATALOG`: 6 Core, 5 Special, 9 Arcade, 19 Themed), concise 1-line taglines, relative drop-in PNG slots (`./assets/modes/<id>.png` & `<id>-hero.png`), and `localStorage` recent-shelf ordering (`strikevector_home_shelf_v1`, `modeCatalog.test.ts`) |
+| `cheats.ts` | **The Cheat** hidden cheat console state (`strikevector_the_cheat_v1`), reversible Vault backup key (`strikevector_the_cheat_boss_backup_v1`), 6 toggle metadata defs (*Unlock All Bosses*, *God Mode*, *Infinite Energy/Stamina*, *One-Hit KO*, *Moon Gravity*, *Turbo Speed*), and `getActiveCheatCount()` |
 | `bongoBossLogic.ts` & `bongoCosmeticsCatalog.ts` | **Bongo Boss** companion clicker logic (`strikevector_bongo_boss_v1`), **209 unique cosmetics** (52 Desks / 53 Props / 52 Hats / 52 Click FX), 28 click milestones up to `1,000,000+` clicks, shout/action pickers, save sanitization, and zero-spoiler boss roster (`bongoBossLogic.test.ts`); shared procedural Canvas 2D renderer in `src/rendering/bongoCosmeticRenderer.ts` |
 | `splashScreenData.ts` | Cold-launch **Splash Screen** data pools synced with `docs/TITLES.md` (**12** favorite main titles, **42** four-category taglines, **38 parody scenes** at `24–30s` each: 33 2D + 5 HD 3D), replay session helpers (`createSplashSessionForScene`, `createRandomSplashSession`), and zero-spoiler `castSplashActors()` (`splashScreenData.test.ts`); modular renderers in `src/rendering/splashSceneShared.ts`, `splashSceneRenderer.ts`, `splashScenesExtraA.ts` (13 movies/TV), `splashScenesExtraB.ts` (12 anime/sci-fi/cinema), `splashScenesHd.ts` (5 HD 3D PBR backdrops using lazy `Finale3DBossLayer`), and overlay in `src/components/SplashScreenOverlay.tsx` (`docs/SPLASHSCREEN.md`) |
 
@@ -109,7 +111,8 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `src/rendering/LightingPipeline.ts` | Half-res WebGL2 offscreen lighting (`rgba16float` with packed `rgba8unorm` fallback): `1+JFA` Euclidean SDF, 2D Radiance Cascades GI with Yaazarai bilinear-fix merge, irradiance resolve, selective `AdvancedBloomFilter`, and resize rebinding |
 | `src/rendering/graphicsQuality.ts` | `localStorage`-persisted presets (`Classic`, `High / GI`, `Ultra`) |
 | `src/rendering/CombatJuice.ts` | Zero-alloc `pixi-filters` v6.x post-FX (`ShockwaveFilter`, `RGBSplitFilter`) disabled in South Park & Reduced Flashing |
-| `src/rendering/SyncedAnimatedSprite.ts`, `entityAtlasRegistry.ts` & `entityAtlasManifest.ts` | Relative-path (`./assets/entities/<id>/`) 3-pass sprite atlas loader with HDR `emissiveScale`, South Park/Reduced Flashing gating, optional `vectorBevel.frag` fallback, and cached non-blocking fallback to Tier 1/2 rigs |
+| `src/rendering/bespokeBossSprite.ts` | Shared **193 bespoke pixel sprite** renderer for Canvas 2D (`drawBespokeBossSprite`: facing flip, action poses, flash-white, `isBack`/`shiny`, South Park matte & Reduced Flashing gating) and lazy PixiJS v8 Tier 3 baking (`getBespokeBossPixiFrames` at `256×256` albedo + black occluder) powering Boss Gallery, `canvas2dRigAdapter`, Splash Scenes, Side-Scroller, Vampire Survivors, and Core Arena |
+| `src/rendering/SyncedAnimatedSprite.ts`, `entityAtlasRegistry.ts` & `entityAtlasManifest.ts` | Relative-path (`./assets/entities/<id>/`) 3-pass sprite atlas loader with HDR `emissiveScale`, South Park/Reduced Flashing gating, optional `vectorBevel.frag` fallback, and cached non-blocking fallback to Tier 3 bespoke sprites / Tier 1–2 rigs |
 | `src/rendering/Finale3DBossLayer.ts`, `finale3DBossModels.ts`, `finale3DBossModelsExtra.ts`, `finale3DBossModelsFinale.ts` & `finale3DBossManifest.ts` | Lazy-loaded (`vendor-three`) transparent Three.js overlay for **10 flagship bosses** (*Master Hand*, *Chaos Zero*, *Malakor*, *Knight Artorias*, *Bowser*, *Cyberdemon*, *Adam Smasher*, *Ryomen Sukuna*, *The Hollow Knight*, *Metal Sonic*) with multi-part procedural PBR rigs, zero-GC Phase II enrage shockwave/pillar VFX + camera shake, `.glb` auto-upgrade (`docs/GLB-3D-MODEL-SPEC.md`, `scripts/check-3d-models.mjs`), South Park/Reduced Flashing bypass, and immediate WebGL teardown |
 | `src/rendering/shaders/` | GLSL ES 3.0 shaders (`fullscreenQuad.vert`, `jfaSeed.frag`, `jfaStep.frag`, `sdfGenerate.frag`, `sdfDebug.frag`, `radianceCascade.frag`, `irradianceResolve.frag`, `giDebug.frag`, `lightComposite.frag`, `vectorBevel.frag`) |
 | `tools/render_spritesheet_passes.py` & `tools/README.md` | Headless Blender 4.x/5.x 3-pass sprite-sheet exporter |
@@ -117,26 +120,27 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 ### React UI Components (`src/App.tsx`, `src/index.css`, `src/components/`)
 | File | Responsibility |
 | --- | --- |
-| `src/App.tsx` | Top-level screen router (`TITLE_MENU`, active HUD, `PAUSED`, `LEVEL_UP_DRAFT`, `GAME_OVER`), `PlayerVitalCard`, single-row 3-zone hub header, controller slot pickers, and online lobby UI |
-| `MainMenuHub.tsx` | Clean multi-hub main menu views: `CoreModeStrip` (core modes only — no MMTM), searchable categorized `ModesBrowserView` (Arcade, Special, Core, 19+ Universes), `VaultHubView`, and `VisualsAudioHub` (dedicated home for MMTM, GFX, Display & Audio) |
+| `src/App.tsx` | Top-level screen router (`TITLE_MENU`, active HUD, `PAUSED`, `LEVEL_UP_DRAFT`, `GAME_OVER`), `PlayerVitalCard`, **Customize** slide-over drawer (preserving 100% of run setup & Online lobby controls), nested Escape peeling, and standalone mode launchers |
+| `SwitchHomeMenu.tsx`, `ModeGalleryModal.tsx`, `ModeArtSlot.tsx` & `MenuSettingsModal.tsx` | Nintendo Switch–inspired home screen (minimal 3-zone header, fullscreen active-mode hero showcase, horizontal recently-played shelf with `←`/`→`/`Enter`, circular single-home icon dock), **8-per-page Mode Gallery** reusing `BossPaginationBar`, blueprint wireframe PNG drop-in art slots (`./assets/modes/<id>.png`), and consolidated Settings modal (with zero duplicate Jukebox links) |
+| `MainMenuHub.tsx` | Legacy hub components retained for reference while the main menu routes through `SwitchHomeMenu.tsx` |
 | `src/index.css` | Tailwind v4 base + beveled glass design tokens (`.sv-surface-glass`, `.sv-btn-bevel`, `.sv-bar-track`), custom `<select>`/range/scrollbar styling, `.sv-paper-mode`, and `.sv-reduced-motion` |
-| `BossAvatarModal.tsx` & `BossStatsModal.tsx` | Zero-spoiler unlocked boss model selector and per-mode boss kill tracker (`???` masking) |
-| `BossGalleryModal.tsx` & `BossGalleryPortrait.tsx` | Museum exhibition for defeated bosses with oil-painting/live-rig plates, Pose/Action picker (`Idle`/`Attack`/`Windup`/`Powerup`/`Staggered`), Side-by-Side Compare (`Rig`/`Oil`/`3D`), Trading Card PNG export, theme play, catchphrase button, Rhythm Duel & Training Lab launchers |
+| `BossAvatarModal.tsx`, `BossStatsModal.tsx` & `BossPaginationBar.tsx` | Zero-spoiler unlocked boss model selector (8 per page, 4-col desktop grid), per-mode boss kill tracker (`???` masking), and shared `museum`/`slate` pagination bar |
+| `BossGalleryModal.tsx` & `BossGalleryPortrait.tsx` | Museum exhibition for defeated bosses (8 per page, page preserved across detail inspection) defaulting to bespoke sprites when available, with **Sprite / Rig / Oil / 3D / Compare** tabs, **Front/Back** & **Normal/Shiny** controls, **Sprites (N)** filter pill, `SPRITE` corner badge, Pose/Action picker (`Idle`/`Attack`/`Windup`/`Powerup`/`Staggered`), Trading Card PNG export, theme play, catchphrase button, Rhythm Duel & Training Lab launchers |
 | `BossTrainingLab.tsx` | Interactive Canvas sandbox with *Parry/Dodge* boss attack practice, Fighter Skin/Weapon/Transform loadout + SFX audition, Freeze Frame / Step +1f hitbox inspection, live DPS/streak telemetry, and synced `2D Rig / 3D .GLB` toggle |
 | `RhythmBossShell.tsx` | Responsive full-viewport beat-synced 4-lane Canvas rhythm game shell |
 | `VectorChessShell.tsx` | Full-viewport **Vector Chess** 3v3/5v5 auto-battler shell with responsive Canvas grid, synergy rail, bench, 5-card shop, and How to Play modal |
 | `ArenaForgeShell.tsx` | Full-viewport **Arena Forge** SVG drag-and-drop custom stage editor with resize handles, grid snap, light anchors, zero-spoiler boss picker, music selector, `SVAF1:` share/JSON import-export, and **Play Arena** launch |
 | `VectorBrawlShell.tsx` | Full-viewport **Vector Brawl** 1–4P Smash-style stock fighter shell with stage/roster lobby, keyboard + gamepad input, responsive Canvas arena, percent HUD, and results scoreboard |
 | `BossPlayShell.tsx` | Full-viewport **Be the Boss** shell with zero-spoiler boss picker, responsive Canvas arena, Phase II Enrage, and boss theme audio |
-| `MusicJukeboxModal.tsx` | Searchable Music Jukebox browsing all 240 tracks / 27 soundtracks plus the **Splash Scenes (38)** replay picker (`All` / `2D Parodies` / `HD 3D PBR` filters, search, and **Random Splash**) |
+| `MusicJukeboxModal.tsx` | Searchable Music Jukebox (opened via the header icon button between **Demo** and **Volume**) browsing all 240 tracks / 27 soundtracks plus the **Splash Scenes (38)** replay picker (`All` / `2D Parodies` / `HD 3D PBR`, search, **Random Splash**, `initialTab` return-on-finish flow, and `prevOpenRef`-guarded tab initialization) |
 | `DailyChallengesModal.tsx` & `ArcadeRewardOverlay.tsx` | Daily quests, 60-day history archive, 3-reel gacha point bank, and milestone/City Wok slot overlays |
-| `LeaderboardModal.tsx` & `TrophiesPanel.tsx` | Local-first run history (Core, Dark Souls, South Park, Mega & Sonic per-difficulty, Survivors, Vectormon, Rhythm Duel), optional global leaderboard, and **Trophies & Unlocks** cross-mode tab |
+| `LeaderboardModal.tsx` & `TrophiesPanel.tsx` | Local-first run history (Core, Dark Souls, South Park, Mega & Sonic per-difficulty, Survivors, Vectormon, Rhythm Duel), optional global leaderboard, amber `Cheat` badges for `cheatsEnabled` runs, and **Trophies & Unlocks** cross-mode tab |
 | `DisplaySettingsModal.tsx` & `ControlsModal.tsx` | Borderless fullscreen/resolution presets and keyboard/gamepad rebinding UI |
 | `MenuThemeModal.tsx` / `MmtmBackground.tsx` / `MmtmControlsPanel.tsx` | Menu palette customizer and audio-reactive MMTM visualizer controls |
 | `SideScrollShell.tsx` / `VectormonShell.tsx` / `VampireSurvivorsShell.tsx` / `VsTacticalMap.tsx` | Full-viewport shells for Mega & Sonic, Vectormon handheld console, Vampire Survivors auto-battler, and Escape-menu tactical radar |
 | `CpuAutoPlayToggle.tsx` | Shared `useCpuAutoPlay(forceOn)` hook and `CpuAutoPlayToggle` button wired into Core Arena (`App.tsx`) and all 10 playable standalone mode shells |
 | `BongoBossShell.tsx` / `BongoBossPet.tsx` / `BongoBossWardrobeModal.tsx` | **Bongo Boss** desktop companion mode (`BongoBossShell` web stage + `BongoBossDesktopOverlay` transparent `?bongoPet=1` Electron tray window), animated Canvas pet widget with centered right-click menu & matte-paper South Park shouts, and self-contained 4-tab Wardrobe modal |
-| `AboutEasterEggModal.tsx` & `ErrorBoundary.tsx` | Hidden title-click transmission modal and React error boundary |
+| `AboutEasterEggModal.tsx`, `TheCheatMenu.tsx` & `ErrorBoundary.tsx` | Hidden title-click transmission modal (clickable heading plays `audio.playTheCheatUnlock()` to reveal **The Cheat** silhouette button & cheat console pop-up) and React error boundary |
 
 ### Networking, Shared Libs, Database & Release Scripts
 | Path | Responsibility |
@@ -145,10 +149,10 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `src/lib/multiplayer.ts` | Browser `OnlineClient` WebSocket wrapper |
 | `src/lib/crossModeProfile.ts` | Unified Mastery Level/XP, Rank Title, 14 trophies, and 6 cross-mode perks (incl. Vectormon Shiny Charm) read from local saves |
 | `src/lib/gamepadMenuNav.ts` | Active-controller spatial menu navigation hook (`useGamepadMenuController`), `data-sv-menu-overlay="true"` topmost-overlay scoping, `Start`-as-`Escape` dispatching |
-| `src/lib/leaderboardLogic.ts` | Pure unit-tested leaderboard sorting/formatting helpers |
-| `src/lib/api.ts` / `firebase.ts` / `firebase-admin.ts` / `firestoreLeaderboard.ts` | REST/Firestore client (only defaults online when `VITE_ENABLE_GLOBAL_LEADERBOARD=true` or Postgres is configured) and Firebase Auth client/admin token helpers |
+| `src/lib/leaderboardLogic.ts` | Pure unit-tested leaderboard sorting/formatting/validation helpers (incl. optional `cheatsEnabled` flag bypassing combat plausibility caps when explicitly flagged) |
+| `src/lib/api.ts` / `firebase.ts` / `firebase-admin.ts` / `firestoreLeaderboard.ts` | REST/Firestore client (only defaults online when `VITE_ENABLE_GLOBAL_LEADERBOARD=true` or Postgres is configured), `cheatsEnabled` persistence/rules support (`firestore.rules`), and Firebase Auth client/admin token helpers |
 | `src/middleware/auth.ts` | Express middleware attaching authenticated Firebase UID to requests |
-| `src/db/schema.ts` / `index.ts` / `leaderboards.ts` / `drizzle.config.ts` | Drizzle ORM PostgreSQL schema and leaderboard query helpers (gracefully inactive when `SQL_HOST`/`SQL_DB_NAME` are unset) |
+| `src/db/schema.ts` / `index.ts` / `leaderboards.ts` / `drizzle.config.ts` | Drizzle ORM PostgreSQL schema (incl. `leaderboard_runs.cheats_enabled`) and leaderboard query helpers (gracefully inactive when `SQL_HOST`/`SQL_DB_NAME` are unset) |
 | `scripts/package-itch.mjs` / `package-windows.mjs` / `package-exe.mjs` | Release build pipelines for itch.io HTML5 zip, Windows Node self-host server, and Windows Electron `.exe` |
 | `deploy/windows/start-server.bat` & `build-exe.bat` | One-click Windows batch helpers to launch the self-hosted server or build the Electron `.exe` |
 
@@ -193,6 +197,7 @@ npx --yes tsx --test \
   src/game/coreSiegeLogic.test.ts \
   src/game/coreUpgrades.test.ts \
   src/game/cpuAutoPlay.test.ts \
+  src/game/modeCatalog.test.ts \
   src/game/musicTracks.test.ts \
   src/game/packValidator.test.ts \
   src/game/sideScrollLogic.test.ts \
@@ -231,6 +236,15 @@ All outputs land inside `release/` (gitignored):
 ---
 
 ## 4. Non-Negotiable Engineering Rules & Architectural Invariants
+
+### Menu & UI Design Philosophy (Nintendo Switch–Inspired Console Home)
+All future menu, mode, and modal additions MUST follow these six design rules so menus never drift back into clutter:
+1. **Single Home Per Action (Zero Duplicate Triggers):** Top bar contains only the `STRIKEVECTOR` wordmark (Easter-egg click) and global system utilities (`Demo`, `Volume`, `Sign In`, `Exit`). Every destination modal/companion belongs **once** in the circular bottom icon dock (`All Modes`, `Boss Gallery`, `Jukebox & Splash`, `Daily Challenges`, `Leaderboards & Trophies`, `Bongo Boss`, `Controls`, `Settings`, plus conditional `The Cheat`). Do not re-add duplicate buttons inside Settings or sub-headers.
+2. **Canonical Mode Registry (`src/game/modeCatalog.ts`):** Every playable mode (Core, Special, Arcade, Themed Universe) MUST be registered in `MODE_CATALOG` with a short title, 1-line tagline (`<= 74` chars), unboxed metadata, accent hex, and relative drop-in art paths (`./assets/modes/<id>.png` & `./assets/modes/<id>-hero.png`). Never hardcode separate mode counts or parallel arrays in UI components.
+3. **Calm Hero + Slide-Over Setup:** Keep the home screen focused on **one** hero showcase (`Play Now` + optional `Customize`) over the horizontal recently-played shelf. Tuck per-mode forms (difficulty, weapons, heroes, mutators, local player pickers, Online lobby, CPU Auto-Play) inside the **Customize** overlay.
+4. **Shared 8-Per-Page Gallery Rhythm:** Large collections (**Boss Gallery**, **Boss Avatar Selector**, **All Modes Gallery**) MUST reuse `paginateItems()` (`BOSS_PAGE_SIZE = 8`) and `BossPaginationBar` with `2 × 4` desktop framing, filter reset to page `1`, and preserved page state when inspecting details.
+5. **Drop-In Wireframe Art First (Zero Broken Images):** Use `ModeArtSlot` for mode artwork so missing PNGs render as intentional blueprint wireframe slots with an in-memory failed-URL cache (zero flicker, zero re-probing, zero itch/Electron absolute-path bugs).
+6. **Nested Escape Peeling & Mode Fidelity:** Global `Escape` handling must close topmost nested sub-modals (`Display`, `Theme`, `Controls`, `Boss Avatar/Stats`, `Leaderboards`, `Daily`) before parent overlays (`Settings`, `Customize`). Preserve flat matte paper styling in South Park Mode and disable non-essential motion/glows under Reduced Flashing.
 
 ### A. Keep Per-Frame Game State Out of React (and Isolate Engine Effects)
 - **Never** store physics coordinates, projectiles, enemy arrays, cooldown timers, or animation phases in React `useState`.

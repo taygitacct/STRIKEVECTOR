@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, Crown, RotateCcw, Search, Sparkles, X } from 'lucide-react';
 import {
   BOSS_CATALOG,
@@ -6,6 +6,8 @@ import {
   type BossCatalogEntry,
   type BossCompendiumState,
 } from '../game/bossCatalog';
+import { BOSS_PAGE_SIZE, paginateItems } from '../game/bossGalleryHelpers';
+import { BossPaginationBar } from './BossPaginationBar';
 
 interface BossAvatarModalProps {
   open: boolean;
@@ -24,6 +26,8 @@ export function BossAvatarModal({
 }: BossAvatarModalProps) {
   const [filter, setFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
 
   const unlockedEntries = useMemo(
     () => getUnlockedBossEntries(compendium),
@@ -42,6 +46,16 @@ export function BossAvatarModal({
       );
     });
   }, [unlockedEntries, filter, query]);
+
+  const paginatedEntries = useMemo(
+    () => paginateItems(filteredEntries, page, BOSS_PAGE_SIZE),
+    [filteredEntries, page],
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    listScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   if (!open) return null;
 
@@ -79,7 +93,7 @@ export function BossAvatarModal({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
     >
-      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-xl bg-[#0e1118] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[88vh] flex flex-col rounded-xl bg-[#0e1118] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800 bg-slate-950/70">
           <div className="flex items-center gap-3 min-w-0">
@@ -124,7 +138,10 @@ export function BossAvatarModal({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setFilter(tab.id);
+                  setPage(1);
+                }}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                   filter === tab.id
                     ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
@@ -141,7 +158,10 @@ export function BossAvatarModal({
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search unlocked bosses..."
               className="w-full h-9 pl-8 pr-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70"
             />
@@ -149,7 +169,7 @@ export function BossAvatarModal({
         </div>
 
         {/* Unlocked Roster Grid */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div ref={listScrollRef} className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Default Fighter Option */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-950/80 border border-slate-800">
             <div className="flex items-center gap-3 min-w-0">
@@ -195,8 +215,8 @@ export function BossAvatarModal({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredEntries.map((entry) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {paginatedEntries.items.map((entry) => {
                 const isSelected = activeBossId === entry.id;
                 return (
                   <button
@@ -254,6 +274,17 @@ export function BossAvatarModal({
             </div>
           )}
         </div>
+
+        <BossPaginationBar
+          page={paginatedEntries.page}
+          totalPages={paginatedEntries.totalPages}
+          totalItems={paginatedEntries.totalItems}
+          startIndex={paginatedEntries.startIndex}
+          endIndex={paginatedEntries.endIndex}
+          onPageChange={handlePageChange}
+          tone="slate"
+          itemLabel="bosses"
+        />
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3">

@@ -49,6 +49,10 @@ export interface StickAppearance {
   isDarkSouls?: boolean;
   isBroom?: boolean;
   reducedFlashing?: boolean;
+  /** Optional catalog boss ID enabling automatic bespoke pixel sprite rendering in Canvas 2D shells. */
+  bespokeBossId?: string;
+  /** Effective un-normalized visual scale matching the target rig height. */
+  bespokeBossScale?: number;
 }
 
 function shiftHexHue(hex: number, hueDelta: number): number {

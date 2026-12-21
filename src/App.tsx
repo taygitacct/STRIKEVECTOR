@@ -35,8 +35,10 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { AboutEasterEggModal } from './components/AboutEasterEggModal';
+import { TheCheatModal } from './components/TheCheatMenu';
 import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { BossAvatarModal } from './components/BossAvatarModal';
 import { BossStatsModal } from './components/BossStatsModal';
@@ -51,14 +53,18 @@ import {
   setDemoModeActive,
 } from './game/cpuAutoPlay';
 import type { LeaderboardTabId } from './components/LeaderboardModal';
+import { MenuSettingsModal } from './components/MenuSettingsModal';
+import { ModeGalleryModal } from './components/ModeGalleryModal';
+import { SwitchHomeMenu } from './components/SwitchHomeMenu';
 import {
-  CoreModeStrip,
-  ModesBrowserView,
-  VaultHubView,
-  VisualsAudioHub,
-  type MenuHubSection,
-  type SelectableModeId,
-} from './components/MainMenuHub';
+  getCatalogModes,
+  getModeCatalogEntry,
+  loadShelfModeIds,
+  recordShelfMode,
+  saveShelfModeIds,
+  type CatalogModeId,
+  type ModeCatalogEntry,
+} from './game/modeCatalog';
 import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
@@ -123,14 +129,27 @@ const VectormonShell = lazy(() =>
 import {
   BOSS_CATALOG,
   getBossCatalogEntry,
+  getRawBossCompendiumJson,
   getTotalBossKillCount,
   getUnlockedAvatarCount,
   getUnlockedBossCount,
   loadBossCompendium,
   recordMenuEasterEggFound,
+  restoreBossCompendiumSnapshot,
   setSelectedBossAvatar,
+  unlockAllCatalogBosses,
   type BossCompendiumState,
 } from './game/bossCatalog';
+import {
+  DEFAULT_CHEAT_FLAGS,
+  getActiveCheatCount,
+  loadBossBackupJson,
+  loadCheatState,
+  saveBossBackupJson,
+  saveCheatState,
+  type CheatId,
+  type PersistedCheatState,
+} from './game/cheats';
 import {
   MUTATOR_DEFS,
   computeMutatorScoreBonusPct,
@@ -989,6 +1008,8 @@ export default function App() {
     () => loadRecords().musicTrackIndex ?? 0,
   );
   const [musicJukeboxOpen, setMusicJukeboxOpen] = useState(false);
+  const [jukeboxInitialTab, setJukeboxInitialTab] = useState<'soundtracks' | 'splash'>('soundtracks');
+  const [returnToJukeboxAfterSplash, setReturnToJukeboxAfterSplash] = useState(false);
   const [themedHeroSelections, setThemedHeroSelections] = useState<
     Partial<Record<ThemedUniverseId, string>>
   >(() => loadRecords().themedHeroSelections ?? {});
@@ -1023,7 +1044,16 @@ export default function App() {
   const demoArmedAtRef = useRef<number>(0);
   const demoOrderRef = useRef<number[]>([]);
   const demoCursorRef = useRef<number>(0);
-  const [hubSection, setHubSection] = useState<MenuHubSection>('play');
+  const [shelfModeIds, setShelfModeIds] = useState<CatalogModeId[]>(() =>
+    loadShelfModeIds(IS_STATIC_ITCH),
+  );
+  const [focusedModeId, setFocusedModeId] = useState<CatalogModeId>(() => {
+    const initial = loadShelfModeIds(IS_STATIC_ITCH)[0];
+    return initial ?? 'survival';
+  });
+  const [modeGalleryOpen, setModeGalleryOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [customizeDrawerOpen, setCustomizeDrawerOpen] = useState(false);
   const [activeMutators, setActiveMutators] = useState<MutatorId[]>(() => loadActiveMutators());
   const toggleMutator = (id: MutatorId) => {
     setActiveMutators((prev) => {
@@ -1044,6 +1074,71 @@ export default function App() {
   const [bossGalleryModalOpen, setBossGalleryModalOpen] = useState(false);
   const [galleryPlayingBossId, setGalleryPlayingBossId] = useState<string | null>(null);
   const [aboutModalOpen, setAboutModalOpen] = useState(false);
+  const [cheatState, setCheatState] = useState<PersistedCheatState>(() => loadCheatState());
+  const [theCheatModalOpen, setTheCheatModalOpen] = useState(false);
+  const activeCheatCount = getActiveCheatCount(cheatState.flags);
+  const handleUnlockTheCheat = () => {
+    setCheatState((prev) => {
+      if (prev.unlocked) return prev;
+      const next: PersistedCheatState = { ...prev, unlocked: true };
+      saveCheatState(next);
+      return next;
+    });
+  };
+  const handleToggleCheat = (id: CheatId) => {
+    setCheatState((prev) => {
+      const nextEnabled = !prev.flags[id];
+      const nextFlags = { ...prev.flags, [id]: nextEnabled };
+      const next: PersistedCheatState = { unlocked: true, flags: nextFlags };
+      saveCheatState(next);
+      if (id === 'unlockAllBosses') {
+        if (nextEnabled) {
+          if (loadBossBackupJson() === null) {
+            saveBossBackupJson(getRawBossCompendiumJson() ?? '');
+          }
+          setBossCompendium(unlockAllCatalogBosses());
+        } else {
+          const backup = loadBossBackupJson();
+          setBossCompendium(restoreBossCompendiumSnapshot(backup || null));
+          saveBossBackupJson(null);
+        }
+      }
+      engineRef.current?.setCheatFlags(nextFlags);
+      return next;
+    });
+  };
+  const handleDisableAllCheats = () => {
+    setCheatState((prev) => {
+      if (prev.flags.unlockAllBosses) {
+        const backup = loadBossBackupJson();
+        setBossCompendium(restoreBossCompendiumSnapshot(backup || null));
+        saveBossBackupJson(null);
+      }
+      const nextFlags = { ...DEFAULT_CHEAT_FLAGS };
+      const next: PersistedCheatState = { ...prev, flags: nextFlags };
+      saveCheatState(next);
+      engineRef.current?.setCheatFlags(nextFlags);
+      return next;
+    });
+  };
+  const handleDisableCheatMenu = () => {
+    setTheCheatModalOpen(false);
+    setCheatState((prev) => {
+      if (prev.flags.unlockAllBosses) {
+        const backup = loadBossBackupJson();
+        setBossCompendium(restoreBossCompendiumSnapshot(backup || null));
+        saveBossBackupJson(null);
+      }
+      const nextFlags = { ...DEFAULT_CHEAT_FLAGS };
+      const next: PersistedCheatState = { unlocked: false, flags: nextFlags };
+      saveCheatState(next);
+      engineRef.current?.setCheatFlags(nextFlags);
+      return next;
+    });
+  };
+  useEffect(() => {
+    engineRef.current?.setCheatFlags(cheatState.flags);
+  }, [cheatState.flags]);
   const aboutClickRef = useRef<{ count: number; timer: number | null }>({
     count: 0,
     timer: null,
@@ -1309,13 +1404,19 @@ export default function App() {
   const anyModalOpen =
     shutdownConfirmOpen ||
     aboutModalOpen ||
+    theCheatModalOpen ||
     bossStatsModalOpen ||
     bossAvatarModalOpen ||
+    bossGalleryModalOpen ||
+    modeGalleryOpen ||
+    settingsModalOpen ||
+    customizeDrawerOpen ||
     leaderboardOpen ||
     dailyModalOpen ||
     displayModalOpen ||
     controlsModalOpen ||
-    themeModalOpen;
+    themeModalOpen ||
+    musicJukeboxOpen;
 
   // Close topmost open modal on Escape (including synthetic Escape from controller Start/B)
   useEffect(() => {
@@ -1324,8 +1425,16 @@ export default function App() {
       if (e.code !== 'Escape' && e.key !== 'Escape') return;
       if (shutdownConfirmOpen) {
         if (!shuttingDown) setShutdownConfirmOpen(false);
+      } else if (theCheatModalOpen) {
+        setTheCheatModalOpen(false);
       } else if (aboutModalOpen) {
         setAboutModalOpen(false);
+      } else if (displayModalOpen) {
+        setDisplayModalOpen(false);
+      } else if (themeModalOpen) {
+        setThemeModalOpen(false);
+      } else if (controlsModalOpen) {
+        setControlsModalOpen(false);
       } else if (bossStatsModalOpen) {
         setBossStatsModalOpen(false);
       } else if (bossAvatarModalOpen) {
@@ -1334,12 +1443,10 @@ export default function App() {
         setLeaderboardOpen(false);
       } else if (dailyModalOpen) {
         setDailyModalOpen(false);
-      } else if (controlsModalOpen) {
-        setControlsModalOpen(false);
-      } else if (displayModalOpen) {
-        setDisplayModalOpen(false);
-      } else if (themeModalOpen) {
-        setThemeModalOpen(false);
+      } else if (settingsModalOpen) {
+        setSettingsModalOpen(false);
+      } else if (customizeDrawerOpen) {
+        setCustomizeDrawerOpen(false);
       }
       e.stopPropagation();
     };
@@ -1350,9 +1457,12 @@ export default function App() {
     capturingKeybind,
     shutdownConfirmOpen,
     shuttingDown,
+    theCheatModalOpen,
     aboutModalOpen,
     bossStatsModalOpen,
     bossAvatarModalOpen,
+    settingsModalOpen,
+    customizeDrawerOpen,
     leaderboardOpen,
     dailyModalOpen,
     controlsModalOpen,
@@ -1366,7 +1476,7 @@ export default function App() {
     inMegaSonic: megaSonicActive || vectormonActive || rhythmActive,
     inVampireMode: gameState === 'TITLE_MENU' && menuTab === 'vampire_survivors',
     gameState,
-    disableSpatialNav: gameState === 'DRAFT_PICK' && !anyModalOpen,
+    disableSpatialNav: modeGalleryOpen || (gameState === 'DRAFT_PICK' && !anyModalOpen),
     suspend:
       Boolean(shutdownComplete) ||
       splashActive ||
@@ -3582,7 +3692,14 @@ export default function App() {
           key={splashReplaySession.selection.scene.id}
           reducedFlashing={isReducedFlashing}
           sessionOverride={splashReplaySession}
-          onComplete={() => setSplashReplaySession(null)}
+          onComplete={() => {
+            setSplashReplaySession(null);
+            if (returnToJukeboxAfterSplash) {
+              setReturnToJukeboxAfterSplash(false);
+              setJukeboxInitialTab('splash');
+              setMusicJukeboxOpen(true);
+            }
+          }}
         />
       )}
 
@@ -3608,344 +3725,248 @@ export default function App() {
         </div>
       )}
 
-      {/* Title Screen & Character Select */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && (
-        <div
-          data-sv-menu-overlay="true"
-          className={`fixed inset-0 z-20 flex items-center justify-center p-4 md:p-6 overflow-y-auto ${
-            mmtmSettings.enabled
-              ? 'bg-[#07090f]/16'
-              : 'bg-gradient-to-t from-[#0b0d12]/84 via-[#0b0d12]/50 to-[#0b0d12]/30'
-          }`}
-        >
-          <div
-            className="sv-menu-themed sv-surface-glass sv-panel-enter w-full max-w-6xl border rounded-2xl p-5 md:p-6 my-auto transition-colors"
-            style={
-              {
-                backgroundColor: hexToRgba(
-                  effectiveMenuTheme.panelBg,
-                  mmtmSettings.enabled && hubSection === 'settings'
-                    ? Math.max(0.55, effectiveMenuTheme.panelOpacity - 0.1)
-                    : effectiveMenuTheme.panelOpacity,
-                ),
-                borderColor: effectiveMenuTheme.borderColor,
-                '--sv-panel-bg': effectiveMenuTheme.panelBg,
-                '--sv-card-bg': effectiveMenuTheme.cardBg,
-                '--sv-inset-bg': effectiveMenuTheme.insetBg,
-                '--sv-border': effectiveMenuTheme.borderColor,
-                '--sv-heading': effectiveMenuTheme.headingColor,
-                '--sv-body': effectiveMenuTheme.bodyTextColor,
-                '--sv-muted': effectiveMenuTheme.mutedTextColor,
-                '--sv-accent': effectiveMenuTheme.primaryAccent,
-                '--sv-cta-text': effectiveMenuTheme.primaryButtonText,
-                '--sv-secondary': effectiveMenuTheme.secondaryAccent,
-                '--sv-tab-active-bg': effectiveMenuTheme.activeTabBg,
-                '--sv-tab-active-text': effectiveMenuTheme.activeTabText,
-                '--sv-control-bg': effectiveMenuTheme.controlBg,
-                '--sv-control-text': effectiveMenuTheme.controlText,
-              } as CSSProperties
+      {/* Title Screen — Nintendo Switch Home Shelf + Fullscreen Hero + Circular Icon Dock */}
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && (() => {
+        const allCatalogModes = getCatalogModes(IS_STATIC_ITCH);
+        const focusedMode =
+          getModeCatalogEntry(focusedModeId) ??
+          getModeCatalogEntry(menuTab) ??
+          allCatalogModes[0]!;
+        const shelfModes = shelfModeIds
+          .map((id) => getModeCatalogEntry(id))
+          .filter((m): m is ModeCatalogEntry => Boolean(m));
+
+        const recordRecent = (modeId: CatalogModeId) => {
+          setShelfModeIds((prev) => {
+            const next = recordShelfMode(prev, modeId, IS_STATIC_ITCH);
+            saveShelfModeIds(next);
+            return next;
+          });
+        };
+
+        const handleFocusCatalogMode = (mode: ModeCatalogEntry) => {
+          setFocusedModeId(mode.id);
+          if (mode.launchKind === 'inline') {
+            setMenuTab(mode.id as typeof menuTab);
+          }
+        };
+
+        const handleLaunchCatalogMode = (mode: ModeCatalogEntry) => {
+          setFocusedModeId(mode.id);
+          recordRecent(mode.id);
+          engineRef.current?.audio.unlock();
+          switch (mode.id) {
+            case 'rhythm':
+              setRhythmInitialBossId(null);
+              setRhythmActive(true);
+              return;
+            case 'vector_chess':
+              setVectorChessActive(true);
+              return;
+            case 'boss_play':
+              setBossPlayInitialId(null);
+              setBossPlayActive(true);
+              return;
+            case 'arena_forge':
+              setArenaForgeActive(true);
+              return;
+            case 'vector_brawl':
+              setVectorBrawlActive(true);
+              return;
+            case 'core_siege':
+              setCoreSiegeActive(true);
+              return;
+            case 'draft_arena':
+              setDraftArenaActive(true);
+              return;
+            case 'vectormon_pvp':
+              setVectormonPvpActive(true);
+              return;
+            case 'bongo_boss':
+              handleLaunchBongoBoss();
+              return;
+            case 'vampire_survivors':
+              setMenuTab('vampire_survivors');
+              return;
+            case 'online':
+              setMenuTab('online');
+              setCustomizeDrawerOpen(true);
+              return;
+            default: {
+              const nextInline = mode.id as typeof menuTab;
+              if (menuTab !== nextInline) {
+                setMenuTab(nextInline);
+                setCustomizeDrawerOpen(true);
+              } else {
+                setCustomizeDrawerOpen(false);
+                handleStartSelectedMode();
+              }
+              return;
             }
-          >
-            {/* Single-Row 3-Zone Top Bar: Brand | Primary Hub Nav | Compact Utilities */}
-            <header className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-4 border-b border-slate-800/90 pb-3.5">
-              {/* Zone 1: Single-line brand wordmark */}
-              <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-white leading-none select-none whitespace-nowrap shrink-0">
-                <button
-                  type="button"
-                  onClick={handleTitleSecretClick}
-                  className="text-left bg-transparent border-0 p-0 text-inherit font-inherit tracking-inherit leading-inherit cursor-default select-none focus:outline-none whitespace-nowrap"
-                >
-                  STRIKEVECTOR
-                </button>
-              </h1>
+          }
+        };
 
-              {/* Zone 2: Primary Hub Navigation */}
-              <nav
-                aria-label="Main Menu Sections"
-                className="flex items-center gap-1 p-1 rounded-lg bg-slate-900/90 border border-slate-800 order-3 lg:order-2 w-full lg:w-auto justify-between lg:justify-center"
+        return (
+          <>
+            <SwitchHomeMenu
+              focusedMode={focusedMode}
+              shelfModes={shelfModes}
+              totalModeCount={allCatalogModes.length}
+              isSouthParkActive={menuTab === 'south_park'}
+              isReducedFlashing={isReducedFlashing}
+              mmtmEnabled={mmtmSettings.enabled}
+              isStaticItch={IS_STATIC_ITCH}
+              isDesktopApp={isElectronApp}
+              muted={records.muted}
+              masterVolume={records.masterVolume}
+              musicVolume={records.musicVolume}
+              sfxVolume={records.sfxVolume}
+              authNickname={authUser && profile ? profile.nickname : null}
+              authBusy={authBusy}
+              unclaimedDailyCount={unclaimedDailyCount}
+              activeMutatorCount={activeMutators.length}
+              customKeybindCount={customKeybindCount}
+              cheatUnlocked={cheatState.unlocked}
+              activeCheatCount={activeCheatCount}
+              shortcutsDisabled={anyModalOpen}
+              onTitleSecretClick={handleTitleSecretClick}
+              onStartDemoMode={startDemoMode}
+              onToggleMute={handleToggleMute}
+              onChangeVolumes={handleChangeAudioVolumes}
+              onSignIn={() => void handleSignIn()}
+              onOpenAccount={() => handleOpenLeaderboards()}
+              onRequestShutdown={() => setShutdownConfirmOpen(true)}
+              onFocusMode={handleFocusCatalogMode}
+              onLaunchMode={handleLaunchCatalogMode}
+              onOpenCustomize={() => {
+                if (focusedMode.launchKind === 'inline') {
+                  setMenuTab(focusedMode.id as typeof menuTab);
+                }
+                setCustomizeDrawerOpen(true);
+              }}
+              onOpenModeGallery={() => setModeGalleryOpen(true)}
+              onOpenBossGallery={() => {
+                engineRef.current?.audio.unlock();
+                setBossGalleryModalOpen(true);
+              }}
+              onOpenJukebox={() => {
+                setJukeboxInitialTab('soundtracks');
+                setMusicJukeboxOpen(true);
+              }}
+              onOpenDaily={() => {
+                setDailyState(loadDailyChallengesState());
+                setDailyModalOpen(true);
+              }}
+              onOpenLeaderboards={() => handleOpenLeaderboards()}
+              onLaunchBongoBoss={handleLaunchBongoBoss}
+              onOpenControls={() => {
+                setControlsModalTab(menuTab === 'vectormon' ? 'vectormon' : 'p1');
+                setControlsModalOpen(true);
+              }}
+              onOpenSettings={() => setSettingsModalOpen(true)}
+              onOpenTheCheat={() => setTheCheatModalOpen(true)}
+            />
+
+            <ModeGalleryModal
+              open={modeGalleryOpen}
+              focusedModeId={focusedMode.id}
+              isStaticItch={IS_STATIC_ITCH}
+              preferredPadIndex={parseGamepadIndex(playerInputs[0])}
+              onFocusMode={handleFocusCatalogMode}
+              onLaunchMode={handleLaunchCatalogMode}
+              onClose={() => setModeGalleryOpen(false)}
+            />
+
+            <MenuSettingsModal
+              open={settingsModalOpen}
+              isReducedFlashing={isReducedFlashing}
+              graphicsQuality={graphicsQuality}
+              renderEdition={renderEdition}
+              isSouthParkActive={menuTab === 'south_park'}
+              displaySettings={displaySettings}
+              mmtmSettings={mmtmSettings}
+              musicTrackTitle={hud.musicTrackTitle ?? null}
+              muted={records.muted}
+              masterVolume={records.masterVolume}
+              musicVolume={records.musicVolume}
+              sfxVolume={records.sfxVolume}
+              themeModalOpen={themeModalOpen}
+              displayModalOpen={displayModalOpen}
+              onToggleReducedFlashing={handleToggleReducedFlashing}
+              onCycleGraphicsQuality={handleCycleGraphicsQuality}
+              onToggleRenderEdition={handleToggleRenderEdition}
+              onOpenDisplayModal={() => setDisplayModalOpen(true)}
+              onOpenThemeModal={() => setThemeModalOpen(true)}
+              onToggleMmtm={handleToggleMmtm}
+              onToggleMmtmDynamic={handleToggleMmtmDynamic}
+              onNextMusicTrack={handleNextMusicTrack}
+              onToggleMute={handleToggleMute}
+              onChangeVolumes={handleChangeAudioVolumes}
+              onClose={() => setSettingsModalOpen(false)}
+            >
+              <MmtmControlsPanel
+                settings={mmtmSettings}
+                stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
+                onChange={handleUpdateMmtm}
+                onReset={handleResetMmtm}
+              />
+            </MenuSettingsModal>
+
+            {/* Slide-Over Customize Drawer (Preserves 100% of existing run options & Online lobby) */}
+            {customizeDrawerOpen && menuTab !== 'mmtm' && (
+              <div
+                data-sv-menu-overlay="true"
+                className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setCustomizeDrawerOpen(false);
+                }}
               >
-                {(
-                  [
-                    { id: 'play', label: 'Play' },
-                    { id: 'modes', label: 'Modes' },
-                    { id: 'vault', label: 'Vault' },
-                    { id: 'settings', label: 'Visuals & Audio' },
-                  ] as { id: MenuHubSection; label: string }[]
-                ).map((navItem) => {
-                  const active = hubSection === navItem.id;
-                  return (
-                    <button
-                      key={navItem.id}
-                      type="button"
-                      onClick={() => {
-                        setHubSection(navItem.id);
-                        if (navItem.id === 'play' && menuTab === 'mmtm') {
-                          setMenuTab('survival');
-                        }
-                      }}
-                      className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex-1 lg:flex-none ${
-                        active
-                          ? 'sv-tab-active'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {navItem.label}
-                    </button>
-                  );
-                })}
-              </nav>
-
-              {/* Zone 3: Minimal Global Actions */}
-              <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3">
-                <button
-                  type="button"
-                  onClick={handleLaunchBongoBoss}
-                  aria-label="Open Bongo Boss"
-                  title="Bongo Boss — Desktop Companion Clicker"
-                  className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-pink-400/70 hover:text-pink-200 text-slate-200 transition-colors shrink-0 cursor-pointer"
+                <div
+                  className="sv-menu-themed sv-surface-glass sv-panel-enter max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border p-5 md:p-6 shadow-2xl"
+                  style={
+                    {
+                      backgroundColor: hexToRgba(
+                        effectiveMenuTheme.panelBg,
+                        Math.min(0.97, effectiveMenuTheme.panelOpacity + 0.08),
+                      ),
+                      borderColor: effectiveMenuTheme.borderColor,
+                      '--sv-panel-bg': effectiveMenuTheme.panelBg,
+                      '--sv-card-bg': effectiveMenuTheme.cardBg,
+                      '--sv-inset-bg': effectiveMenuTheme.insetBg,
+                      '--sv-border': effectiveMenuTheme.borderColor,
+                      '--sv-heading': effectiveMenuTheme.headingColor,
+                      '--sv-body': effectiveMenuTheme.bodyTextColor,
+                      '--sv-muted': effectiveMenuTheme.mutedTextColor,
+                      '--sv-accent': effectiveMenuTheme.primaryAccent,
+                      '--sv-cta-text': effectiveMenuTheme.primaryButtonText,
+                      '--sv-secondary': effectiveMenuTheme.secondaryAccent,
+                      '--sv-tab-active-bg': effectiveMenuTheme.activeTabBg,
+                      '--sv-tab-active-text': effectiveMenuTheme.activeTabText,
+                      '--sv-control-bg': effectiveMenuTheme.controlBg,
+                      '--sv-control-text': effectiveMenuTheme.controlText,
+                    } as CSSProperties
+                  }
                 >
-                  <Smile className="w-4 h-4 text-pink-300" />
-                </button>
-                <button
-                  type="button"
-                  onClick={startDemoMode}
-                  aria-label="Start Demo Mode"
-                  title="Demo Mode — Watch CPU cycle through all game modes (press any key or button to exit)"
-                  className="h-9 px-2.5 flex items-center gap-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400/70 hover:text-emerald-200 text-xs font-semibold text-slate-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
-                >
-                  <MonitorPlay className="w-3.5 h-3.5 text-emerald-300" />
-                  <span className="hidden sm:inline">Demo</span>
-                </button>
-                <VolumeControlButton
-                  muted={records.muted}
-                  masterVolume={records.masterVolume}
-                  musicVolume={records.musicVolume}
-                  sfxVolume={records.sfxVolume}
-                  onToggleMute={handleToggleMute}
-                  onChangeVolumes={handleChangeAudioVolumes}
-                  compact
-                  placement="bottom-end"
-                  className="h-9"
-                  buttonClassName="rounded-lg bg-slate-900 border-slate-700 hover:border-slate-500"
-                />
-                {!IS_STATIC_ITCH && (
-                  authUser && profile ? (
+                  <div className="flex items-center justify-between gap-4 border-b border-slate-800/90 pb-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold leading-none text-white">
+                        Customize · {focusedMode.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-400">
+                        {focusedMode.meta}
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleOpenLeaderboards()}
-                      className="h-9 px-3 flex items-center gap-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-sky-300 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                      onClick={() => setCustomizeDrawerOpen(false)}
+                      aria-label="Close Customize Panel"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
                     >
-                      <span className="max-w-[110px] truncate">{profile.nickname}</span>
+                      <X className="h-4 w-4" />
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={() => void handleSignIn()}
-                      className="h-9 px-3 flex items-center gap-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
-                    </button>
-                  )
-                )}
-                {!IS_STATIC_ITCH && (
-                  <button
-                    type="button"
-                    onClick={() => setShutdownConfirmOpen(true)}
-                    aria-label="Exit and Shut Down"
-                    title="Save preferences and shut down cleanly"
-                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-rose-400/80 hover:text-rose-300 text-slate-200 transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Power className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </header>
+                  </div>
 
-            {/* Play Section: Mode Strip + Context Kicker */}
-            {hubSection === 'play' && (
-              <div className="mt-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p
-                    className="text-xs font-semibold tracking-wide"
-                    style={{
-                      color: activeMenuUniverse
-                        ? activeMenuUniverse.menuStyle.accentHex
-                        : menuTab === 'dark_souls'
-                          ? '#fca5a5'
-                          : menuTab === 'south_park'
-                            ? '#fde047'
-                            : menuTab === 'mega_sonic'
-                              ? '#38bdf8'
-                              : menuTab === 'vectormon'
-                                ? '#facc15'
-                                : '#7dd3fc',
-                    }}
-                  >
-                    {activeMenuUniverse
-                      ? `${activeMenuUniverse.shortLabel} · ${activeMenuUniverse.menuStyle.kickerLabel}`
-                      : menuTab === 'dark_souls'
-                        ? 'Dark Souls Gauntlet · 10 Abyssal Boss Chapters'
-                        : menuTab === 'south_park'
-                          ? 'South Park Mode · Construction-Paper Brawl'
-                          : menuTab === 'mega_sonic'
-                            ? 'Mega & Sonic Boss Rush · 324 Side-Scrolling Acts'
-                            : menuTab === 'vectormon'
-                              ? 'Vectormon · 10 Towns & 324-Boss Handheld RPG'
-                              : 'WebGL2 Procedural Vector Stick Fighter'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setHubSection('modes')}
-                    className="text-xs font-semibold text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Switch World or Arcade Mode
-                  </button>
-                </div>
-
-                <CoreModeStrip
-                  activeMode={menuTab}
-                  isNonStandardActive={isNonStandardMenuTab}
-                  activeNonStandardLabel={
-                    NON_STANDARD_MODE_OPTIONS.find((o) => o.id === menuTab)?.label ?? null
-                  }
-                  activeAccentHex={
-                    activeMenuUniverse?.menuStyle.accentHex ??
-                    (menuTab === 'dark_souls'
-                      ? '#ef4444'
-                      : menuTab === 'vectormon'
-                        ? '#facc15'
-                        : '#38bdf8')
-                  }
-                  isStaticItch={IS_STATIC_ITCH}
-                  onSelectCoreMode={(id) => setMenuTab(id)}
-                  onOpenModesBrowser={() => setHubSection('modes')}
-                />
-              </div>
-            )}
-
-            {/* Modes Browser Hub */}
-            {hubSection === 'modes' && (
-              <div className="mt-4">
-                <ModesBrowserView
-                  activeMode={menuTab}
-                  isStaticItch={IS_STATIC_ITCH}
-                  onSelectPlayMode={(modeId: SelectableModeId) => {
-                    setMenuTab(modeId);
-                    setHubSection('play');
-                  }}
-                  onLaunchRhythm={() => {
-                    engineRef.current?.audio.unlock();
-                    setRhythmInitialBossId(null);
-                    setRhythmActive(true);
-                  }}
-                  onLaunchVectorChess={() => {
-                    engineRef.current?.audio.unlock();
-                    setVectorChessActive(true);
-                  }}
-                  onLaunchBossPlay={() => {
-                    engineRef.current?.audio.unlock();
-                    setBossPlayInitialId(null);
-                    setBossPlayActive(true);
-                  }}
-                  onLaunchArenaForge={() => {
-                    engineRef.current?.audio.unlock();
-                    setArenaForgeActive(true);
-                  }}
-                  onLaunchVectorBrawl={() => {
-                    engineRef.current?.audio.unlock();
-                    setVectorBrawlActive(true);
-                  }}
-                  onLaunchCoreSiege={() => {
-                    engineRef.current?.audio.unlock();
-                    setCoreSiegeActive(true);
-                  }}
-                  onLaunchDraftArena={() => {
-                    engineRef.current?.audio.unlock();
-                    setDraftArenaActive(true);
-                  }}
-                  onLaunchVectormonPvp={() => {
-                    engineRef.current?.audio.unlock();
-                    setVectormonPvpActive(true);
-                  }}
-                  onLaunchBongoBoss={handleLaunchBongoBoss}
-                />
-              </div>
-            )}
-
-            {/* Vault Hub */}
-            {hubSection === 'vault' && (
-              <div className="mt-4">
-                <VaultHubView
-                  unlockedBossCount={unlockedBossCount}
-                  totalBossCount={BOSS_CATALOG.length}
-                  dailyPoints={dailyState.dailyPoints}
-                  unclaimedDailyCount={unclaimedDailyCount}
-                  pendingLeaderboardCount={pendingCount}
-                  isStaticItch={IS_STATIC_ITCH}
-                  lifetimeKills={records.lifetimeKills}
-                  bestCombo={records.bestCombo}
-                  onOpenGallery={() => {
-                    engineRef.current?.audio.unlock();
-                    setBossGalleryModalOpen(true);
-                  }}
-                  onOpenDaily={() => {
-                    setDailyState(loadDailyChallengesState());
-                    setDailyModalOpen(true);
-                  }}
-                  onOpenLeaderboards={() => handleOpenLeaderboards()}
-                />
-              </div>
-            )}
-
-            {/* Visuals, Audio & MMTM Hub */}
-            {hubSection === 'settings' && (
-              <div className="mt-4">
-                <VisualsAudioHub
-                  isReducedFlashing={isReducedFlashing}
-                  graphicsQuality={graphicsQuality}
-                  renderEdition={renderEdition}
-                  isSouthParkActive={menuTab === 'south_park'}
-                  displaySettings={displaySettings}
-                  mmtmSettings={mmtmSettings}
-                  musicLabel={
-                    musicPreference === 'all'
-                      ? `Music · All (${ALL_MUSIC_CATALOG.length})`
-                      : `Music: ${MUSIC_BANK_META_BY_ID[musicPreference]?.shortLabel ?? 'Arcade'}`
-                  }
-                  musicTrackTitle={hud.musicTrackTitle ?? null}
-                  totalTrackCount={ALL_MUSIC_CATALOG.length}
-                  muted={records.muted}
-                  masterVolume={records.masterVolume}
-                  musicVolume={records.musicVolume}
-                  sfxVolume={records.sfxVolume}
-                  themeModalOpen={themeModalOpen}
-                  displayModalOpen={displayModalOpen}
-                  jukeboxOpen={musicJukeboxOpen}
-                  onToggleReducedFlashing={handleToggleReducedFlashing}
-                  onCycleGraphicsQuality={handleCycleGraphicsQuality}
-                  onToggleRenderEdition={handleToggleRenderEdition}
-                  onOpenDisplayModal={() => setDisplayModalOpen(true)}
-                  onOpenThemeModal={() => setThemeModalOpen(true)}
-                  onToggleMmtm={handleToggleMmtm}
-                  onToggleMmtmDynamic={handleToggleMmtmDynamic}
-                  onOpenMusicJukebox={handleOpenMusicJukebox}
-                  onNextMusicTrack={handleNextMusicTrack}
-                  onToggleMute={handleToggleMute}
-                  onChangeVolumes={handleChangeAudioVolumes}
-                >
-                  <MmtmControlsPanel
-                    settings={mmtmSettings}
-                    stageAccentHex={hud.stageAccentHex ?? '#38bdf8'}
-                    onChange={handleUpdateMmtm}
-                    onReset={handleResetMmtm}
-                  />
-                </VisualsAudioHub>
-              </div>
-            )}
-
-            {hubSection === 'play' && menuTab !== 'mmtm' && (menuTab === 'online' ? (
+            {(menuTab === 'online' ? (
               <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
                 {onlineRoom ? (
                   <>
@@ -5570,7 +5591,10 @@ export default function App() {
                   <button
                     type="button"
                     data-start="true"
-                    onClick={handleStartSelectedMode}
+                    onClick={() => {
+                      setCustomizeDrawerOpen(false);
+                      handleStartSelectedMode();
+                    }}
                     className={`w-full py-3 px-4 rounded-lg font-semibold text-sm transition-all cursor-pointer whitespace-nowrap ${
                       menuTab === 'dark_souls' ? 'sv-cta-secondary' : 'sv-cta-primary'
                     }`}
@@ -5599,76 +5623,12 @@ export default function App() {
                 </div>
               </div>
             ))}
-
-            <div className="mt-4 pt-3.5 border-t border-slate-800/90 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs text-slate-400">
-              <button
-                type="button"
-                onClick={() => {
-                  setControlsModalTab(menuTab === 'vectormon' ? 'vectormon' : 'p1');
-                  setControlsModalOpen(true);
-                }}
-                title="View all controls, function keys (F1–F5, F11), and remap keybinds"
-                className="sv-btn-bevel group flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/85 hover:border-cyan-400/75 text-left transition-colors cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-200 group-hover:text-cyan-100 shrink-0">
-                  <Keyboard className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>
-                    {menuTab === 'dark_souls'
-                      ? 'Dark Souls Controls'
-                      : menuTab === 'mega_sonic'
-                        ? 'Mega & Sonic Controls'
-                        : menuTab === 'vectormon'
-                          ? 'Vectormon Controls'
-                          : 'Controls'}
-                  </span>
-                </span>
-                <span className="hidden sm:inline-block w-px h-3.5 bg-slate-700/90" />
-                {menuTab === 'coop' || menuTab === 'pvp' ? (
-                  <span className="text-[11px] text-slate-300 font-mono-num">
-                    P1 {formatKeyCode(keyBindings.p1_left)}/{formatKeyCode(keyBindings.p1_right)} · {formatKeyCode(keyBindings.p1_light)}/{formatKeyCode(keyBindings.p1_heavy)}/{formatKeyCode(keyBindings.p1_special)} · P2 {formatKeyCode(keyBindings.p2_left)}/{formatKeyCode(keyBindings.p2_right)} · Pad
-                  </span>
-                ) : menuTab === 'dark_souls' ? (
-                  <span className="text-[11px] text-rose-200/90 font-mono-num">
-                    {formatKeyCode(keyBindings.p1_left)}/{formatKeyCode(keyBindings.p1_right)} Move · {formatKeyCode(keyBindings.p1_block)} Guard · {formatKeyCode(keyBindings.p1_light)}/{formatKeyCode(keyBindings.p1_heavy)} Atk · {flaskKeyShort} Flask
-                  </span>
-                ) : menuTab === 'mega_sonic' ? (
-                  <span className="text-[11px] text-sky-200/90 font-mono-num">
-                    {formatKeyCode(keyBindings.p1_left)}/{formatKeyCode(keyBindings.p1_right)} Move · {formatKeyCode(keyBindings.p1_jump)} Jump/Fly · {formatKeyCode(keyBindings.p1_light)} {megaSonicHero === 'mega' ? 'Buster' : 'Spin'} · {formatKeyCode(keyBindings.p1_dash)} Dash
-                  </span>
-                ) : menuTab === 'vectormon' ? (
-                  <span className="text-[11px] text-amber-200/90 font-mono-num">
-                    {formatKeyCode(keyBindings.p1_left)}/{formatKeyCode(keyBindings.p1_right)}/{formatKeyCode(keyBindings.p1_jump)}/{formatKeyCode(keyBindings.p1_block)} Move · {formatKeyCode(keyBindings.vm_confirm)} A · {formatKeyCode(keyBindings.vm_back)} B · {formatKeyCode(keyBindings.vm_map)} Map
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-slate-300 font-mono-num">
-                    {formatKeyCode(keyBindings.p1_left)}/{formatKeyCode(keyBindings.p1_right)} Move · {formatKeyCode(keyBindings.p1_jump)} Jump · {formatKeyCode(keyBindings.p1_light)}/{formatKeyCode(keyBindings.p1_heavy)}/{formatKeyCode(keyBindings.p1_special)}{' '}
-                    {menuTab === 'south_park'
-                      ? 'City'
-                      : activeMenuUniverse
-                        ? activeMenuUniverse.menuStyle.surgeLabel
-                        : 'Surge'}
-                  </span>
-                )}
-                <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 shrink-0">
-                  {formatKeyCode(keyBindings.debug_albedo)}–{formatKeyCode(keyBindings.debug_gi)}
-                </span>
-                {customKeybindCount > 0 ? (
-                  <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 shrink-0">
-                    {customKeybindCount} Custom
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 group-hover:text-cyan-200 shrink-0">
-                    Remap
-                  </span>
-                )}
-              </button>
-              <div className="font-mono-num text-slate-300 shrink-0">
-                Lifetime Kills: {records.lifetimeKills.toLocaleString()} · Max Combo: {records.bestCombo}x
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+            )}
+          </>
+        );
+      })()}
 
       {/* Roguelike Level-Up Draft Modal (or Waiting for Online Partner) */}
       {gameState === 'DRAFT_PICK' && !hud.draftPrompt && hud.draftWaitingSlot && (
@@ -6318,6 +6278,7 @@ export default function App() {
       <Suspense fallback={null}>
       <MusicJukeboxModal
         open={true}
+        initialTab={jukeboxInitialTab}
         muted={records.muted}
         selectedBank={musicPreference}
         activeTheme={hud.musicTheme ?? 'arcade'}
@@ -6348,6 +6309,8 @@ export default function App() {
           engineRef.current?.clearMenuJukeboxOverride(menuTab);
         }}
         onReplaySplashScene={(sceneId) => {
+          setJukeboxInitialTab('splash');
+          setReturnToJukeboxAfterSplash(true);
           setMusicJukeboxOpen(false);
           const session =
             sceneId === 'random'
@@ -6475,7 +6438,20 @@ export default function App() {
         open={!shutdownComplete && aboutModalOpen && gameState === 'TITLE_MENU'}
         audio={engineRef.current?.audio ?? null}
         reducedFlashing={isReducedFlashing}
+        theCheatUnlocked={cheatState.unlocked}
+        onUnlockTheCheat={handleUnlockTheCheat}
         onClose={() => setAboutModalOpen(false)}
+      />
+
+      <TheCheatModal
+        open={!shutdownComplete && theCheatModalOpen && gameState === 'TITLE_MENU'}
+        flags={cheatState.flags}
+        totalBossCount={BOSS_CATALOG.filter((e) => e.kind !== 'easter_egg').length}
+        reducedFlashing={isReducedFlashing}
+        onToggleCheat={handleToggleCheat}
+        onDisableAll={handleDisableAllCheats}
+        onDisableMenu={handleDisableCheatMenu}
+        onClose={() => setTheCheatModalOpen(false)}
       />
 
       {!shutdownComplete && shutdownConfirmOpen && gameState === 'TITLE_MENU' && (

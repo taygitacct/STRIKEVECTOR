@@ -530,6 +530,7 @@ export function recordLocalRun(
     createdAt: new Date().toISOString(),
     synced,
     lastError: null,
+    ...(summary.cheatsEnabled ? { cheatsEnabled: true } : {}),
   };
 
   const prev = loadLocalRuns();

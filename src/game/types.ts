@@ -413,6 +413,7 @@ export interface RunSummary {
   pvpStandings?: PvpStanding[];
   p1ColorName?: string;
   p2ColorName?: string;
+  cheatsEnabled?: boolean;
 }
 
 export interface LocalRunEntry {
@@ -435,6 +436,7 @@ export interface LocalRunEntry {
   createdAt: string;
   synced: boolean;
   lastError?: string | null;
+  cheatsEnabled?: boolean;
 }
 
 export interface LocalRecords {

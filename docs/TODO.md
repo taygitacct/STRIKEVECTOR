@@ -6,11 +6,14 @@
 ---
 
 ## Current Baseline Snapshot
-- **Vectormon Bespoke 1:1 Sprites:** `193 / 324` registered (`131` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** at ~185 lines/sprite avg, beating Batch 7 `96` and Batch 8 `176` avg)
+- **Vectormon Bespoke 1:1 Sprites:** `193 / 324` registered (`131` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** at ~185 lines/sprite avg, beating Batch 7 `96` and Batch 8 `176` avg) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, and **Bongo Boss**
 - **3D Flagship Bosses:** `14` procedural PBR rigs (custom `.glb` drop-in slots ready in `public/assets/models/<id>.glb`)
-- **Splash Screens:** `38` animated scenes, `12` main titles, `42` taglines
-- **Music Catalog:** `240` procedural + arcade tracks across `27` banks
+- **Splash Screens:** `38` animated scenes, `12` main titles, `42` taglines (replays from Jukebox return straight to the **Splash Scenes** tab)
+- **Music Catalog:** `240` procedural + arcade tracks across `27` banks (opened from the circular bottom dock)
 - **Themed Universes:** `19` universes powering Core, Gallery, Training Lab, and side modes
+- **Secrets & Integrity:** Hidden **The Cheat** console (unlocked via **About STRIKEVECTOR** + custom chime) with 6 live toggles & `cheatsEnabled` leaderboard flag (`Cheat` badge on Global/Local tables; DB/Firestore rules updated — redeploy backend rules/schema before relying on live server)
+- **Boss Vault Browsing:** **Boss Gallery**, **Boss Avatar Selector**, and **All Modes Gallery** paginated at **8 per page** (`BossPaginationBar` + shared `paginateItems()` helpers)
+- **Console Home UI:** Nintendo Switch–style home shelf + fullscreen hero stage + single-home circular bottom icon dock (`MODE_CATALOG` 39 modes, wireframe PNG drop-in slots ready at `public/assets/modes/<id>.png` & `<id>-hero.png`)
 
 ## Status Legend
 - `[x]` Complete & verified

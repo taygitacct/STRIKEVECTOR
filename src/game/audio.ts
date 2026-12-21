@@ -2133,6 +2133,51 @@ export class AudioEngine {
     });
   }
 
+  /** Playful, pleasing, slightly mischievous secret unlock chime for The Cheat menu. */
+  public playTheCheatUnlock(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.sfxBus ?? this.master;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.frequency.exponentialRampToValueAtTime(4200, now + 0.45);
+    lp.connect(dest);
+
+    // Sneaky tiptoe pizzicato notes leading into a cheeky resolved sparkle
+    const motif: { t: number; freq: number; dur: number; type: OscillatorType; gain: number; bend?: number }[] = [
+      { t: 0.0, freq: 369.99, dur: 0.11, type: 'triangle', gain: 0.16 }, // F#4
+      { t: 0.085, freq: 392.0, dur: 0.11, type: 'triangle', gain: 0.16 }, // G4
+      { t: 0.17, freq: 440.0, dur: 0.11, type: 'triangle', gain: 0.17 }, // A4
+      { t: 0.26, freq: 554.37, dur: 0.14, type: 'triangle', gain: 0.15, bend: 587.33 }, // C#5 -> sly slide to D5
+      { t: 0.36, freq: 587.33, dur: 0.42, type: 'sine', gain: 0.14 }, // D5 warm bell
+      { t: 0.39, freq: 880.0, dur: 0.45, type: 'sine', gain: 0.1 }, // A5 bright sparkle
+      { t: 0.42, freq: 1174.66, dur: 0.38, type: 'sine', gain: 0.07, bend: 1210 }, // D6 playful wink
+    ];
+
+    for (const note of motif) {
+      const start = now + note.t;
+      const osc = this.ctx.createOscillator();
+      osc.type = note.type;
+      osc.frequency.setValueAtTime(note.freq, start);
+      if (note.bend) {
+        osc.frequency.exponentialRampToValueAtTime(note.bend, start + Math.min(0.14, note.dur * 0.7));
+      }
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0008, start);
+      g.gain.linearRampToValueAtTime(note.gain, start + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, start + note.dur);
+
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(start);
+      osc.stop(start + note.dur + 0.03);
+    }
+  }
+
   public playBlock(): void {
     if (this.muted || !this.ctx || !this.master) return;
     const now = this.ctx.currentTime;

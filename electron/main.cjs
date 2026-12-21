@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
-  app.quit();
+  app.exit(0);
 }
 
 const VALID_RESOLUTIONS = new Set(['desktop', '480p', '720p', '1080p', '1440p', '2560p']);
@@ -78,6 +78,50 @@ function clampBongoPosition(x, y, width, height) {
   };
 }
 
+function destroyTray() {
+  if (appTray) {
+    try {
+      appTray.destroy();
+    } catch {
+      // Ignore already-destroyed tray
+    }
+    appTray = null;
+  }
+}
+
+function teardownAppResources() {
+  stopGlobalInputWatcher();
+  if (bongoWindow) {
+    const petWin = bongoWindow;
+    bongoWindow = null;
+    try {
+      if (!petWin.isDestroyed()) {
+        petWin.destroy();
+      }
+    } catch {
+      // Ignore already-destroyed pet window
+    }
+  }
+  destroyTray();
+}
+
+function forceShutdownApp() {
+  if (isQuitting) {
+    teardownAppResources();
+    return;
+  }
+  isQuitting = true;
+  teardownAppResources();
+  app.quit();
+  // Failsafe in case a stray GPU/child/renderer handle stalls Electron exit and keeps the single-instance lock
+  const failsafeTimer = setTimeout(() => {
+    app.exit(0);
+  }, 1500);
+  if (typeof failsafeTimer.unref === 'function') {
+    failsafeTimer.unref();
+  }
+}
+
 function ensureTray() {
   if (appTray) return appTray;
   const iconPath = path.join(__dirname, 'icon.png');
@@ -112,10 +156,7 @@ function ensureTray() {
       { type: 'separator' },
       {
         label: 'Quit STRIKEVECTOR',
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        },
+        click: () => forceShutdownApp(),
       },
     ]),
   );
@@ -175,9 +216,22 @@ function stopGlobalInputWatcher() {
     globalInputProc = null;
     globalInputStdoutBuf = '';
     try {
+      proc.stdout?.removeAllListeners();
+      proc.stdout?.destroy();
+    } catch {
+      // Ignore pipe teardown errors
+    }
+    try {
       proc.kill();
     } catch {
       // Ignore already-exited helper
+    }
+    if (typeof proc.unref === 'function') {
+      try {
+        proc.unref();
+      } catch {
+        // Ignore
+      }
     }
   }
 }
@@ -690,6 +744,9 @@ function createMainWindow() {
     if (mainWindow === win) {
       mainWindow = null;
     }
+    if (!isRecreatingWindow && !isQuitting) {
+      forceShutdownApp();
+    }
   });
 }
 
@@ -789,45 +846,54 @@ function registerIpcHandlers() {
   ipcMain.handle('bongo:reset-pet-pos', () => resetBongoPetPosition());
 }
 
-app.on('second-instance', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
-});
+if (gotSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (isQuitting) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      return;
+    }
+    if (bongoWindow && !bongoWindow.isDestroyed() && bongoWindow.isVisible()) {
+      restoreMainWindowFromBongo('menu');
+      return;
+    }
+    createMainWindow();
+  });
 
-app.on('before-quit', () => {
-  isQuitting = true;
-  stopGlobalInputWatcher();
-  if (appTray) {
-    appTray.destroy();
-    appTray = null;
-  }
-});
+  app.on('before-quit', () => {
+    isQuitting = true;
+    teardownAppResources();
+  });
 
-app.whenReady().then(() => {
-  displaySettings = loadDisplaySettings();
-  const bounds = getDesktopBounds();
-  lastWindowedResolution =
-    displaySettings.resolution !== 'desktop'
-      ? displaySettings.resolution
-      : pickDefaultWindowedResolution(bounds);
+  app.on('will-quit', () => {
+    teardownAppResources();
+  });
 
-  registerIpcHandlers();
-  createMainWindow();
+  app.whenReady().then(() => {
+    displaySettings = loadDisplaySettings();
+    const bounds = getDesktopBounds();
+    lastWindowedResolution =
+      displaySettings.resolution !== 'desktop'
+        ? displaySettings.resolution
+        : pickDefaultWindowedResolution(bounds);
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+    registerIpcHandlers();
+    createMainWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow();
+      }
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (isRecreatingWindow) return;
+    if (appTray && !isQuitting && mainWindow && !mainWindow.isDestroyed()) return;
+    if (process.platform !== 'darwin') {
+      forceShutdownApp();
     }
   });
-});
-
-app.on('window-all-closed', () => {
-  if (isRecreatingWindow) return;
-  if (appTray && !isQuitting) return;
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+}

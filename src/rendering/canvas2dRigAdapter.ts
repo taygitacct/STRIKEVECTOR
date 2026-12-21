@@ -7,6 +7,7 @@ import {
   type StickAppearance,
 } from '../game/rig';
 import type { FighterAction } from '../game/types';
+import { drawBespokeBossSprite, hasBespokeBossSprite } from './bespokeBossSprite';
 
 type ColorInput = number | string | undefined | null;
 
@@ -272,6 +273,8 @@ export function buildBossRigAppearance(
     reducedFlashing,
     southParkSpec: entry.southParkSpec,
     themedSpec: entry.universeSpec,
+    bespokeBossId: hasBespokeBossSprite(entry.id) ? entry.id : undefined,
+    bespokeBossScale: targetEffectiveScale,
   };
 }
 
@@ -464,11 +467,13 @@ export interface DrawRigToCanvasOptions {
   isBlocking?: boolean;
   isWindup?: boolean;
   glowAlpha?: number;
+  /** Set true to force the procedural stick/cutout rig instead of a bespoke pixel sprite. */
+  preferRig?: boolean;
 }
 
 /**
- * Draws the exact in-game boss or player rig onto a Canvas2D context using
- * `updateRigAndDraw` from `src/game/rig.ts`.
+ * Draws a boss's bespoke pixel sprite when available (unless `preferRig` is set),
+ * falling back cleanly to the exact in-game rig via `updateRigAndDraw`.
  * South Park cutouts render strictly matte (zero additive glow).
  */
 export function drawRigToCanvas(
@@ -476,6 +481,27 @@ export function drawRigToCanvas(
   opts: DrawRigToCanvasOptions,
 ): void {
   const isPaperCutout = Boolean(opts.appearance.southParkSpec);
+
+  if (!opts.preferRig && opts.appearance.bespokeBossId) {
+    const drewSprite = drawBespokeBossSprite(ctx, {
+      bossId: opts.appearance.bespokeBossId,
+      x: opts.x,
+      y: opts.y,
+      facing: opts.facing,
+      scale: opts.appearance.bespokeBossScale ?? opts.appearance.scale,
+      time: opts.time,
+      action: opts.action,
+      actionProgress: opts.actionProgress,
+      runPhase: opts.runPhase,
+      vy: opts.vy,
+      isWindup: opts.isWindup,
+      flashWhite: opts.flashWhite,
+      isPaperCutout,
+      reducedFlashing: opts.appearance.reducedFlashing,
+    });
+    if (drewSprite) return;
+  }
+
   const glowAlpha = isPaperCutout ? 0 : (opts.glowAlpha ?? 0.36);
 
   ctx.save();

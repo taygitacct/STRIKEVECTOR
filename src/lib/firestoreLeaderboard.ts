@@ -173,6 +173,7 @@ export async function submitRunToFirestore(
     | 'finalDamage'
     | 'finalMaxHp'
     | 'finalArmorPct'
+    | 'cheatsEnabled'
   >,
 ): Promise<{ runId: number; profile: PlayerProfile }> {
   await auth.authStateReady();
@@ -241,6 +242,7 @@ export async function submitRunToFirestore(
     finalMaxHp: run.finalMaxHp,
     finalArmorPct: run.finalArmorPct,
     verified: true,
+    ...(run.cheatsEnabled ? { cheatsEnabled: true } : {}),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -343,6 +345,7 @@ export async function fetchFirestoreLeaderboard(
       waveOrStage: Number(d.waveOrStage ?? 1),
       level: Number(d.level ?? 1),
       createdAt: timestampToIso(d.createdAt),
+      cheatsEnabled: d.cheatsEnabled === true,
     };
   });
 

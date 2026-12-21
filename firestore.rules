@@ -151,6 +151,7 @@ service cloud.firestore {
           'finalMaxHp',
           'finalArmorPct',
           'verified',
+          'cheatsEnabled',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -170,10 +171,13 @@ service cloud.firestore {
         isBoundedInt(data.finalArmorPct, 0, 95) &&
         data.verified is bool &&
         data.verified == true &&
-        data.kills <= data.elapsedSeconds * 8 + 12 &&
-        data.score <= data.kills * 18000 + data.waveOrStage * 6000 + 2500 &&
-        data.maxCombo <= data.kills * 45 + 60 &&
-        data.waveOrStage <= (data.elapsedSeconds / 3) + 4 &&
+        (!('cheatsEnabled' in data) || data.cheatsEnabled is bool) &&
+        (('cheatsEnabled' in data && data.cheatsEnabled == true) || (
+          data.kills <= data.elapsedSeconds * 8 + 12 &&
+          data.score <= data.kills * 18000 + data.waveOrStage * 6000 + 2500 &&
+          data.maxCombo <= data.kills * 45 + 60 &&
+          data.waveOrStage <= (data.elapsedSeconds / 3) + 4
+        )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -192,6 +196,7 @@ service cloud.firestore {
         data.finalMaxHp == oldData.finalMaxHp &&
         data.finalArmorPct == oldData.finalArmorPct &&
         data.verified == oldData.verified &&
+        (!('cheatsEnabled' in oldData) || data.cheatsEnabled == oldData.cheatsEnabled) &&
         data.createdAt == oldData.createdAt &&
         data.updatedAt == request.time;
     }

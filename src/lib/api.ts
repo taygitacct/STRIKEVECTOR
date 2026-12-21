@@ -141,6 +141,7 @@ export async function submitRunToLeaderboard(
     | 'finalDamage'
     | 'finalMaxHp'
     | 'finalArmorPct'
+    | 'cheatsEnabled'
   >,
 ): Promise<{ runId: number; profile: PlayerProfile }> {
   if (useFirestoreBackend()) {
@@ -162,6 +163,7 @@ export async function submitRunToLeaderboard(
       finalDamage: summary.finalDamage,
       finalMaxHp: summary.finalMaxHp,
       finalArmorPct: summary.finalArmorPct,
+      cheatsEnabled: Boolean(summary.cheatsEnabled),
     }),
   });
   if (!res.ok) {

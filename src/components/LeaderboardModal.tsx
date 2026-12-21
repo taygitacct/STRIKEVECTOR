@@ -971,7 +971,17 @@ export function LeaderboardModal({
                             {entry.nickname}
                           </td>
                           <td className="py-3 pr-3 text-xs text-slate-400">
-                            {formatModeLabel(entry.mode)}
+                            <span className="inline-flex items-center gap-1.5 flex-wrap">
+                              <span>{formatModeLabel(entry.mode)}</span>
+                              {entry.cheatsEnabled && (
+                                <span
+                                  title="Cheats were enabled during this run"
+                                  className="font-mono-num text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300"
+                                >
+                                  Cheat
+                                </span>
+                              )}
+                            </span>
                           </td>
 
                           {isCareerTab ? (
@@ -1782,16 +1792,26 @@ export function LeaderboardModal({
                               #{rank}
                             </td>
                             <td className="py-3 pr-3 text-xs text-slate-300">
-                              {isMegaSonicTab ? (
-                                <span
-                                  className="font-semibold"
-                                  style={{ color: diffCfg.accentHex }}
-                                >
-                                  {diffCfg.label}
-                                </span>
-                              ) : (
-                                formatModeLabel(entry.mode, entry.playerCount)
-                              )}
+                              <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                {isMegaSonicTab ? (
+                                  <span
+                                    className="font-semibold"
+                                    style={{ color: diffCfg.accentHex }}
+                                  >
+                                    {diffCfg.label}
+                                  </span>
+                                ) : (
+                                  <span>{formatModeLabel(entry.mode, entry.playerCount)}</span>
+                                )}
+                                {entry.cheatsEnabled && (
+                                  <span
+                                    title="Cheats were enabled during this run"
+                                    className="font-mono-num text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300"
+                                  >
+                                    Cheat
+                                  </span>
+                                )}
+                              </span>
                             </td>
 
                             {isMegaSonicTab ? (

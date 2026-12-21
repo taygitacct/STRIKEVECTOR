@@ -90,6 +90,11 @@ import { recordDailyCombatStats } from './dailyChallenges';
 import { getBossThemeTrack } from './musicTracks';
 import { numberToHex } from './mmtm';
 import {
+  DEFAULT_CHEAT_FLAGS,
+  getActiveCheatCount,
+  type CheatFlags,
+} from './cheats';
+import {
   PERK_DATABASE,
   rollDraftChoices,
   rollSoulsDraftChoices,
@@ -168,6 +173,10 @@ import {
   tryLoadEntityAtlas,
 } from '../rendering/entityAtlasRegistry';
 import { SyncedAnimatedSprite } from '../rendering/SyncedAnimatedSprite';
+import {
+  getBespokeBossPixiFrames,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 import {
   computePlayerPowerScore,
   getTransformSpecByTier,
@@ -566,6 +575,8 @@ export class StickFighterEngine {
   // Simulation state
   private mmtmEnabled = false;
   private reducedFlashing = false;
+  private cheatFlags: CheatFlags = { ...DEFAULT_CHEAT_FLAGS };
+  private runUsedCheats = false;
   private difficulty: DifficultyId = 'easy';
   private darkSoulsControls: DarkSoulsControlsConfig = { ...DEFAULT_DARK_SOULS_CONTROLS };
   private bossCounter = 0;
@@ -619,6 +630,12 @@ export class StickFighterEngine {
     sprite: SyncedAnimatedSprite;
   } | null = null;
   private bakedBossAtlasProbedIds = new Set<string>();
+  private bespokeBossSprite: {
+    entityId: number;
+    bossId: string;
+    albedo: Sprite;
+    occluder: Sprite;
+  } | null = null;
   private digitalRainColumns: {
     x: number;
     y: number;
@@ -811,6 +828,17 @@ export class StickFighterEngine {
     this.mmtmMode = mode;
     this.mmtmOverlayOpacity = overlayOpacity;
     this.mmtmSprite.visible = !this.reducedFlashing && enabled && Boolean(this.mmtmCanvas);
+  }
+
+  public setCheatFlags(flags: CheatFlags): void {
+    this.cheatFlags = { ...flags };
+    if (getActiveCheatCount(flags) > 0 && this.gameState === 'PLAYING') {
+      this.runUsedCheats = true;
+    }
+  }
+
+  private areCombatCheatsActive(): boolean {
+    return !this.isOnlineMode && this.mode !== 'pvp';
   }
 
   public setReducedFlashing(enabled: boolean): void {
@@ -1289,12 +1317,23 @@ export class StickFighterEngine {
     }
   }
 
+  private disposeBespokeBossSprite(): void {
+    if (this.bespokeBossSprite) {
+      this.bespokeBossSprite.albedo.removeFromParent();
+      this.bespokeBossSprite.albedo.destroy();
+      this.bespokeBossSprite.occluder.removeFromParent();
+      this.bespokeBossSprite.occluder.destroy();
+      this.bespokeBossSprite = null;
+    }
+  }
+
   private disposeBakedBossAtlas(): void {
     this.bakedBossAtlasEntityId = null;
     if (this.bakedBossAtlasSprite) {
       this.bakedBossAtlasSprite.sprite.destroy();
       this.bakedBossAtlasSprite = null;
     }
+    this.disposeBespokeBossSprite();
   }
 
   private syncBakedBossAtlas(isSp: boolean): void {
@@ -1302,28 +1341,89 @@ export class StickFighterEngine {
       this.gameState === 'PLAYING' || this.gameState === 'PAUSED'
         ? this.enemies.find((e) => e.archetype === 'boss') ?? null
         : null;
-    if (!boss || isSp || this.finale3DRenderedBossEntityId === boss.id) {
+    if (!boss || this.finale3DRenderedBossEntityId === boss.id) {
       this.disposeBakedBossAtlas();
       return;
     }
-    const atlasId = matchFlagshipAtlasIdForBoss(
-      boss.catalogBossId ?? boss.bossProfile?.id ?? boss.themedSpec?.id ?? '',
-      boss.name,
-    );
-    if (!atlasId) {
-      this.disposeBakedBossAtlas();
-      return;
-    }
-    if (!this.bakedBossAtlasProbedIds.has(atlasId)) {
+    const rawBossId = boss.catalogBossId ?? boss.bossProfile?.id ?? boss.themedSpec?.id ?? '';
+    const atlasId = isSp ? null : matchFlagshipAtlasIdForBoss(rawBossId, boss.name);
+    if (atlasId && !this.bakedBossAtlasProbedIds.has(atlasId)) {
       this.bakedBossAtlasProbedIds.add(atlasId);
       void tryLoadEntityAtlas(atlasId);
     }
-    const bundle = getCachedEntityAtlas(atlasId);
-    const spec = getEntityAtlasSpec(atlasId);
-    if (!bundle || !spec) {
-      this.disposeBakedBossAtlas();
+    const bundle = atlasId ? getCachedEntityAtlas(atlasId) : null;
+    const spec = atlasId ? getEntityAtlasSpec(atlasId) : null;
+
+    // Fallback tier: 193 bespoke pixel sprites rasterized directly to crisp PixiJS textures
+    if (!atlasId || !bundle || !spec) {
+      if (this.bakedBossAtlasSprite) {
+        this.bakedBossAtlasSprite.sprite.destroy();
+        this.bakedBossAtlasSprite = null;
+      }
+      if (!rawBossId || !hasBespokeBossSprite(rawBossId)) {
+        this.disposeBespokeBossSprite();
+        this.bakedBossAtlasEntityId = null;
+        return;
+      }
+      const pixiFrames = getBespokeBossPixiFrames(rawBossId);
+      if (!pixiFrames) {
+        this.disposeBespokeBossSprite();
+        this.bakedBossAtlasEntityId = null;
+        return;
+      }
+      if (
+        !this.bespokeBossSprite ||
+        this.bespokeBossSprite.entityId !== boss.id ||
+        this.bespokeBossSprite.bossId !== rawBossId
+      ) {
+        this.disposeBespokeBossSprite();
+        const albedo = new Sprite(pixiFrames.frames[0]);
+        albedo.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
+        const occluder = new Sprite(pixiFrames.occluderFrames[0]);
+        occluder.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
+        this.renderLayers.albedoContainer.addChild(albedo);
+        this.renderLayers.emissiveOccluderContainer.addChild(occluder);
+        this.bespokeBossSprite = { entityId: boss.id, bossId: rawBossId, albedo, occluder };
+      }
+
+      const frameIdx = Math.floor(this.worldTime * 2.4) % 2;
+      const { albedo, occluder } = this.bespokeBossSprite;
+      albedo.texture = pixiFrames.frames[frameIdx];
+      occluder.texture = pixiFrames.occluderFrames[frameIdx];
+
+      const isAttacking =
+        boss.action === 'light1' ||
+        boss.action === 'light2' ||
+        boss.action === 'light3' ||
+        boss.action === 'heavy' ||
+        boss.action === 'airSlam' ||
+        boss.action === 'special' ||
+        boss.action === 'riposte';
+      const isWindup = boss.action === 'windup';
+      const isMoving = Math.abs(boss.vx) > 20;
+      const hop = isMoving ? Math.abs(Math.sin(this.worldTime * 9)) * 6 : 0;
+      const baseS = Math.max(0.45, boss.scale * pixiFrames.baseScale);
+      const sx = isWindup ? baseS * 1.1 : isAttacking ? baseS * 1.14 : baseS;
+      const sy = isWindup ? baseS * 0.9 : isAttacking ? baseS * 0.92 : baseS;
+      const rot = isAttacking ? boss.facing * 0.12 : isWindup ? -boss.facing * 0.08 : boss.action === 'hitstun' || boss.action === 'staggered' ? -boss.facing * 0.16 : 0;
+      const lungeX = isAttacking ? boss.facing * 10 : isWindup ? -boss.facing * 4 : 0;
+
+      albedo.position.set(boss.x + lungeX, boss.y - hop);
+      albedo.scale.set(boss.facing * sx, sy);
+      albedo.rotation = rot;
+      albedo.tint = boss.flashWhiteTimer > 0 && !this.reducedFlashing ? 0xffffff : isSp ? 0xf8fafc : 0xffffff;
+      albedo.alpha = 1;
+
+      occluder.position.set(boss.x + lungeX, boss.y - hop);
+      occluder.scale.set(boss.facing * sx, sy);
+      occluder.rotation = rot;
+      occluder.alpha = isSp ? 0 : 1;
+
+      this.bakedBossAtlasEntityId = boss.id;
       return;
     }
+
+    this.disposeBespokeBossSprite();
 
     if (
       !this.bakedBossAtlasSprite ||
@@ -1740,6 +1840,7 @@ export class StickFighterEngine {
     this.comboTimer = 0;
     this.maxCombo = 0;
     this.activeMutators = options.mode === 'pvp' ? [] : [...(options.mutators ?? [])];
+    this.runUsedCheats = getActiveCheatCount(this.cheatFlags) > 0;
     this.evolvedSynergies = [];
     this.floorDecals = [];
     this.mirrorSpawnedThisWave = false;
@@ -5291,7 +5392,11 @@ export class StickFighterEngine {
       }
     }
 
-    if (this.mode === 'dark_souls' && p.staminaRegenDelay <= 0 && !isAttackAction(p.action) && p.action !== 'backstep' && p.action !== 'roll') {
+    const cheatsLive = this.areCombatCheatsActive();
+    if (cheatsLive && this.cheatFlags.infiniteEnergy) {
+      p.energy = p.maxEnergy;
+      p.stamina = p.maxStamina;
+    } else if (this.mode === 'dark_souls' && p.staminaRegenDelay <= 0 && !isAttackAction(p.action) && p.action !== 'backstep' && p.action !== 'roll') {
       const regenRate = p.blockHeld ? 16 : 38;
       p.stamina = Math.min(p.maxStamina, p.stamina + regenRate * dt);
     }
@@ -5304,11 +5409,12 @@ export class StickFighterEngine {
       p.hitstunTimer -= dt;
       p.action = 'hitstun';
       p.blockHeld = false;
-      this.applyPhysics(p, dt, false);
+      this.applyPhysics(p, dt, false, cheatsLive && this.cheatFlags.moonGravity ? 0.42 : 1);
       return;
     }
 
-    const moveSpeed = p.stats.getStat('moveSpeed') * (p.overdriveTimer > 0 ? 1.18 : 1.0);
+    const speedCheatMult = cheatsLive && this.cheatFlags.turboSpeed ? 1.5 : 1.0;
+    const moveSpeed = p.stats.getStat('moveSpeed') * (p.overdriveTimer > 0 ? 1.18 : 1.0) * speedCheatMult;
     const atkSpeed = Math.max(0.5, p.stats.getStat('attackSpeed') * (p.overdriveTimer > 0 ? 1.25 : 1.0));
 
     // Dark Souls auto-face lock-on convenience
@@ -5803,7 +5909,9 @@ export class StickFighterEngine {
     }
 
     const wasGrounded = p.grounded;
-    this.applyPhysics(p, dt, downHeld, p.lowGravityTimer > 0 ? 0.34 : 1);
+    const baseGravMult = p.lowGravityTimer > 0 ? 0.34 : 1;
+    const cheatGravMult = this.areCombatCheatsActive() && this.cheatFlags.moonGravity ? 0.42 : 1;
+    this.applyPhysics(p, dt, downHeld, Math.min(baseGravMult, cheatGravMult));
     if (!wasGrounded && p.grounded) {
       this.audio.playLand();
       this.emitDust(p.x, p.y, 1);
@@ -6514,7 +6622,11 @@ export class StickFighterEngine {
     const { damage: rawDmg, isCrit, isOvercrit } = attacker.stats.rollCrit(move.damageMult);
     const isElite = e.archetype === 'brute' || e.archetype === 'boss';
     const eliteMult = isElite ? attacker.stats.getStat('eliteDamage') : 1;
-    const damage = Math.max(1, Math.round(rawDmg * eliteMult));
+    const baseDamage = Math.max(1, Math.round(rawDmg * eliteMult));
+    const damage =
+      this.areCombatCheatsActive() && this.cheatFlags.oneHitKo
+        ? Math.max(e.maxHp, baseDamage * 100)
+        : baseDamage;
 
     e.hp -= damage;
     e.flashWhiteTimer = 0.085;
@@ -7500,6 +7612,7 @@ export class StickFighterEngine {
     attacker: EnemyEntity | null,
     knockbackX: number,
   ): void {
+    if (this.areCombatCheatsActive() && this.cheatFlags.godMode) return;
     if (p.invulnTimer > 0 || p.downed || this.gameState !== 'PLAYING') return;
 
     // Perfect Parry
@@ -7701,6 +7814,7 @@ export class StickFighterEngine {
       soulsCollected: this.soulsCollected,
       flasksUsed: this.flasksUsed,
       southParkBoy: this.mode === 'south_park' ? this.southParkBoy : undefined,
+      cheatsEnabled: this.runUsedCheats || getActiveCheatCount(this.cheatFlags) > 0 ? true : undefined,
     };
 
     const { isNewBestScore, isNewBestProgress } = commitRunRecords(baseSummary);
@@ -7807,7 +7921,11 @@ export class StickFighterEngine {
             }
             const critRoll = Math.random() < owner.stats.getStat('critChance');
             const critMult = critRoll ? owner.stats.getStat('critDamage') : 1;
-            const dealt = Math.max(1, Math.round(proj.damage * critMult));
+            const baseDealt = Math.max(1, Math.round(proj.damage * critMult));
+            const dealt =
+              this.areCombatCheatsActive() && this.cheatFlags.oneHitKo
+                ? Math.max(e.maxHp, baseDealt * 100)
+                : baseDealt;
             e.hp -= dealt;
             e.flashWhiteTimer = 0.08;
             e.lastAttackerSlot = owner.slot;

@@ -10,16 +10,24 @@ import {
   createSettledRig,
   drawRigToCanvas,
 } from '../rendering/canvas2dRigAdapter';
+import {
+  drawBespokeBossSprite,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 
 interface BossGalleryPortraitProps {
   entry: BossCatalogEntry;
   className?: string;
   /** Subtle live breathing animation & higher resolution for enlarged inspection view */
   enlarged?: boolean;
-  /** Defaults to rendering the actual in-game boss asset directly in the picture frame */
-  displayMode?: 'asset' | 'painting';
+  /** Renders the bespoke pixel sprite, procedural in-game rig, or commissioned oil painting */
+  displayMode?: 'asset' | 'sprite' | 'painting';
   /** Active combat pose shown by the live in-game rig (defaults to 'idle') */
   pose?: GalleryPoseId;
+  /** Optional back-view toggle when displayMode="sprite" */
+  spriteBack?: boolean;
+  /** Optional shiny-palette toggle when displayMode="sprite" */
+  spriteShiny?: boolean;
   /** Exposes the rendered canvas or oil-painting image element for trading-card PNG export */
   onMediaRef?: (el: HTMLCanvasElement | HTMLImageElement | null) => void;
 }
@@ -313,6 +321,8 @@ export function BossGalleryPortrait({
   enlarged = false,
   displayMode = 'asset',
   pose = 'idle',
+  spriteBack = false,
+  spriteShiny = false,
   onMediaRef,
 }: BossGalleryPortraitProps) {
   const painting = getBossPortraitPainting(entry.id);
@@ -331,6 +341,7 @@ export function BossGalleryPortrait({
 
   const seed = useMemo(() => hashSeed(entry.id + ':' + entry.name), [entry.id, entry.name]);
   const showPainting = displayMode === 'painting' && Boolean(painting) && !imgFailed;
+  const showSprite = displayMode === 'sprite' && hasBespokeBossSprite(entry.id);
 
   useEffect(() => {
     if (!onMediaRef) return;
@@ -369,21 +380,38 @@ export function BossGalleryPortrait({
       ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
       ctx.clearRect(0, 0, W, H);
       drawFrameBackdrop(ctx, W, H, entry, seed, isPaperCutout);
-      drawRigToCanvas(ctx, {
-        rig,
-        x: feetX,
-        y: feetY,
-        facing: 1,
-        action: frame.action,
-        actionProgress: frame.actionProgress,
-        runPhase: frame.runPhase,
-        vy: 0,
-        time: timeSec,
-        dt,
-        appearance,
-        isWindup: frame.isWindup,
-        glowAlpha: glowBase,
-      });
+      if (showSprite) {
+        drawBespokeBossSprite(ctx, {
+          bossId: entry.id,
+          x: feetX,
+          y: 316,
+          facing: 1,
+          scale: 1,
+          rawSpriteScale: enlarged ? 3.55 : 3.25,
+          time: timeSec,
+          isBack: spriteBack,
+          shiny: spriteShiny,
+          isPaperCutout,
+          staticPose: true,
+        });
+      } else {
+        drawRigToCanvas(ctx, {
+          rig,
+          x: feetX,
+          y: feetY,
+          facing: 1,
+          action: frame.action,
+          actionProgress: frame.actionProgress,
+          runPhase: frame.runPhase,
+          vy: 0,
+          time: timeSec,
+          dt,
+          appearance,
+          isWindup: frame.isWindup,
+          glowAlpha: glowBase,
+          preferRig: true,
+        });
+      }
       drawFrameChrome(ctx, W, H, entry, isPaperCutout);
       ctx.restore();
     };
@@ -407,7 +435,7 @@ export function BossGalleryPortrait({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [entry, seed, enlarged, showPainting]);
+  }, [entry, seed, enlarged, showPainting, showSprite, spriteBack, spriteShiny]);
 
   if (showPainting && painting) {
     return (

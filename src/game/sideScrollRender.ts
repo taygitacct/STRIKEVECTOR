@@ -10,6 +10,10 @@ import {
   type StageLayout,
 } from './sideScrollLogic';
 import { getTransformSpecByTier } from './transformations';
+import {
+  drawBespokeBossSprite,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 
 export interface RenderSlime {
   x: number;
@@ -550,6 +554,33 @@ function drawBoss(ctx: CanvasRenderingContext2D, b: RenderBoss, stage: MegaSonic
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
+  }
+
+  // Use bespoke high-detail pixel sprite when available (193 bosses!)
+  if (hasBespokeBossSprite(stage.boss.id)) {
+    const bossAction =
+      b.hitFlash > 0
+        ? 'hitstun'
+        : b.state === 'dash_windup'
+          ? 'windup'
+          : b.state === 'dash'
+            ? 'dash'
+            : 'idle';
+    drawBespokeBossSprite(ctx, {
+      bossId: stage.boss.id,
+      x: 0,
+      y: 0,
+      facing: b.facing,
+      scale: 1.5,
+      time,
+      action: bossAction,
+      isWindup: b.state === 'dash_windup',
+      flashWhite: b.hitFlash > 0,
+      isPaperCutout: Boolean(stage.boss.southParkSpec),
+      glowColorHex: b.accentHex,
+    });
+    ctx.restore();
+    return;
   }
 
   ctx.save();

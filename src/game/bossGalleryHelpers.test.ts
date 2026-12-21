@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BOSS_PAGE_SIZE,
   GALLERY_POSES,
+  buildPaginationTokens,
   computePoseFrameState,
   getGalleryComparePairs,
   getGalleryRepLabel,
   mapGalleryPoseTo3DClip,
+  paginateItems,
   sanitizeExportFilename,
   wrapCardLines,
 } from './bossGalleryHelpers.ts';
@@ -83,8 +86,28 @@ test('getGalleryComparePairs covers 2-way and 3-way boss exhibits accurately', (
   );
 
   assert.equal(getGalleryRepLabel('asset'), 'In-Game Rig');
+  assert.equal(getGalleryRepLabel('sprite'), 'Bespoke Sprite');
   assert.equal(getGalleryRepLabel('painting'), 'Oil Painting');
   assert.equal(getGalleryRepLabel('3d'), '3D / .GLB');
+
+  const spriteOnly = getGalleryComparePairs(false, false, true);
+  assert.deepEqual(
+    spriteOnly.map((p) => [p.left, p.right]),
+    [['sprite', 'asset']],
+  );
+
+  const allFour = getGalleryComparePairs(true, true, true);
+  assert.deepEqual(
+    allFour.map((p) => [p.left, p.right]),
+    [
+      ['sprite', 'asset'],
+      ['sprite', 'painting'],
+      ['sprite', '3d'],
+      ['asset', 'painting'],
+      ['asset', '3d'],
+      ['painting', '3d'],
+    ],
+  );
 });
 
 test('sanitizeExportFilename and wrapCardLines format trading cards safely', () => {
@@ -100,3 +123,54 @@ test('sanitizeExportFilename and wrapCardLines format trading cards safely', () 
   assert.ok(lines[1].endsWith('…'));
   assert.deepEqual(wrapCardLines('', 30, 3), []);
 });
+
+test('paginateItems slices at BOSS_PAGE_SIZE (8) and clamps out-of-range pages', () => {
+  assert.equal(BOSS_PAGE_SIZE, 8);
+
+  const empty = paginateItems([], 1);
+  assert.deepEqual(empty, {
+    items: [],
+    page: 1,
+    totalPages: 1,
+    totalItems: 0,
+    startIndex: 0,
+    endIndex: 0,
+  });
+
+  const exact = Array.from({ length: 16 }, (_, i) => i + 1);
+  const exactP1 = paginateItems(exact, 1);
+  assert.equal(exactP1.page, 1);
+  assert.equal(exactP1.totalPages, 2);
+  assert.equal(exactP1.startIndex, 1);
+  assert.equal(exactP1.endIndex, 8);
+  assert.deepEqual(exactP1.items, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+  const exactP2 = paginateItems(exact, 2);
+  assert.equal(exactP2.startIndex, 9);
+  assert.equal(exactP2.endIndex, 16);
+  assert.deepEqual(exactP2.items, [9, 10, 11, 12, 13, 14, 15, 16]);
+
+  const partial = Array.from({ length: 19 }, (_, i) => i + 1);
+  const last = paginateItems(partial, 999);
+  assert.equal(last.page, 3);
+  assert.equal(last.totalPages, 3);
+  assert.equal(last.startIndex, 17);
+  assert.equal(last.endIndex, 19);
+  assert.deepEqual(last.items, [17, 18, 19]);
+
+  const clampedLow = paginateItems(partial, -3);
+  assert.equal(clampedLow.page, 1);
+  assert.equal(clampedLow.startIndex, 1);
+  assert.equal(clampedLow.endIndex, 8);
+  assert.equal(paginateItems(partial, 0).page, 1);
+  assert.equal(paginateItems(partial, Number.NaN).page, 1);
+});
+
+test('buildPaginationTokens renders compact windows with ellipses when needed', () => {
+  assert.deepEqual(buildPaginationTokens(1, 1), [1]);
+  assert.deepEqual(buildPaginationTokens(3, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(buildPaginationTokens(1, 12), [1, 2, 'ellipsis', 12]);
+  assert.deepEqual(buildPaginationTokens(6, 12), [1, 'ellipsis', 5, 6, 7, 'ellipsis', 12]);
+  assert.deepEqual(buildPaginationTokens(12, 12), [1, 'ellipsis', 11, 12]);
+});
+

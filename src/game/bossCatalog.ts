@@ -457,6 +457,54 @@ export function recordMenuEasterEggFound(id: MenuEasterEggId): BossCompendiumSta
   return nextState;
 }
 
+export function getRawBossCompendiumJson(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function unlockAllCatalogBosses(): BossCompendiumState {
+  const current = loadBossCompendium();
+  const now = new Date().toISOString();
+  const defeated: Record<string, BossKillRecord> = { ...current.defeated };
+  for (const entry of BOSS_CATALOG) {
+    if (entry.kind === 'easter_egg') continue;
+    const prev = defeated[entry.id];
+    const nextModes: Partial<Record<BossGameModeCategory, number>> = { ...(prev?.modes ?? {}) };
+    for (const mode of entry.modes) {
+      nextModes[mode] = Math.max(1, nextModes[mode] ?? 0);
+    }
+    defeated[entry.id] = {
+      kills: Math.max(1, prev?.kills ?? 0),
+      modes: nextModes,
+      firstDefeatedAt: prev?.firstDefeatedAt ?? now,
+      lastDefeatedAt: prev?.lastDefeatedAt ?? now,
+    };
+  }
+  const nextState: BossCompendiumState = {
+    selectedAvatarBossId: current.selectedAvatarBossId,
+    defeated,
+    menuEasterEggs: Array.from(new Set([...(current.menuEasterEggs ?? []), ...MENU_EASTER_EGG_IDS])),
+  };
+  saveBossCompendium(nextState);
+  return nextState;
+}
+
+export function restoreBossCompendiumSnapshot(rawJson: string | null): BossCompendiumState {
+  try {
+    if (rawJson) {
+      window.localStorage.setItem(STORAGE_KEY, rawJson);
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return loadBossCompendium();
+}
+
 export interface ModeBossSlot {
   slotIndex: number;
   unlockedInMode: boolean;
