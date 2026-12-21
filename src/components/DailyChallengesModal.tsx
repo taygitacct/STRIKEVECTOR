@@ -14,6 +14,7 @@ import {
   loadSeededRecords,
   type SeededChallengeSpec,
 } from '../game/seededChallenges';
+import { DOCK_ACCENTS } from '../game/menuColorSystem';
 
 interface DailyChallengesModalProps {
   open: boolean;
@@ -149,7 +150,7 @@ export function DailyChallengesModal({
       label: "Today's Challenges",
       subtitle: 'Complete goals to roll multipliers',
       icon: Calendar,
-      accent: '#fbbf24',
+      accent: DOCK_ACCENTS.daily.hex,
       countLabel: `${completedTodayCount}/${state.todayChallenges.length}`,
       countTone: allTodayComplete ? 'text-emerald-300' : 'text-slate-400',
     },
@@ -182,16 +183,19 @@ export function DailyChallengesModal({
       role="dialog"
       aria-modal="true"
       aria-label="Daily Challenges and Point Bank"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-emerald-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
         {/* Switch-style Top Bar */}
-        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          style={DOCK_ACCENTS.daily.modalHeaderStyle}
+        >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-amber-300">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${DOCK_ACCENTS.daily.modalBadgeClass}`}>
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="min-w-0">

@@ -1,6 +1,5 @@
 import {
   Crown,
-  Gamepad2,
   Play,
   RotateCcw,
   Shield,
@@ -27,6 +26,15 @@ import {
   resolveBodyGameState,
   resolveModeEscapeAction,
 } from '../game/modeShellChrome';
+import {
+  BRAWL_INPUT_BUFFER_SEC,
+  createBrawlBufferedQueue,
+  decayBrawlBufferedQueue,
+  hasActiveDomDialog,
+  isEditableKeyboardTarget,
+  resetBrawlBufferedQueue,
+  type BrawlBufferedQueue,
+} from '../game/inputBuffer';
 import {
   BRAWL_ARCHETYPE_LIST,
   BRAWL_ARCHETYPES,
@@ -115,8 +123,9 @@ export function VectorBrawlShell({
   const [hudFighters, setHudFighters] = useState<HudFighterSnap[]>([]);
   const [timeRemaining, setTimeRemaining] = useState<number>(0);
   const [winnerSlot, setWinnerSlot] = useState<number | null>(null);
-  const [showControls, setShowControls] = useState<boolean>(false);
   const [calmShake, setCalmShake] = useState<boolean>(false);
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
 
   const bossRoster = useMemo<PlayableBossSpec[]>(() => getPlayableBossRoster(), [phase]);
   const bossSkinMap = useMemo<Map<string, PlayableBossSpec>>(
@@ -132,9 +141,9 @@ export function VectorBrawlShell({
     new FixedTimestepAccumulator({ fixedDt: 1 / 60, maxFrameDt: 0.12, maxStepsPerFrame: 8 }),
   );
   const keysRef = useRef<Set<string>>(new Set());
-  const queuedRef = useRef<Record<number, Partial<Record<'jump' | 'light' | 'heavy' | 'special' | 'dodge', boolean>>>>({
-    0: {},
-    1: {},
+  const queuedRef = useRef<Record<number, BrawlBufferedQueue>>({
+    0: createBrawlBufferedQueue(),
+    1: createBrawlBufferedQueue(),
   });
   const prevPadBtnsRef = useRef<Record<number, Record<number, boolean>>>({});
   const audioRef = useRef<AudioEngine | null>(audio);
@@ -151,8 +160,6 @@ export function VectorBrawlShell({
   pausedRef.current = paused;
   const exitConfirmRef = useRef(exitConfirmOpen);
   exitConfirmRef.current = exitConfirmOpen;
-  const showControlsRef = useRef(showControls);
-  showControlsRef.current = showControls;
   const savedMatchRef = useRef(false);
 
   const clock = useGameClockControl({
@@ -235,7 +242,8 @@ export function VectorBrawlShell({
       const st = createBrawlState(targetCfg);
       simRef.current = st;
       simClockRef.current.reset();
-      queuedRef.current = { 0: {}, 1: {} };
+      resetBrawlBufferedQueue(queuedRef.current[0]!);
+      resetBrawlBufferedQueue(queuedRef.current[1]!);
       setWinnerSlot(null);
       setTimeRemaining(st.timeRemaining);
       setHudFighters(buildHudSnap(st));
@@ -323,60 +331,71 @@ export function VectorBrawlShell({
     return () => window.clearTimeout(id);
   }, [demoMode, phase, buildDemoConfig, startMatch]);
 
-  // Keyboard listeners.
+  // Keyboard listeners (capture-phase with editable/dialog guards & visibilitychange clearing).
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
+      if (isEditableKeyboardTarget(e.target)) return;
       if (e.code === 'Escape') {
+        if (hasActiveDomDialog()) return;
         e.preventDefault();
         if (phaseRef.current === 'playing') {
           const action = resolveModeEscapeAction({
-            hasNestedOverlay: showControlsRef.current,
+            hasNestedOverlay: false,
             exitConfirmOpen: exitConfirmRef.current,
             paused: pausedRef.current,
             isRunActive: true,
             demoMode,
           });
-          if (action === 'close_nested') setShowControls(false);
-          else if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+          if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
           else if (action === 'resume') setPaused(false);
           else if (action === 'pause') setPaused(true);
           else onExitToMenu();
-        } else if (showControlsRef.current) {
-          setShowControls(false);
         } else {
           onExitToMenu();
         }
         return;
       }
-      if (phaseRef.current !== 'playing' || pausedRef.current) return;
+      if (phaseRef.current !== 'playing' || pausedRef.current || hasActiveDomDialog()) return;
       const gameKeys = new Set([
         'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'ShiftLeft', 'Space',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyJ', 'KeyK', 'KeyL', 'Comma', 'Period', 'Slash', 'Semicolon', 'ShiftRight',
       ]);
       if (gameKeys.has(e.code)) e.preventDefault();
       if (!e.repeat) {
-        if (e.code === 'KeyW' || e.code === 'Space') queuedRef.current[0].jump = true;
-        if (e.code === 'KeyF') queuedRef.current[0].light = true;
-        if (e.code === 'KeyG') queuedRef.current[0].heavy = true;
-        if (e.code === 'KeyH') queuedRef.current[0].special = true;
-        if (e.code === 'KeyR' || e.code === 'ShiftLeft') queuedRef.current[0].dodge = true;
+        const q0 = queuedRef.current[0]!;
+        const q1 = queuedRef.current[1]!;
+        if (e.code === 'KeyW' || e.code === 'Space') q0.jump = BRAWL_INPUT_BUFFER_SEC.jump;
+        if (e.code === 'KeyF') q0.light = BRAWL_INPUT_BUFFER_SEC.light;
+        if (e.code === 'KeyG') q0.heavy = BRAWL_INPUT_BUFFER_SEC.heavy;
+        if (e.code === 'KeyH') q0.special = BRAWL_INPUT_BUFFER_SEC.special;
+        if (e.code === 'KeyR' || e.code === 'ShiftLeft') q0.dodge = BRAWL_INPUT_BUFFER_SEC.dodge;
 
-        if (e.code === 'ArrowUp') queuedRef.current[1].jump = true;
-        if (e.code === 'KeyJ' || e.code === 'Comma') queuedRef.current[1].light = true;
-        if (e.code === 'KeyK' || e.code === 'Period') queuedRef.current[1].heavy = true;
-        if (e.code === 'KeyL' || e.code === 'Slash') queuedRef.current[1].special = true;
-        if (e.code === 'Semicolon' || e.code === 'ShiftRight') queuedRef.current[1].dodge = true;
+        if (e.code === 'ArrowUp') q1.jump = BRAWL_INPUT_BUFFER_SEC.jump;
+        if (e.code === 'KeyJ' || e.code === 'Comma') q1.light = BRAWL_INPUT_BUFFER_SEC.light;
+        if (e.code === 'KeyK' || e.code === 'Period') q1.heavy = BRAWL_INPUT_BUFFER_SEC.heavy;
+        if (e.code === 'KeyL' || e.code === 'Slash') q1.special = BRAWL_INPUT_BUFFER_SEC.special;
+        if (e.code === 'Semicolon' || e.code === 'ShiftRight') q1.dodge = BRAWL_INPUT_BUFFER_SEC.dodge;
       }
       keysRef.current.add(e.code);
     };
     const onUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
     };
-    window.addEventListener('keydown', onDown);
-    window.addEventListener('keyup', onUp);
+    const clearHeldKeys = () => {
+      keysRef.current.clear();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearHeldKeys();
+    };
+    window.addEventListener('keydown', onDown, { capture: true });
+    window.addEventListener('keyup', onUp, { capture: true });
+    window.addEventListener('blur', clearHeldKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('keydown', onDown);
-      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('keydown', onDown, { capture: true });
+      window.removeEventListener('keyup', onUp, { capture: true });
+      window.removeEventListener('blur', clearHeldKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [demoMode, onExitToMenu]);
 
@@ -417,30 +436,31 @@ export function VectorBrawlShell({
       const keys = keysRef.current;
       const out: Partial<Record<number, BrawlInputFrame>> = {};
 
+      const q0 = queuedRef.current[0]!;
+      const q1 = queuedRef.current[1]!;
+
       // Keyboard P1.
       out[0] = {
         moveX: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
         moveY: (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0),
-        jumpPressed: Boolean(queuedRef.current[0].jump),
-        lightPressed: Boolean(queuedRef.current[0].light),
-        heavyPressed: Boolean(queuedRef.current[0].heavy),
-        specialPressed: Boolean(queuedRef.current[0].special),
+        jumpPressed: q0.jump > 0,
+        lightPressed: q0.light > 0,
+        heavyPressed: q0.heavy > 0,
+        specialPressed: q0.special > 0,
         shieldHeld: keys.has('ShiftLeft') || keys.has('KeyR'),
-        dodgePressed: Boolean(queuedRef.current[0].dodge),
+        dodgePressed: q0.dodge > 0,
       };
       // Keyboard P2.
       out[1] = {
         moveX: (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0),
         moveY: (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0),
-        jumpPressed: Boolean(queuedRef.current[1].jump),
-        lightPressed: Boolean(queuedRef.current[1].light),
-        heavyPressed: Boolean(queuedRef.current[1].heavy),
-        specialPressed: Boolean(queuedRef.current[1].special),
+        jumpPressed: q1.jump > 0,
+        lightPressed: q1.light > 0,
+        heavyPressed: q1.heavy > 0,
+        specialPressed: q1.special > 0,
         shieldHeld: keys.has('ShiftRight') || keys.has('Semicolon'),
-        dodgePressed: Boolean(queuedRef.current[1].dodge),
+        dodgePressed: q1.dodge > 0,
       };
-      queuedRef.current[0] = {};
-      queuedRef.current[1] = {};
 
       // Gamepad API overlay for slots 0–3 (honors saved controller profile).
       const dz = activePad.deadzone;
@@ -488,7 +508,54 @@ export function VectorBrawlShell({
           const steps = clockObj.step(rawDt * clock.speedRef.current);
 
           for (let stepIdx = 0; stepIdx < steps; stepIdx++) {
-            stepBrawlState(st, readInputs(), clockObj.fixedDt);
+            const frozen = st.hitstopTimer > 0 || st.phase !== 'playing';
+            const snaps = [0, 1].map((slot) => {
+              const f = st.fighters.find((ft) => ft.slot === slot);
+              return f
+                ? {
+                    grounded: f.grounded,
+                    coyote: f.coyoteTimer,
+                    airJumps: f.airJumpsLeft,
+                    hadAttack: Boolean(f.attack),
+                    dodgeTimer: f.dodgeTimer,
+                    respawnTimer: f.respawnPlatformTimer,
+                    locked: f.hitstunTimer > 0 || f.dodgeTimer > 0 || f.shieldBreakTimer > 0 || Boolean(f.attack),
+                  }
+                : null;
+            });
+            const frameInputs = readInputs();
+            stepBrawlState(st, frameInputs, clockObj.fixedDt);
+
+            for (const slot of [0, 1] as const) {
+              const q = queuedRef.current[slot]!;
+              const prev = snaps[slot];
+              const f = st.fighters.find((ft) => ft.slot === slot);
+              if (f && prev && !frozen) {
+                const droppedRespawn = prev.respawnTimer > 0 && f.respawnPlatformTimer <= 0;
+                if (
+                  droppedRespawn ||
+                  ((prev.grounded || prev.coyote > 0) && !f.grounded && f.vy < 0) ||
+                  f.airJumpsLeft < prev.airJumps
+                ) {
+                  q.jump = 0;
+                }
+                if (f.dodgeTimer > prev.dodgeTimer) {
+                  q.dodge = 0;
+                }
+                if (droppedRespawn || (!prev.hadAttack && f.attack)) {
+                  const kind = f.attack?.kind;
+                  if (kind && kind.startsWith('special')) q.special = 0;
+                  else if (kind && (kind.startsWith('heavy') || kind.startsWith('smash'))) q.heavy = 0;
+                  else if (kind) q.light = 0;
+                  else if (droppedRespawn) {
+                    q.light = 0;
+                    q.heavy = 0;
+                    q.special = 0;
+                  }
+                }
+              }
+              decayBrawlBufferedQueue(q, clockObj.fixedDt, Boolean(prev?.locked), frozen);
+            }
 
             if (a && !mutedRef.current && st.events.length > 0) {
               for (const ev of st.events) {
@@ -552,7 +619,7 @@ export function VectorBrawlShell({
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const { w, h } = sizeRef.current;
-          renderBrawlScene(ctx, st, w, h, calmShakeRef.current, bossSkinMapRef.current);
+          renderBrawlScene(ctx, st, w, h, calmShakeRef.current || reducedFlashingRef.current, bossSkinMapRef.current);
         }
       }
       if (!cancelled) rafId = requestAnimationFrame(frame);
@@ -618,38 +685,23 @@ export function VectorBrawlShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
-        onOpenHelp={() => setShowControls((v) => !v)}
-        helpLabel="Controls (Keyboard & Gamepad)"
+        helpModeId="vector_brawl"
+        accentHex="#22d3ee"
         extraRightSlot={
           <button
             type="button"
             onClick={() => setCalmShake((v) => !v)}
-            className={`hidden sm:inline-flex h-9 items-center rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
-              calmShake
+            className={`hidden sm:inline-flex h-9 items-center rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+              calmShake || reducedFlashing
                 ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
                 : 'border-slate-700/90 hover:border-slate-500 bg-slate-900/90 text-slate-300'
             }`}
-            title="Toggle camera shake intensity"
+            title={reducedFlashing ? 'Camera shake suppressed by Reduced Flashing' : 'Toggle camera shake intensity'}
           >
-            {calmShake ? 'Shake Off' : 'Shake On'}
+            {calmShake || reducedFlashing ? 'Shake Off' : 'Shake On'}
           </button>
         }
       />
-
-      {/* Controls popover */}
-      {showControls && (
-        <div className="fixed top-16 right-4 z-50 w-80 rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-xs space-y-2 shadow-2xl">
-          <div className="font-bold text-slate-100 flex items-center gap-1.5">
-            <Gamepad2 className="w-4 h-4 text-sky-400" /> Controls (Keyboard & P1–P4 Gamepad)
-          </div>
-          <div className="space-y-1 text-slate-300">
-            <div><strong className="text-sky-300">P1:</strong> WASD move · W/Space jump · F light · G smash/spike · H special (W+H recovery) · Shift/R shield/air-dodge</div>
-            <div><strong className="text-rose-300">P2:</strong> Arrows move · Up jump · J light · K smash/spike · L special (Up+L recovery) · RShift/; shield/air-dodge</div>
-            <div><strong className="text-amber-300">Gamepad (1–4P):</strong> Stick/D-pad · A jump · X light · B smash · Y special · LB/RB/LT/RT shield & air-dodge</div>
-          </div>
-          <p className="text-[11px] text-slate-400">Tip: Press <strong>Down + Smash</strong> in mid-air for a meteor <strong>SPIKE!</strong></p>
-        </div>
-      )}
 
       {/* Setup Screen */}
       {phase === 'setup' && (

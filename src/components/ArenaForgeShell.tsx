@@ -60,6 +60,7 @@ type DragState = {
 
 interface ArenaForgeShellProps {
   audio: AudioEngine | null;
+  reducedFlashing?: boolean;
   onPlayArena: (arena: ForgeArenaDef) => void;
   onClose: () => void;
 }
@@ -74,6 +75,7 @@ function snap10(n: number): number {
 
 export function ArenaForgeShell({
   audio,
+  reducedFlashing = false,
   onPlayArena,
   onClose,
 }: ArenaForgeShellProps) {
@@ -452,15 +454,17 @@ export function ArenaForgeShell({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-40 flex flex-col bg-[#080a0f] text-slate-100 select-none"
+      className={`fixed inset-0 z-40 flex flex-col bg-[#070a12] text-slate-100 select-none ${
+        reducedFlashing ? 'sv-reduced-motion' : ''
+      }`}
     >
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/95 px-4 py-2.5 backdrop-blur-md">
+      <header className="flex flex-wrap items-center justify-between gap-2 min-h-[48px] border-b border-slate-800/90 bg-[#070a12]/95 px-4 py-2 backdrop-blur-md">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 text-xs font-semibold text-slate-200 hover:border-amber-400/60 hover:text-amber-200 cursor-pointer"
+            className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 text-xs font-semibold text-slate-200 hover:border-amber-400/60 hover:text-amber-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back

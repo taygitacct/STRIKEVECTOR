@@ -109,52 +109,57 @@ export function ModeArtSlot({
       >
         {!failed && (
           <img
+            key={mode.id}
             src={src}
             alt=""
             referrerPolicy="no-referrer"
             onError={handleImgError}
-            className="h-full w-full object-cover opacity-55 transition-opacity duration-300"
+            className={`h-full w-full object-cover opacity-58 ${matte ? '' : 'sv-hero-fade-in'}`}
           />
         )}
 
-        {/* Ambient backdrop tint (matte in South Park mode) */}
+        {/* Dual-tone @property-interpolated ambient backdrop wash (strictly matte in South Park mode) */}
         <div
-          className="absolute inset-0 transition-colors duration-300"
-          style={
-            matte
-              ? { backgroundColor: '#171f2b' }
-              : {
-                  backgroundImage: `radial-gradient(62% 70% at 78% 36%, ${mode.accentHex}24 0%, transparent 66%), radial-gradient(50% 60% at 15% 22%, ${mode.accentHex}14 0%, transparent 70%)`,
-                }
-          }
+          className={`absolute inset-0 ${matte ? 'transition-colors duration-300' : 'sv-hero-wash'}`}
+          style={matte ? { backgroundColor: '#171f2b' } : undefined}
         />
 
         {/* Subtle blueprint wireframe grid when hero PNG is absent */}
         {failed && (
-          <div className="absolute inset-0 flex items-start justify-end pt-[68px] sm:pt-[76px] lg:pt-[84px] pr-[4%] md:pr-[6%]">
+          <div
+            key={`wire-${mode.id}`}
+            className={`absolute inset-0 flex items-start justify-end pt-[68px] sm:pt-[76px] lg:pt-[84px] pr-[4%] md:pr-[6%] ${
+              matte ? '' : 'sv-hero-fade-in'
+            }`}
+          >
             <div
-              className="relative hidden sm:flex h-[27%] sm:h-[29%] lg:h-[31%] min-h-[156px] max-h-[260px] aspect-[16/9] items-center justify-center rounded-2xl border-2 border-dashed opacity-90"
-              style={{ borderColor: `${mode.accentHex}55` }}
+              className="relative hidden sm:flex h-[27%] sm:h-[29%] lg:h-[31%] min-h-[156px] max-h-[260px] aspect-[16/9] items-center justify-center rounded-2xl border-2 border-dashed opacity-95 transition-colors duration-500"
+              style={{
+                borderColor: `${mode.accentHex}66`,
+                backgroundImage: matte
+                  ? undefined
+                  : `radial-gradient(80% 90% at 50% 50%, ${mode.accentHex}1c 0%, transparent 72%)`,
+              }}
             >
               {/* Corner crop brackets */}
               <span
                 className="absolute left-0 top-0 h-5 w-5 border-l-2 border-t-2"
-                style={{ borderColor: `${mode.accentHex}aa` }}
+                style={{ borderColor: `${mode.accentHex}cc` }}
               />
               <span
                 className="absolute right-0 top-0 h-5 w-5 border-r-2 border-t-2"
-                style={{ borderColor: `${mode.accentHex}aa` }}
+                style={{ borderColor: `${mode.accentHex}cc` }}
               />
               <span
                 className="absolute bottom-0 left-0 h-5 w-5 border-b-2 border-l-2"
-                style={{ borderColor: `${mode.accentHex}aa` }}
+                style={{ borderColor: `${mode.accentHex}cc` }}
               />
               <span
                 className="absolute bottom-0 right-0 h-5 w-5 border-b-2 border-r-2"
-                style={{ borderColor: `${mode.accentHex}aa` }}
+                style={{ borderColor: `${mode.accentHex}cc` }}
               />
               <svg
-                className="absolute inset-0 h-full w-full opacity-[0.12]"
+                className="absolute inset-0 h-full w-full opacity-[0.14]"
                 viewBox="0 0 160 100"
                 preserveAspectRatio="none"
               >
@@ -164,10 +169,10 @@ export function ModeArtSlot({
               <div className="flex flex-col items-center gap-2 text-center px-4">
                 <ModeGlyph
                   icon={mode.icon}
-                  className="h-12 w-12 lg:h-16 lg:w-16 opacity-75"
+                  className="h-12 w-12 lg:h-16 lg:w-16 opacity-85"
                   style={{ color: mode.accentHex }}
                 />
-                <span className="font-mono-num text-[11px] lg:text-xs text-slate-300/85">
+                <span className="font-mono-num text-[11px] lg:text-xs text-slate-200/85">
                   {mode.id}-hero.png
                 </span>
               </div>
@@ -175,9 +180,29 @@ export function ModeArtSlot({
           </div>
         )}
 
-        {/* Measured readability scrim keeping foreground text crisp */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d12]/94 via-[#0b0d12]/68 to-[#0b0d12]/22" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d12]/96 via-transparent to-[#0b0d12]/58" />
+        {/* Measured readability scrim keeping foreground text crisp while letting atmosphere shine through */}
+        <div
+          className="absolute inset-0"
+          style={
+            matte
+              ? { backgroundImage: 'linear-gradient(90deg, rgba(11,13,18,0.88) 0%, rgba(11,13,18,0.62) 55%, rgba(11,13,18,0.28) 100%)' }
+              : {
+                  backgroundImage:
+                    'linear-gradient(90deg, rgba(8,10,16,0.88) 0%, rgba(8,10,16,0.52) 48%, rgba(8,10,16,0.12) 100%)',
+                }
+          }
+        />
+        <div
+          className="absolute inset-0"
+          style={
+            matte
+              ? { backgroundImage: 'linear-gradient(0deg, rgba(11,13,18,0.92) 0%, transparent 52%, rgba(11,13,18,0.52) 100%)' }
+              : {
+                  backgroundImage:
+                    'linear-gradient(0deg, rgba(8,10,16,0.9) 0%, rgba(8,10,16,0.14) 48%, rgba(8,10,16,0.48) 100%)',
+                }
+          }
+        />
       </div>
     );
   }

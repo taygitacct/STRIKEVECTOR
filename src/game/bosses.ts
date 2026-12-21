@@ -185,15 +185,15 @@ export const CREATOR_BOSSES: BossProfileDef[] = [
   {
     id: 'asmongold',
     name: 'ASMONGOLD',
-    title: 'Bald King of Transmog',
+    title: 'The One True Roach King',
     platformTag: 'Twitch / Kick',
     primaryColor: 0xfbbf24,
     glowColor: 0xd97706,
     accentHex: '#f59e0b',
     scale: 1.48,
     accessory: 'bald_crown_greatsword',
-    specialCallout: 'IT IS WHAT IT IS SLAM!',
-    spawnQuote: 'THERE IT IS, DOOD. BIG SWORD TIME.',
+    specialCallout: 'ONE TRUE ROACH KING SLAM!',
+    spawnQuote: 'SUP Y’ALL! IT’S YOUR BOY ASMONGOLD.',
     specialStyle: 'greatsword_quake',
   },
   {
@@ -753,7 +753,7 @@ export const CREATOR_BOSSES: BossProfileDef[] = [
     scale: 1.36,
     accessory: 'filian_cat_ears',
     specialCallout: 'FRUIT SNACK TRACKER TORNADO!',
-    spawnQuote: 'WATCH THIS BACKFLIP THROUGH THE DRY-WALL!',
+    spawnQuote: 'WAZZUP! WATCH THIS BACKFLIP THROUGH THE DRYWALL!',
     specialStyle: 'blitz_slash',
   },
   {

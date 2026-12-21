@@ -17,6 +17,7 @@ import type { RenderEditionId } from '../rendering/renderEdition';
 import type { DisplaySettings } from '../game/displaySettings';
 import { getResolutionOption } from '../game/displaySettings';
 import type { MmtmSettings } from '../game/mmtm';
+import { DOCK_ACCENTS } from '../game/menuColorSystem';
 import { SaveBackupHub } from './SaveBackupHub';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
@@ -91,7 +92,7 @@ function SettingsRowButton({
       ? 'text-amber-300'
       : accentTone === 'emerald'
         ? 'text-emerald-300'
-        : 'text-sky-300'
+        : 'text-indigo-300'
     : 'text-slate-300';
 
   return (
@@ -113,7 +114,7 @@ function SettingsRowButton({
                 ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
                 : accentTone === 'emerald'
                   ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                  : 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                  : 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
               : 'border-slate-800 bg-slate-900/90 text-slate-300 group-hover:border-slate-700'
           }`}
         >
@@ -187,18 +188,25 @@ export function MenuSettingsModal({
 
   const activeMeta =
     SIDEBAR_SECTIONS.find((s) => s.id === activeSection) ?? SIDEBAR_SECTIONS[0];
-  const accentHex = isSouthParkActive ? '#e2e8f0' : '#38bdf8';
+  const accentHex = isSouthParkActive ? '#e2e8f0' : DOCK_ACCENTS.settings.hex;
 
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-5 md:p-7 transition-all duration-200 ${
+        themeModalOpen
+          ? 'bg-black/10 opacity-12 pointer-events-none'
+          : 'bg-black/78 backdrop-blur-sm opacity-100'
+      }`}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-indigo-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
         {/* Switch-style Top Bar */}
-        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          style={isSouthParkActive ? undefined : DOCK_ACCENTS.settings.modalHeaderStyle}
+        >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${DOCK_ACCENTS.settings.modalBadgeClass}`}>
               <SlidersHorizontal className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -251,7 +259,7 @@ export function MenuSettingsModal({
                   )}
                   <Icon
                     className={`h-4 w-4 md:h-5 md:w-5 shrink-0 ${
-                      isSelected ? (isSouthParkActive ? 'text-slate-100' : 'text-sky-300') : 'text-slate-500'
+                      isSelected ? (isSouthParkActive ? 'text-slate-100' : 'text-indigo-300') : 'text-slate-500'
                     }`}
                   />
                   <span className="min-w-0 md:pl-1">

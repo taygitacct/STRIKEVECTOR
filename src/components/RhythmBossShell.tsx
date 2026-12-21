@@ -96,6 +96,8 @@ export function RhythmBossShell({
   pausedRef.current = paused;
   const pausedAtRef = useRef<number | null>(null);
   const exitConfirmRef = useRef(false);
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
   exitConfirmRef.current = exitConfirmOpen;
   const cpuEnabledRef = useRef<boolean>(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
@@ -570,8 +572,8 @@ export function RhythmBossShell({
           time: nowSec,
           dt,
           appearance: bossCached.appearance,
-          flashWhite: da.bossFlash > 0,
-          glowAlpha: isBossPaper ? 0 : 0.34 + pulse * 0.14,
+          flashWhite: da.bossFlash > 0 && !reducedFlashingRef.current,
+          glowAlpha: isBossPaper ? 0 : reducedFlashingRef.current ? 0.08 : 0.34 + pulse * 0.14,
         });
         ctx.restore();
 
@@ -611,8 +613,8 @@ export function RhythmBossShell({
           time: nowSec + 0.3,
           dt,
           appearance: playerCached.appearance,
-          flashWhite: da.playerHit > 0,
-          glowAlpha: 0.3 + pulse * 0.1,
+          flashWhite: da.playerHit > 0 && !reducedFlashingRef.current,
+          glowAlpha: reducedFlashingRef.current ? 0.08 : 0.3 + pulse * 0.1,
         });
         ctx.restore();
       }
@@ -653,7 +655,7 @@ export function RhythmBossShell({
         const lx = trackX + lane * laneW;
         if (laneFlashRef.current[lane] > 0.02) {
           const laneGrad = ctx.createLinearGradient(0, strikeY, 0, 0);
-          const a = Math.round(laneFlashRef.current[lane] * 92)
+          const a = Math.round(laneFlashRef.current[lane] * (reducedFlashingRef.current ? 32 : 92))
             .toString(16)
             .padStart(2, '0');
           laneGrad.addColorStop(0, `${LANE_COLORS[lane]}${a}`);
@@ -807,6 +809,8 @@ export function RhythmBossShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="rhythm_boss"
+        accentHex="#a855f7"
       />
 
       {phase === 'select' && (

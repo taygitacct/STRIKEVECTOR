@@ -154,6 +154,8 @@ export function CoreSiegeShell({
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const exitConfirmRef = useRef(exitConfirmOpen);
   exitConfirmRef.current = exitConfirmOpen;
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
   const cpuEnabledRef = useRef<boolean>(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
   const cpuBuildCooldownRef = useRef<number>(0);
@@ -1010,8 +1012,8 @@ export function CoreSiegeShell({
       ctx.fillRect(0, 0, s.viewW, s.viewH);
 
       ctx.save();
-      const sx = s.shake > 0 ? (Math.random() - 0.5) * s.shake : 0;
-      const sy = s.shake > 0 ? (Math.random() - 0.5) * s.shake : 0;
+      const sx = !reducedFlashingRef.current && s.shake > 0 ? (Math.random() - 0.5) * s.shake : 0;
+      const sy = !reducedFlashingRef.current && s.shake > 0 ? (Math.random() - 0.5) * s.shake : 0;
       ctx.translate(s.viewW * 0.5 + sx, s.viewH * 0.5 + sy);
       ctx.scale(s.worldScale, s.worldScale);
 
@@ -1084,7 +1086,9 @@ export function CoreSiegeShell({
         if (pad.turret) {
           const def = SIEGE_TURRET_DEFS[pad.turret.kind];
           ctx.rotate(pad.turret.angle);
-          ctx.fillStyle = pad.turret.flashTimer > 0 ? '#ffffff' : def.color;
+          ctx.fillStyle = pad.turret.flashTimer > 0
+            ? (reducedFlashingRef.current ? '#fde68a' : '#ffffff')
+            : def.color;
           ctx.beginPath();
           ctx.arc(0, 0, 12, 0, Math.PI * 2);
           ctx.fill();
@@ -1258,9 +1262,11 @@ export function CoreSiegeShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="core_siege"
+        accentHex="#38bdf8"
         extraCenterSlot={
           hud.phase === 'playing' ? (
-            <div className="flex items-center gap-2 font-mono-num text-[11px] text-slate-300">
+            <div className="flex items-center gap-2 font-mono-num tabular-nums text-[11px] text-slate-300">
               <span className="text-amber-300 font-semibold">SCRAP {hud.scrap}</span>
               <span className="text-slate-600">·</span>
               <span className="text-rose-300 font-semibold">HOSTILES {hud.enemiesRemaining}</span>

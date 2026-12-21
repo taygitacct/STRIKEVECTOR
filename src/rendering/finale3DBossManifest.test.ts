@@ -11,8 +11,8 @@ import {
 } from './finale3DBossManifest';
 
 describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
-  test('registers the 17 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
-    assert.equal(FINALE_3D_BOSS_LIST.length, 17);
+  test('registers the 19 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
+    assert.equal(FINALE_3D_BOSS_LIST.length, 19);
     for (const spec of FINALE_3D_BOSS_LIST) {
       assert.ok(
         spec.modelPath.startsWith('./assets/models/') && spec.modelPath.endsWith('.glb'),
@@ -43,6 +43,8 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(FINALE_3D_BOSS_SPECS.jjk_boss_mahoraga.maxTriangles, 26_000);
     assert.equal(FINALE_3D_BOSS_SPECS.bl_boss_ulquiorra.maxTriangles, 26_000);
     assert.equal(FINALE_3D_BOSS_SPECS.jojo_boss_dio.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.asmongold.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.filian.maxTriangles, 24_000);
   });
 
   test('matches exact catalog IDs and boss names cleanly without false positives', () => {
@@ -67,6 +69,8 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(matchFinale3DBossId('jjk_boss_mahoraga', 'MAHORAGA (EIGHT-HANDLED)'), 'jjk_boss_mahoraga');
     assert.equal(matchFinale3DBossId('bl_boss_ulquiorra', 'ULQUIORRA CIFER'), 'bl_boss_ulquiorra');
     assert.equal(matchFinale3DBossId('jojo_boss_dio', 'DIO (THE WORLD)'), 'jojo_boss_dio');
+    assert.equal(matchFinale3DBossId('asmongold', 'ASMONGOLD'), 'asmongold');
+    assert.equal(matchFinale3DBossId('filian', 'FILIAN'), 'filian');
     assert.equal(matchFinale3DBossId('jojo_boss_kakyoin_dio', 'Kakyoin'), null);
     assert.equal(matchFinale3DBossId('thrall', 'DIO Vampire Thrall'), null);
     assert.equal(matchFinale3DBossId('hz_boss_alastor', 'Alastor (Radio Demon)'), null);

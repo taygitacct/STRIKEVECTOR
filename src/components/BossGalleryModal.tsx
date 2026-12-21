@@ -17,6 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import { BossTrainingLab } from './BossTrainingLab';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import { matchFinale3DBossId } from '../rendering/finale3DBossManifest';
 
 const LazyFinale3DBossViewer = lazy(() =>
@@ -132,6 +137,7 @@ export function BossGalleryModal({
   const [exportState, setExportState] = useState<'idle' | 'saved' | 'error'>('idle');
   const [labOpen, setLabOpen] = useState(false);
   const [labBossId, setLabBossId] = useState<string | null>(null);
+  const [hoveredBossId, setHoveredBossId] = useState<string | null>(null);
   const [activeQuotes, setActiveQuotes] = useState<Record<string, BossShoutLine>>({});
   const lastQuoteRef = useRef<Record<string, string>>({});
   const wallScrollRef = useRef<HTMLDivElement | null>(null);
@@ -236,6 +242,7 @@ export function BossGalleryModal({
 
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage);
+    setHoveredBossId(null);
     wallScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -410,6 +417,26 @@ export function BossGalleryModal({
     );
   };
 
+  const activeHighlightBoss =
+    inspectedEntry ??
+    (hoveredBossId ? unlockedEntries.find((e) => e.id === hoveredBossId) ?? null : null) ??
+    (playingBossId ? unlockedEntries.find((e) => e.id === playingBossId) ?? null : null);
+  const isGalleryMatte = Boolean(activeHighlightBoss?.southParkSpec);
+  const activeGalleryAccent = isGalleryMatte
+    ? '#cbd5e1'
+    : (activeHighlightBoss?.accentHex ?? DOCK_ACCENTS.gallery.hex);
+  const activeGallerySecondary = isGalleryMatte
+    ? '#94a3b8'
+    : deriveSecondaryAccent(activeGalleryAccent);
+  const activeGalleryBase = isGalleryMatte
+    ? '#171f2b'
+    : deriveAmbientBaseColor(activeGalleryAccent);
+  const galleryAtmosphereStyle = {
+    '--sv-hero-accent': activeGalleryAccent,
+    '--sv-hero-accent-2': activeGallerySecondary,
+    '--sv-hero-base': activeGalleryBase,
+  } as React.CSSProperties;
+
   return (
     <div
       data-sv-menu-overlay="true"
@@ -421,22 +448,57 @@ export function BossGalleryModal({
         if (e.target === e.currentTarget && !labOpen) onClose();
       }}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div
+        style={{
+          ...galleryAtmosphereStyle,
+          borderColor: isGalleryMatte ? '#334155' : `${activeGalleryAccent}4d`,
+          boxShadow: isGalleryMatte
+            ? '0 24px 60px -16px rgba(0,0,0,0.88)'
+            : `0 26px 64px -18px rgba(0,0,0,0.9), 0 0 42px -18px ${activeGalleryAccent}55`,
+        }}
+        className={`sv-home-atmosphere flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border text-slate-100 transition-[border-color,box-shadow] duration-500 ${
+          isGalleryMatte ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+        }`}
+      >
         {/* Switch-style Top Bar */}
         {!labOpen && (
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
+          style={
+            isGalleryMatte
+              ? undefined
+              : {
+                  backgroundImage: `linear-gradient(96deg, ${activeGalleryAccent}24 0%, ${activeGalleryAccent}0a 32%, rgba(13,16,23,0) 68%)`,
+                }
+          }
+        >
           <div className="flex min-w-0 items-center gap-3.5">
             {inspectedEntry ? (
               <button
                 type="button"
                 onClick={() => setInspectedId(null)}
-                className="flex h-9 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex h-9 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-amber-400/60 hover:bg-slate-800 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Back to Gallery</span>
               </button>
             ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
+              <div
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors duration-300"
+                style={
+                  isGalleryMatte
+                    ? {
+                        borderColor: '#475569',
+                        backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                        color: '#e2e8f0',
+                      }
+                    : {
+                        borderColor: `${activeGalleryAccent}77`,
+                        backgroundColor: `${activeGalleryAccent}22`,
+                        color: activeGalleryAccent,
+                      }
+                }
+              >
                 <Frame className="h-5 w-5" />
               </div>
             )}
@@ -1086,7 +1148,8 @@ export function BossGalleryModal({
                       {isSelected && (
                         <span
                           aria-hidden="true"
-                          className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#38bdf8]"
+                          className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full transition-colors duration-300"
+                          style={{ backgroundColor: activeGalleryAccent }}
                         />
                       )}
                       <span className="truncate md:pl-1">{tab.label}</span>
@@ -1161,22 +1224,39 @@ export function BossGalleryModal({
                         const has3D = matchFinale3DBossId(entry.id, entry.name) !== null;
                         const rec = compendium.defeated[entry.id];
                         const isPlaying = playingBossId === entry.id;
+                        const isHovered = hoveredBossId === entry.id;
+                        const isBossMatte = Boolean(entry.southParkSpec);
+                        const bossAccent = isBossMatte ? '#cbd5e1' : entry.accentHex;
                         const quote = activeQuotes[entry.id];
                         const linesCount = getBossAvatarShoutLines(entry.id).length;
 
                         return (
                           <article
                             key={entry.id}
-                            className={`flex flex-col rounded-xl border bg-[#0d1017] p-3 transition-colors ${
-                              isPlaying
-                                ? 'border-amber-400/70'
+                            onMouseEnter={() => setHoveredBossId(entry.id)}
+                            onMouseLeave={() => setHoveredBossId((prev) => (prev === entry.id ? null : prev))}
+                            onFocus={() => setHoveredBossId(entry.id)}
+                            style={
+                              isHovered || isPlaying
+                                ? {
+                                    borderColor: bossAccent,
+                                    boxShadow: isBossMatte
+                                      ? '0 14px 28px -14px rgba(0,0,0,0.8)'
+                                      : `0 18px 34px -14px ${bossAccent}6b, 0 0 0 1px ${bossAccent}45`,
+                                    backgroundColor: isBossMatte ? '#1b2433' : 'rgba(13, 16, 23, 0.9)',
+                                  }
+                                : undefined
+                            }
+                            className={`flex flex-col rounded-xl border bg-[#0d1017]/82 backdrop-blur-xs p-3 transition-all duration-200 ${
+                              isHovered || isPlaying
+                                ? '-translate-y-1'
                                 : has3D
-                                  ? 'border-sky-400/40 hover:border-sky-300/70'
+                                  ? 'border-sky-400/40'
                                   : hasSprite
-                                    ? 'border-emerald-400/35 hover:border-emerald-300/65'
+                                    ? 'border-emerald-400/35'
                                     : painting
-                                      ? 'border-amber-300/30 hover:border-amber-300/60'
-                                      : 'border-slate-800/90 hover:border-slate-600'
+                                      ? 'border-amber-300/30'
+                                      : 'border-slate-800/90'
                             }`}
                           >
                             {/* Framed Portrait (click to inspect in full Detail View) */}

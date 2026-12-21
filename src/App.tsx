@@ -3645,6 +3645,7 @@ export default function App() {
       {!shutdownComplete && arenaForgeActive && (
         <ArenaForgeShell
           audio={engineRef.current?.audio ?? null}
+          reducedFlashing={isReducedFlashing}
           onPlayArena={(arena) => {
             setArenaForgeActive(false);
             engineRef.current?.audio.unlock();

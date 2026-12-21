@@ -18,6 +18,7 @@ import {
 } from '../game/musicCatalog';
 import type { MusicThemeId } from '../game/musicTracks';
 import { SPLASH_SCENES, type SplashSceneId } from '../game/splashScreenData';
+import { DOCK_ACCENTS } from '../game/menuColorSystem';
 import type { MusicPreference } from '../game/types';
 
 interface MusicJukeboxModalProps {
@@ -131,15 +132,26 @@ export function MusicJukeboxModal({
       onClick={onClose}
     >
       <div
-        className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl"
+        className={`flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border bg-[#0b0d12] text-slate-100 shadow-2xl ${
+          activeTab === 'splash' ? 'border-amber-500/25' : 'border-purple-500/25'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Switch-style Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          style={
+            activeTab === 'splash'
+              ? { backgroundImage: 'linear-gradient(96deg, rgba(251,191,36,0.16) 0%, rgba(251,191,36,0.04) 30%, rgba(13,16,23,0) 64%)' }
+              : DOCK_ACCENTS.music.modalHeaderStyle
+          }
+        >
           <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 ${
-                activeTab === 'splash' ? 'text-amber-300' : 'text-sky-300'
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
+                activeTab === 'splash'
+                  ? 'border-amber-400/45 bg-amber-500/15 text-amber-300'
+                  : DOCK_ACCENTS.music.modalBadgeClass
               }`}
             >
               {activeTab === 'splash' ? (
@@ -168,7 +180,7 @@ export function MusicJukeboxModal({
                   onClick={() => setActiveTab('soundtracks')}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     activeTab === 'soundtracks'
-                      ? 'bg-slate-800 text-sky-200'
+                      ? 'bg-purple-500/20 text-purple-200'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -365,7 +377,7 @@ export function MusicJukeboxModal({
                 {filterBank === 'all' && (
                   <span
                     aria-hidden="true"
-                    className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#38bdf8]"
+                    className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-purple-400"
                   />
                 )}
                 <span className="text-xs sm:text-sm font-bold md:pl-1">All Game Music</span>
@@ -397,14 +409,14 @@ export function MusicJukeboxModal({
                             isSelected
                               ? 'bg-slate-900/95 text-white'
                               : isPlayingBank
-                                ? 'bg-slate-900/50 text-sky-200 hover:bg-slate-900/80'
+                                ? 'bg-slate-900/50 text-purple-200 hover:bg-slate-900/80'
                                 : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                           }`}
                         >
                           {isSelected && (
                             <span
                               aria-hidden="true"
-                              className="hidden md:block absolute left-1 top-1.5 bottom-1.5 w-1 rounded-full bg-[#38bdf8]"
+                              className="hidden md:block absolute left-1 top-1.5 bottom-1.5 w-1 rounded-full bg-purple-400"
                             />
                           )}
                           <span className="truncate md:pl-1">{bank.shortLabel}</span>

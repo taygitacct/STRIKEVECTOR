@@ -40,6 +40,14 @@ import {
   resolveModeEscapeAction,
   runScaledSubsteps,
 } from '../game/modeShellChrome';
+import {
+  BOSS_PLAY_BUFFER_SEC,
+  createBossPlayBufferedQueue,
+  decayBossPlayBufferedQueue,
+  isEditableKeyboardTarget,
+  resetBossPlayBufferedQueue,
+  type BossPlayBufferedQueue,
+} from '../game/inputBuffer';
 
 interface BossPlayShellProps {
   initialBossId?: string | null;
@@ -106,6 +114,8 @@ export function BossPlayShell({
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [paused, setPaused] = useState(false);
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
   const roster = useMemo(() => getPlayableBossRoster(), []);
   const unlockedCount = Math.max(0, roster.length - 1);
   const [selectedBossId, setSelectedBossId] = useState<string>(
@@ -135,13 +145,8 @@ export function BossPlayShell({
   const sizeRef = useRef<{ w: number; h: number }>({ w: 1120, h: 600 });
   const simRef = useRef<BossPlayState | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
-  const queuedRef = useRef<{
-    jump: boolean;
-    primary: boolean;
-    special: boolean;
-    dash: boolean;
-    phase2: boolean;
-  }>({ jump: false, primary: false, special: false, dash: false, phase2: false });
+  const queuedRef = useRef<BossPlayBufferedQueue>(createBossPlayBufferedQueue());
+  const lastRejectClickRef = useRef<number>(0);
 
   const audioRef = useRef<AudioEngine | null>(audio);
   audioRef.current = audio;
@@ -173,7 +178,7 @@ export function BossPlayShell({
   const startRun = useCallback((boss: PlayableBossSpec) => {
     const { w, h } = sizeRef.current;
     simRef.current = createBossPlayState(boss, w, h);
-    queuedRef.current = { jump: false, primary: false, special: false, dash: false, phase2: false };
+    resetBossPlayBufferedQueue(queuedRef.current);
     setPaused(false);
     setExitConfirmOpen(false);
     setSelectedBossId(boss.id);
@@ -271,6 +276,7 @@ export function BossPlayShell({
         return;
       }
       if (phaseRef.current !== 'playing' || pausedRef.current) return;
+      if (isEditableKeyboardTarget(e.target)) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyW', 'KeyA', 'KeyD'].includes(e.code)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -278,21 +284,57 @@ export function BossPlayShell({
       const isRepeat = e.repeat;
       keysRef.current.add(e.code);
       if (!isRepeat) {
-        if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') queuedRef.current.jump = true;
-        if (e.code === 'KeyZ' || e.code === 'KeyJ') queuedRef.current.primary = true;
-        if (e.code === 'KeyX' || e.code === 'KeyK') queuedRef.current.special = true;
-        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') queuedRef.current.dash = true;
-        if (e.code === 'KeyE' || e.code === 'KeyU') queuedRef.current.phase2 = true;
+        const simNow = simRef.current;
+        const canTickReject = () => {
+          const now = performance.now();
+          if (mutedRef.current || now - lastRejectClickRef.current < 240) return false;
+          lastRejectClickRef.current = now;
+          return true;
+        };
+        if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+          queuedRef.current.jump = BOSS_PLAY_BUFFER_SEC.jump;
+        }
+        if (e.code === 'KeyZ' || e.code === 'KeyJ') {
+          queuedRef.current.primary = BOSS_PLAY_BUFFER_SEC.primary;
+        }
+        if (e.code === 'KeyX' || e.code === 'KeyK') {
+          queuedRef.current.special = BOSS_PLAY_BUFFER_SEC.special;
+          if (simNow && simNow.specialCd > BOSS_PLAY_BUFFER_SEC.special + 0.08 && canTickReject()) {
+            audioRef.current?.playDryFireClick();
+          }
+        }
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyC') {
+          queuedRef.current.dash = BOSS_PLAY_BUFFER_SEC.dash;
+          if (simNow && simNow.dashCd > BOSS_PLAY_BUFFER_SEC.dash + 0.08 && canTickReject()) {
+            audioRef.current?.playDryFireClick();
+          }
+        }
+        if (e.code === 'KeyE' || e.code === 'KeyU') {
+          queuedRef.current.phase2 = BOSS_PLAY_BUFFER_SEC.phase2;
+          if (simNow && (simNow.rage < 100 || simNow.phase2Timer > 0) && canTickReject()) {
+            audioRef.current?.playDryFireClick();
+          }
+        }
       }
     };
     const onUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
     };
+    const clearHeldKeys = () => {
+      keysRef.current.clear();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearHeldKeys();
+    };
     window.addEventListener('keydown', onDown, { capture: true });
     window.addEventListener('keyup', onUp, { capture: true });
+    window.addEventListener('blur', clearHeldKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onDown, { capture: true });
       window.removeEventListener('keyup', onUp, { capture: true });
+      window.removeEventListener('blur', clearHeldKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [demoMode, onExitToMenu]);
 
@@ -347,20 +389,18 @@ export function BossPlayShell({
 
       if (phaseRef.current === 'playing' && !sim.gameOver && !pausedRef.current) {
         const keys = keysRef.current;
-        let input: BossPlayInput = {
+        const q = queuedRef.current;
+        const heldPrimary = keys.has('KeyZ') || keys.has('KeyJ');
+        const readPlayerInput = (): BossPlayInput => ({
           left: keys.has('KeyA') || keys.has('ArrowLeft'),
           right: keys.has('KeyD') || keys.has('ArrowRight'),
-          jumpPressed: queuedRef.current.jump,
-          primaryPressed: queuedRef.current.primary || keys.has('KeyZ') || keys.has('KeyJ'),
-          specialPressed: queuedRef.current.special,
-          dashPressed: queuedRef.current.dash,
-          phase2Pressed: queuedRef.current.phase2,
-        };
-        queuedRef.current.jump = false;
-        queuedRef.current.primary = false;
-        queuedRef.current.special = false;
-        queuedRef.current.dash = false;
-        queuedRef.current.phase2 = false;
+          jumpPressed: q.jump > 0,
+          primaryPressed: q.primary > 0 || heldPrimary,
+          specialPressed: q.special > 0,
+          dashPressed: q.dash > 0,
+          phase2Pressed: q.phase2 > 0,
+        });
+        let cpuInput: BossPlayInput | null = null;
 
         if (cpuEnabledRef.current) {
           cpuTimerRef.current += dt;
@@ -376,7 +416,7 @@ export function BossPlayShell({
           const dx = nearest ? nearest.x - sim.x : 0;
           const absDx = Math.abs(dx);
           const nearCount = sim.heroes.filter((h) => Math.abs(h.x - sim.x) < 170).length;
-          input = {
+          cpuInput = {
             left: nearest ? dx < -48 : Math.sin(cpuTimerRef.current * 0.9) < -0.3,
             right: nearest ? dx > 48 : Math.sin(cpuTimerRef.current * 0.9) > 0.3,
             jumpPressed: Boolean(sim.grounded && ((absDx > 210 && Math.random() < dt * 0.9) || (nearCount >= 3 && Math.random() < dt * 1.1))),
@@ -391,7 +431,34 @@ export function BossPlayShell({
         const speedScale = clock.speedRef.current;
         const scaledTotal = runScaledSubsteps(dt, speedScale, 0.025, (slice) => {
           if (sim.gameOver) return;
-          const stepEv = stepBossPlay(sim, input, slice);
+          const wasHitstop = sim.hitstop > 0;
+          const wasGrounded = sim.grounded;
+          const primaryReadyBefore = sim.primaryCd <= 0;
+          const specialReadyBefore = sim.specialCd <= 0;
+          const stepInput = cpuInput ?? readPlayerInput();
+          const stepEv = stepBossPlay(sim, stepInput, slice);
+
+          if (!cpuInput) {
+            if (!wasHitstop) {
+              if (stepInput.jumpPressed && wasGrounded && !sim.grounded) {
+                q.jump = 0;
+              }
+              if (stepInput.primaryPressed && primaryReadyBefore && sim.primaryCd > 0) {
+                q.primary = 0;
+              }
+              if (stepInput.specialPressed && specialReadyBefore && sim.specialCd > 0) {
+                q.special = 0;
+              }
+              if (stepEv.dashed) {
+                q.dash = 0;
+              }
+              if (stepEv.phase2Triggered) {
+                q.phase2 = 0;
+              }
+            }
+            decayBossPlayBufferedQueue(q, slice, wasHitstop);
+          }
+
           if (!ev) {
             ev = stepEv;
           } else {
@@ -405,15 +472,15 @@ export function BossPlayShell({
               waveCleared: ev.waveCleared || stepEv.waveCleared,
             };
           }
-          // Only trigger one-shot queued presses on the first sub-step.
-          input = {
-            ...input,
-            jumpPressed: false,
-            primaryPressed: keys.has('KeyZ') || keys.has('KeyJ'),
-            specialPressed: false,
-            dashPressed: false,
-            phase2Pressed: false,
-          };
+          if (cpuInput) {
+            cpuInput = {
+              ...cpuInput,
+              jumpPressed: false,
+              specialPressed: false,
+              dashPressed: false,
+              phase2Pressed: false,
+            };
+          }
         });
         if (!mutedRef.current && ev) {
           const hitEv: ReturnType<typeof stepBossPlay> = ev;
@@ -466,8 +533,8 @@ export function BossPlayShell({
       // Render arena
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const { w, h } = sizeRef.current;
-      const shakeX = sim.shake > 0.2 ? (Math.random() - 0.5) * sim.shake * 1.4 : 0;
-      const shakeY = sim.shake > 0.2 ? (Math.random() - 0.5) * sim.shake * 1.2 : 0;
+      const shakeX = !reducedFlashingRef.current && sim.shake > 0.2 ? (Math.random() - 0.5) * sim.shake * 1.4 : 0;
+      const shakeY = !reducedFlashingRef.current && sim.shake > 0.2 ? (Math.random() - 0.5) * sim.shake * 1.2 : 0;
       ctx.setTransform(dpr, 0, 0, dpr, shakeX * dpr, shakeY * dpr);
 
       // Sky & biome gradient tinted by boss
@@ -575,8 +642,8 @@ export function BossPlayShell({
           time: now * 0.001 + hr.id * 0.13,
           dt,
           appearance: heroRig.appearance,
-          flashWhite: hr.hitFlash > 0,
-          glowAlpha: hr.archetype === 'champion' ? 0.3 : 0.18,
+          flashWhite: hr.hitFlash > 0 && !reducedFlashingRef.current,
+          glowAlpha: reducedFlashingRef.current ? 0.08 : hr.archetype === 'champion' ? 0.3 : 0.18,
         });
 
         // Archetype badge (shield for knight, crown for champion)
@@ -681,9 +748,9 @@ export function BossPlayShell({
         time: now * 0.001,
         dt,
         appearance: bossRig.appearance,
-        flashWhite: sim.hitFlash > 0,
+        flashWhite: sim.hitFlash > 0 && !reducedFlashingRef.current,
         isWindup: sim.phase2Timer > 0,
-        glowAlpha: isBossPaper ? 0 : sim.phase2Timer > 0 ? 0.52 : 0.36,
+        glowAlpha: isBossPaper ? 0 : reducedFlashingRef.current ? 0.1 : sim.phase2Timer > 0 ? 0.52 : 0.36,
       });
 
       // Primary cleave slash arc
@@ -786,6 +853,8 @@ export function BossPlayShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="boss_play"
+        accentHex="#f97316"
         extraCenterSlot={
           phase !== 'select' ? (
             <div className="flex items-center gap-2 font-mono-num text-[11px] text-slate-300">
@@ -867,8 +936,8 @@ export function BossPlayShell({
               ref={canvasRef}
               onMouseDown={(e) => {
                 if (phase !== 'playing') return;
-                if (e.button === 2) queuedRef.current.special = true;
-                else queuedRef.current.primary = true;
+                if (e.button === 2) queuedRef.current.special = BOSS_PLAY_BUFFER_SEC.special;
+                else queuedRef.current.primary = BOSS_PLAY_BUFFER_SEC.primary;
               }}
               onContextMenu={(e) => e.preventDefault()}
               className="block w-full h-full cursor-crosshair touch-none select-none"
@@ -966,7 +1035,7 @@ export function BossPlayShell({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => { queuedRef.current.primary = true; }}
+                onClick={() => { queuedRef.current.primary = BOSS_PLAY_BUFFER_SEC.primary; }}
                 className="min-h-[40px] sm:min-h-[32px] px-3 rounded-lg bg-slate-900 border border-slate-600 hover:border-slate-400 font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation"
               >
                 <Swords className="w-3.5 h-3.5 text-slate-200" />
@@ -974,7 +1043,7 @@ export function BossPlayShell({
               </button>
               <button
                 type="button"
-                onClick={() => { queuedRef.current.special = true; }}
+                onClick={() => { queuedRef.current.special = BOSS_PLAY_BUFFER_SEC.special; }}
                 className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.specialCd <= 0
                     ? 'bg-sky-500/20 border-sky-400/70 text-sky-100'
@@ -986,7 +1055,7 @@ export function BossPlayShell({
               </button>
               <button
                 type="button"
-                onClick={() => { queuedRef.current.dash = true; }}
+                onClick={() => { queuedRef.current.dash = BOSS_PLAY_BUFFER_SEC.dash; }}
                 className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.dashCd <= 0
                     ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-100'
@@ -998,7 +1067,7 @@ export function BossPlayShell({
               </button>
               <button
                 type="button"
-                onClick={() => { queuedRef.current.phase2 = true; }}
+                onClick={() => { queuedRef.current.phase2 = BOSS_PLAY_BUFFER_SEC.phase2; }}
                 className={`min-h-[40px] sm:min-h-[32px] px-3 rounded-lg border font-black uppercase flex items-center gap-1.5 cursor-pointer touch-manipulation ${
                   hud.rage >= 100 && !hud.phase2Active
                     ? 'bg-rose-500 border-rose-300 text-white'

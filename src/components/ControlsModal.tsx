@@ -21,6 +21,7 @@ import {
   type GamepadRemapAction,
   type SavedGamepadProfileState,
 } from '../lib/gamepadProfiles';
+import { DOCK_ACCENTS } from '../game/menuColorSystem';
 
 interface ControlsModalProps {
   open: boolean;
@@ -177,11 +178,14 @@ export function ControlsModal({
         if (e.target === e.currentTarget && !capturingId) handleClose();
       }}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-cyan-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
         {/* Switch-style Top Bar */}
-        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          style={DOCK_ACCENTS.controls.modalHeaderStyle}
+        >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${DOCK_ACCENTS.controls.modalBadgeClass}`}>
               <Keyboard className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -239,13 +243,13 @@ export function ControlsModal({
                   {isSelected && (
                     <span
                       aria-hidden="true"
-                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-[#38bdf8]"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-cyan-400"
                     />
                   )}
                   <span className="flex items-center gap-3 min-w-0 md:pl-1">
                     <TabIcon
                       className={`h-4 w-4 md:h-5 md:w-5 shrink-0 ${
-                        isSelected ? 'text-sky-300' : 'text-slate-500'
+                        isSelected ? 'text-cyan-300' : 'text-slate-500'
                       }`}
                     />
                     <span className="min-w-0">

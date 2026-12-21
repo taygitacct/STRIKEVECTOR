@@ -209,6 +209,24 @@
 
 /* ── Phase 6B: Unified 2.5D Beveled Glass Arcade UI & Accessibility System ── */
 
+@property --sv-hero-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #38bdf8;
+}
+
+@property --sv-hero-accent-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #6366f1;
+}
+
+@property --sv-hero-base {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0b0d12;
+}
+
 @keyframes sv-panel-enter {
   0% {
     opacity: 0;
@@ -218,6 +236,57 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+@keyframes sv-hero-copy-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sv-hero-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.sv-home-atmosphere {
+  transition:
+    --sv-hero-accent 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sv-hero-accent-2 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sv-hero-base 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sv-hero-wash {
+  background-color: var(--sv-hero-base);
+  background-image:
+    radial-gradient(64% 74% at 78% 28%, color-mix(in srgb, var(--sv-hero-accent) 32%, transparent) 0%, transparent 66%),
+    radial-gradient(56% 62% at 14% 18%, color-mix(in srgb, var(--sv-hero-accent-2) 22%, transparent) 0%, transparent 68%),
+    radial-gradient(72% 48% at 52% 102%, color-mix(in srgb, var(--sv-hero-accent) 18%, transparent) 0%, transparent 66%);
+}
+
+.sv-gallery-wash {
+  background-color: var(--sv-hero-base);
+  background-image:
+    radial-gradient(58% 64% at 82% 18%, color-mix(in srgb, var(--sv-hero-accent) 22%, transparent) 0%, transparent 68%),
+    radial-gradient(52% 58% at 18% 82%, color-mix(in srgb, var(--sv-hero-accent-2) 16%, transparent) 0%, transparent 70%),
+    radial-gradient(70% 42% at 50% 0%, color-mix(in srgb, var(--sv-hero-accent) 12%, transparent) 0%, transparent 65%);
+}
+
+.sv-hero-copy-enter {
+  animation: sv-hero-copy-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-hero-fade-in {
+  animation: sv-hero-fade-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sv-panel-enter {
@@ -464,8 +533,14 @@
   animation: none !important;
 }
 
-.sv-reduced-motion .sv-panel-enter {
+.sv-reduced-motion .sv-panel-enter,
+.sv-reduced-motion .sv-hero-copy-enter,
+.sv-reduced-motion .sv-hero-fade-in {
   animation: none !important;
+}
+
+.sv-reduced-motion .sv-home-atmosphere {
+  transition: none !important;
 }
 
 .sv-reduced-motion [data-gamepad-focus="true"] {
@@ -474,12 +549,17 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sv-panel-enter,
+  .sv-hero-copy-enter,
+  .sv-hero-fade-in,
   .animate-marquee-even,
   .animate-marquee-odd,
   .animate-reel-spin,
   .animate-sweep-bar,
   .animate-pulse {
     animation: none !important;
+  }
+  .sv-home-atmosphere {
+    transition: none !important;
   }
   .sv-btn-bevel,
   .sv-btn-bevel:hover:not(:disabled),

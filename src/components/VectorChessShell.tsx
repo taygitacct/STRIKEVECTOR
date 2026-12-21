@@ -224,6 +224,8 @@ export function VectorChessShell({
   pausedRef.current = paused;
   const exitConfirmRef = useRef(false);
   exitConfirmRef.current = exitConfirmOpen;
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
   const [mode, setMode] = useState<VectorChessMode>('3v3');
   const [phase, setPhase] = useState<ChessPhase>('prep');
   const [round, setRound] = useState(1);
@@ -497,14 +499,15 @@ export function VectorChessShell({
           time: opts.timeSec,
           dt: opts.dt,
           appearance: cached.appearance,
-          flashWhite: opts.hitFlash > 0,
-          glowAlpha: isPaperCutout ? 0 : 0.28,
+          flashWhite: opts.hitFlash > 0 && !reducedFlashingRef.current,
+          glowAlpha: isPaperCutout ? 0 : reducedFlashingRef.current ? 0.08 : 0.28,
         });
       } else {
         // Safe fallback monogram token if a custom boss ID is missing
         const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.12, cx, cy, r);
-        const baseHex = opts.hitFlash > 0 ? '#ffffff' : colorToHex(opts.primaryColor);
-        grad.addColorStop(0, opts.hitFlash > 0 ? '#fef9c3' : opts.accentHex);
+        const showFlash = opts.hitFlash > 0 && !reducedFlashingRef.current;
+        const baseHex = showFlash ? '#ffffff' : colorToHex(opts.primaryColor);
+        grad.addColorStop(0, showFlash ? '#fef9c3' : opts.accentHex);
         grad.addColorStop(0.68, baseHex);
         grad.addColorStop(1, '#090d16');
         ctx.fillStyle = grad;
@@ -1193,6 +1196,7 @@ export function VectorChessShell({
         onChangeVolumes={onChangeVolumes}
         onOpenHelp={() => setShowHowToPlay(true)}
         helpLabel="How to Play Vector Chess"
+        accentHex="#eab308"
         extraCenterSlot={
           <div className="flex rounded-lg border border-slate-700/90 overflow-hidden text-[11px] font-bold">
             {(['3v3', '5v5'] as VectorChessMode[]).map((m) => (

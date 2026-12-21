@@ -320,8 +320,8 @@ export function VectormonPvpShell({
       if (shakeRef.current > 0) {
         shakeRef.current = Math.max(0, shakeRef.current - 0.016);
       }
-      const sx = shakeRef.current > 0 ? Math.sin(t * 95) * 6 * shakeRef.current : 0;
-      const sy = shakeRef.current > 0 ? Math.cos(t * 80) * 4 * shakeRef.current : 0;
+      const sx = !reducedFlashing && shakeRef.current > 0 ? Math.sin(t * 95) * 6 * shakeRef.current : 0;
+      const sy = !reducedFlashing && shakeRef.current > 0 ? Math.cos(t * 80) * 4 * shakeRef.current : 0;
 
       ctx.save();
       ctx.translate(sx, sy);
@@ -423,6 +423,8 @@ export function VectormonPvpShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute ?? (() => {})}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="vectormon_pvp"
+        accentHex="#ef4444"
         extraRightSlot={
           <div className="hidden md:flex items-center gap-1.5 font-mono-num text-[11px] text-slate-300 px-1">
             <Trophy className="w-3.5 h-3.5 text-amber-400" />

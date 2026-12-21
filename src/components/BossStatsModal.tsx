@@ -54,7 +54,7 @@ export function BossStatsModal({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
     >
       <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-xl bg-[#0e1118] border border-slate-700 shadow-2xl text-slate-100 overflow-hidden">
         {/* Header */}

@@ -262,6 +262,8 @@ export function SideScrollShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="mega_sonic"
+        accentHex="#3b82f6"
         extraRightSlot={
           <div className="hidden sm:flex items-center gap-1 shrink-0">
             <button

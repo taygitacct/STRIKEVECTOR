@@ -793,8 +793,8 @@ export function DraftArenaShell({
             ...fRig.appearance,
             reducedFlashing: reducedRef.current,
           },
-          flashWhite: f.hitFlash > 0,
-          glowAlpha: reducedRef.current ? 0.14 : 0.3,
+          flashWhite: f.hitFlash > 0 && !reducedRef.current,
+          glowAlpha: reducedRef.current ? 0.08 : 0.3,
         });
 
         if (f.atkAnimTimer > 0) {
@@ -912,6 +912,8 @@ export function DraftArenaShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute ?? (() => {})}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="draft_arena"
+        accentHex="#10b981"
         extraRightSlot={
           <div className="hidden sm:flex items-center gap-1.5 font-mono-num text-[11px] text-slate-300 px-1">
             <Trophy className="w-3.5 h-3.5" style={{ color: rankBadge.colorHex }} />

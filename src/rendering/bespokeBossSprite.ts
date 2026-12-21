@@ -162,7 +162,7 @@ function getFlashScratchCanvas(w: number, h: number): HTMLCanvasElement | null {
 }
 
 /**
- * Renders one of the 193 bespoke pixel sprites directly onto any Canvas 2D context,
+ * Renders one of the 194 bespoke pixel sprites directly onto any Canvas 2D context,
  * anchored at the character's feet `(x, y)` to match `drawRigToCanvas`.
  * Returns `false` if no bespoke sprite exists for `bossId`.
  */
@@ -292,7 +292,7 @@ function renderFrameCanvas(bossId: string, time: number, solidBlack: boolean): H
 
 /**
  * Lazily rasterizes a 2-frame crisp pixel-art PixiJS texture pair + black GI
- * occluder pair for any of the 193 bespoke bosses. Zero network fetches — works
+ * occluder pair for any of the 194 bespoke bosses. Zero network fetches — works
  * identically in dev, itch.io static builds, and Electron desktop `.exe`.
  */
 export function getBespokeBossPixiFrames(bossId: string): BespokeBossPixiFrames | null {

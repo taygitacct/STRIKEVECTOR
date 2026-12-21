@@ -385,6 +385,8 @@ export function VectormonShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="vectormon"
+        accentHex="#38bdf8"
         extraRightSlot={
           <>
           <div className="hidden sm:flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800">

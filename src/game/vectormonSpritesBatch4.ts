@@ -31,28 +31,394 @@ function tri(ctx: CanvasRenderingContext2D, pts: [number, number][], fill: strin
 }
 
 function drawAsmongold(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 3.8) * 1.1;
-  const shirt = pal.shiny ? '#a855f7' : '#334155';
-  // Massive warrior sword on back
-  box(ctx, -18, -32 + b, 4, 48, '#94a3b8');
-  r(ctx, -20, -2 + b, 8, 3, '#facc15');
-  // Torso & lanky arms
-  box(ctx, -9, -8 + b, 18, 22, shirt);
-  r(ctx, -13, -6 + b, 4, 15, '#e8be9e');
-  r(ctx, 9, -6 + b, 4, 15, '#e8be9e');
-  // Long stringy hair + beard
-  box(ctx, -10, -26 + b, 20, 18, '#3f2e21');
-  box(ctx, -8, -23 + b, 16, 13, '#e8be9e');
-  r(ctx, -7, -25 + b, 14, 3, '#e8be9e'); // receding hairline detail
+  const b = Math.sin(t * 2.8) * 0.85;
+  const hairSway = Math.round(Math.sin(t * 3.4) * 1);
+  const browRaise = Math.sin(t * 1.9) > 0.15 ? -2 : 0;
+  const sipLift = Math.max(0, Math.sin(t * 1.4 - 0.8)) > 0.7 ? -2 : 0;
+  const roachX = Math.round(Math.sin(t * 2.7) * 5);
+  const antWiggle = Math.sin(t * 14) > 0 ? -1 : 0;
+
+  // Palette (normal vs shiny OTK Royal Edition)
+  const outline = '#0b0e14';
+  const skin = '#e7bfa1';
+  const skinShade = '#c69573';
+  const skinHi = '#f7dcc5';
+  const hairBase = '#4b3423';
+  const hairDark = '#2b1c12';
+  const hairHi = '#6e4e35';
+  const shirt = pal.shiny ? '#6d28d9' : '#363c46';
+  const shirtDark = pal.shiny ? '#4c1d95' : '#22262e';
+  const shirtHi = pal.shiny ? '#8b5cf6' : '#4b5361';
+  const jeans = pal.shiny ? '#1e293b' : '#2c3f59';
+  const jeansShade = pal.shiny ? '#0f172a' : '#1e2b3d';
+  const jeansHi = pal.shiny ? '#334155' : '#3d5575';
+  const gold = pal.shiny ? '#fef08a' : '#f5b82e';
+  const goldDark = '#b45309';
+  const runeGlow = pal.shiny ? '#e879f9' : '#f59e0b';
+  const canBody = pal.shiny ? '#f59e0b' : '#8b0d24';
+  const canHi = pal.shiny ? '#fde68a' : '#d92646';
+
+  // Subtle grounded contact shadow at y = 26
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.fillRect(-13, 25, 26, 2);
+
+  // --- OVERSIZED RAID-TIER GREATSWORD (behind silhouette for crisp face read) ---
+  ctx.save();
+  ctx.translate(isBack ? -12 : -15, -4 + b);
+  ctx.rotate(isBack ? -0.34 : -0.22);
+  // Blade outline & forged steel bevel
+  box(ctx, -3, -30, 6, 38, '#94a3b8', outline);
+  r(ctx, -2, -29, 2, 36, '#cbd5e1'); // lit bevel edge
+  r(ctx, 1, -29, 2, 36, '#64748b'); // shaded bevel edge
+  r(ctx, 0, -24, 1, 27, runeGlow); // fuller rune vein
+  // Tip bevel
+  tri(ctx, [[-3, -30], [0, -37], [3, -30]], '#cbd5e1', outline);
+  r(ctx, -1, -34, 1, 4, '#f8fafc');
+  // Gilded crossguard & grip
+  box(ctx, -8, 6, 16, 4, gold, outline);
+  r(ctx, -7, 6, 14, 1, '#fef08a');
+  r(ctx, -7, 9, 14, 1, goldDark);
+  r(ctx, -2, 10, 4, 8, '#3b2416');
+  box(ctx, -3, 17, 6, 4, gold, outline);
+  ctx.restore();
+
+  // --- TALL LANKY LEGS (grounded flush at y = 26) ---
+  // Left leg
+  box(ctx, -7, 9 + b * 0.25, 6, 14, jeans, outline);
+  r(ctx, -6, 11 + b * 0.25, 2, 9, jeansHi);
+  r(ctx, -2, 10 + b * 0.25, 1, 12, jeansShade);
+  // Right leg
+  box(ctx, 1, 9 + b * 0.25, 6, 14, jeans, outline);
+  r(ctx, 2, 11 + b * 0.25, 2, 9, jeansHi);
+  r(ctx, 6, 10 + b * 0.25, 1, 12, jeansShade);
+  // Grounded worn canvas sneakers (feet anchored y = 26)
+  box(ctx, -8, 22, 7, 4, '#272c35', outline);
+  r(ctx, -8, 25, 7, 1, '#e2e8f0'); // white rubber sole
+  r(ctx, -7, 23, 3, 1, '#cbd5e1'); // toe cap
+  box(ctx, 1, 22, 7, 4, '#272c35', outline);
+  r(ctx, 1, 25, 7, 1, '#e2e8f0');
+  r(ctx, 4, 23, 3, 1, '#cbd5e1');
+
+  // --- PLAIN EVERYDAY CHARCOAL T-SHIRT ("Same Shirt" Tribute!) ---
+  // Jeans waist + dark leather belt + tiny Kaise silver heart charm
+  r(ctx, -7, 8 + b * 0.5, 14, 2, '#1f1916');
+  r(ctx, -2, 8 + b * 0.5, 4, 2, gold); // buckle
   if (!isBack) {
-    r(ctx, -5, -18 + b, 3, 2, '#0f172a');
-    r(ctx, 2, -18 + b, 3, 2, '#0f172a');
-    r(ctx, -6, -13 + b, 12, 4, '#3f2e21'); // scruff beard
-    r(ctx, -2, -12 + b, 4, 2, '#e8be9e');
+    r(ctx, 4, 9 + b * 0.5, 2, 2, '#f472b6'); // subtle heart keychain nod
+  } else {
+    // Back denim pockets
+    r(ctx, -6, 12 + b * 0.3, 4, 3, jeansShade);
+    r(ctx, 2, 12 + b * 0.3, 4, 3, jeansShade);
   }
-  // Soda cup
-  box(ctx, 11, 2 + b, 6, 9, '#ef4444');
-  r(ctx, 13, -3 + b, 2, 5, '#f8fafc');
+  // Slender torso
+  box(ctx, -8, -10 + b, 16, 18, shirt, outline);
+  r(ctx, -7, -9 + b, 14, 2, shirtHi); // shoulder highlight
+  r(ctx, -6, -4 + b, 1, 10, shirtDark); // draped cotton fold
+  r(ctx, 4, -2 + b, 1, 9, shirtDark);
+  r(ctx, -7, 6 + b, 14, 2, shirtDark); // bottom hem shade
+  // Relaxed short sleeves
+  box(ctx, -12, -10 + b, 4, 7, shirt, outline);
+  r(ctx, -11, -9 + b, 2, 2, shirtHi);
+  box(ctx, 8, -10 + b, 4, 7, shirt, outline);
+  r(ctx, 9, -9 + b, 2, 2, shirtHi);
+
+  // --- LONG SKINNY LANKY ARMS ---
+  // Right arm (sword side, thin forearms)
+  box(ctx, -12, -3 + b, 3, 13, skin, outline);
+  r(ctx, -12, 8 + b, 3, 3, skinShade);
+  // Left arm (holding iconic Dr Pepper can!)
+  box(ctx, 9, -3 + b + sipLift * 0.5, 3, 11, skin, outline);
+  r(ctx, 9, 6 + b + sipLift * 0.5, 3, 3, skinShade);
+
+  // --- SIGNATURE RED DR PEPPER CAN + BENT WHITE STRAW ---
+  if (!isBack) {
+    box(ctx, 11, 2 + b + sipLift, 5, 8, canBody, outline);
+    r(ctx, 11, 2 + b + sipLift, 5, 1, '#cbd5e1'); // metallic aluminum rim
+    r(ctx, 12, 4 + b + sipLift, 2, 4, canHi); // logo glint
+    r(ctx, 11, 9 + b + sipLift, 5, 1, '#94a3b8'); // base rim
+    r(ctx, 13, -3 + b + sipLift, 1, 5, '#f8fafc'); // white straw
+    r(ctx, 12, -3 + b + sipLift, 2, 1, '#f8fafc'); // bendy tip
+  }
+
+  // --- LANKY FORWARD NECK ---
+  box(ctx, -3, -13 + b, 6, 4, skinShade, outline);
+  r(ctx, -2, -12 + b, 4, 2, skin);
+
+  // --- BACK LAYER OF LONG, UNKEMPT SHOULDER-LENGTH HAIR ---
+  box(ctx, -11, -28 + b, 22, 18, hairDark, outline);
+  // Left & right cascading messy hair strands past shoulders
+  box(ctx, -12 + hairSway * 0.3, -17 + b, 5, 11, hairBase, outline);
+  r(ctx, -11 + hairSway * 0.3, -16 + b, 2, 9, hairHi);
+  r(ctx, -10 + hairSway * 0.5, -7 + b, 2, 3, hairDark);
+  box(ctx, 7 + hairSway * 0.3, -17 + b, 5, 11, hairBase, outline);
+  r(ctx, 8 + hairSway * 0.3, -16 + b, 2, 9, hairHi);
+  r(ctx, 9 + hairSway * 0.5, -7 + b, 2, 3, hairDark);
+
+  // --- HEAD & FACE ---
+  if (!isBack) {
+    // Narrow angular face with prominent high receding forehead
+    box(ctx, -7, -29 + b, 14, 17, skin, outline);
+    r(ctx, -6, -29 + b, 12, 4, skinHi); // high shiny receding forehead!
+    r(ctx, -3, -28 + b, 4, 2, '#fff7ed'); // iconic bald-glint specular
+    // Receding M-shaped temple hair wisps framing forehead
+    r(ctx, -8, -28 + b, 3, 7, hairBase);
+    r(ctx, 5, -28 + b, 3, 7, hairBase);
+    r(ctx, -7, -29 + b, 2, 3, hairDark);
+    r(ctx, 5, -29 + b, 2, 3, hairDark);
+    r(ctx, -5, -26 + b, 1, 2, hairBase); // thin side wisp
+    r(ctx, 4, -26 + b, 1, 2, hairBase);
+
+    // Subtle hollow gamer cheeks & narrow jaw shadow
+    r(ctx, -7, -18 + b, 1, 5, skinShade);
+    r(ctx, 6, -18 + b, 1, 5, skinShade);
+    r(ctx, -5, -13 + b, 10, 1, skinShade);
+
+    // Expressive thick eyebrows — SIGNATURE SKEPTICAL EYEBROW RAISE!
+    r(ctx, -6, -23 + b + browRaise, 5, 2, hairDark); // arched raised left brow
+    r(ctx, 1, -22 + b, 5, 2, hairDark); // lowered right brow
+
+    // Eyes + under-eye tired gamer shadow
+    r(ctx, -5, -20 + b, 4, 2, '#f8fafc');
+    r(ctx, 1, -20 + b, 4, 2, '#f8fafc');
+    r(ctx, -4, -20 + b, 2, 2, '#1e293b');
+    r(ctx, 2, -20 + b, 2, 2, '#1e293b');
+    r(ctx, -5, -18 + b, 3, 1, '#b88b70'); // faint eye bag
+    r(ctx, 2, -18 + b, 3, 1, '#b88b70');
+
+    // Narrow nose bridge
+    r(ctx, -1, -20 + b, 2, 4, skinShade);
+    r(ctx, 0, -20 + b, 1, 3, skinHi);
+
+    // Iconic scruffy brown mustache + chin goatee (framing mouth, NOT wide beard!)
+    r(ctx, -4, -15 + b, 8, 2, hairBase); // mustache
+    r(ctx, -2, -14 + b, 4, 1, '#f8fafc'); // subtle smirk / "there it is" grin
+    r(ctx, -3, -13 + b, 6, 3, hairBase); // chin goatee tuft
+    r(ctx, -2, -11 + b, 4, 1, hairDark);
+    r(ctx, -5, -14 + b, 1, 1, '#7c5d47'); // subtle jaw stubble
+    r(ctx, 4, -14 + b, 1, 1, '#7c5d47');
+  } else {
+    // Full unkempt shoulder-length brown hair waterfall on back view!
+    box(ctx, -9, -28 + b, 18, 23, hairBase, outline);
+    r(ctx, -7, -26 + b, 2, 18, hairHi);
+    r(ctx, -2, -25 + b, 2, 20, hairDark);
+    r(ctx, 3, -27 + b, 2, 19, hairHi);
+    r(ctx, 6, -24 + b, 2, 17, hairDark);
+    // Jagged messy bottom tips
+    r(ctx, -8 + hairSway * 0.4, -6 + b, 3, 4, hairDark);
+    r(ctx, -3 + hairSway * 0.5, -5 + b, 3, 5, hairBase);
+    r(ctx, 2 + hairSway * 0.4, -5 + b, 3, 4, hairDark);
+    r(ctx, 6 + hairSway * 0.5, -6 + b, 2, 3, hairBase);
+  }
+
+  // --- CROOKED GOLDEN ONE TRUE KING (OTK) CROWN ---
+  ctx.save();
+  ctx.translate(1, -30 + b);
+  ctx.rotate(0.18); // signature rakish tilt!
+  box(ctx, -6, -3, 12, 4, gold, outline);
+  tri(ctx, [[-6, -3], [-6, -8], [-2, -3]], gold, outline);
+  tri(ctx, [[-2, -3], [0, -9], [2, -3]], gold, outline);
+  tri(ctx, [[2, -3], [6, -8], [6, -3]], gold, outline);
+  r(ctx, -5, -1, 10, 1, '#fef08a'); // gleaming top band
+  r(ctx, -1, -2, 2, 2, pal.shiny ? '#38bdf8' : '#dc2626'); // center royal gem
+  ctx.restore();
+
+  // --- THE ROACH KING RETINUE (shoulder roach + scuttling floor roach!) ---
+  // Loyal tiny shoulder roach perched on right/left shoulder
+  const srX = isBack ? 6 : -10;
+  const srY = -11 + b;
+  r(ctx, srX, srY, 4, 2, '#5c2d0c');
+  r(ctx, srX + 1, srY - 1, 2, 1, '#92400e'); // glossy chitin highlight
+  r(ctx, srX - 1, srY - 2 + antWiggle, 1, 2, '#3b1d07'); // twitching antenna
+  r(ctx, srX + 4, srY - 2 - antWiggle, 1, 2, '#3b1d07');
+  // Scuttling floor roach beside his sneakers
+  const frX = 11 + roachX;
+  r(ctx, frX, 24, 5, 2, '#5c2d0c');
+  r(ctx, frX + 1, 23, 3, 1, '#b45309');
+  r(ctx, frX + (roachX >= 0 ? 5 : -1), 23 + antWiggle, 2, 1, '#3b1d07');
+}
+
+function drawFilian(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
+  const hop = Math.abs(Math.sin(t * 4.4)) * -1.4;
+  const tailWave = Math.round(Math.sin(t * 3.9) * 2);
+  const earTwitch = Math.sin(t * 5.6) > 0.72 ? -1 : 0;
+  const snackBob = Math.round(Math.sin(t * 5.2) * 1.1);
+  const outline = '#120f1c';
+
+  // Palette (normal iconic Rindo white/violet vs shiny Cyber-Grape neon edition)
+  const hair = '#f5f7fc';
+  const hairShade = '#cbd5e1';
+  const hairLav = '#ddd6fe';
+  const earPink = '#f9a8d4';
+  const skin = '#fde6d5';
+  const skinShade = '#e9c1a7';
+  const eyeTop = pal.shiny ? '#06b6d4' : '#6b21a8';
+  const eyeBot = pal.shiny ? '#67e8f9' : '#c084fc';
+  const hoodMain = pal.shiny ? '#4c1d95' : '#f1f5f9';
+  const hoodShade = pal.shiny ? '#2e1065' : '#cbd5e1';
+  const sleeveCol = pal.shiny ? '#0e7490' : '#4c1d95';
+  const sleeveHi = pal.shiny ? '#22d3ee' : '#7c3aed';
+  const skirt = '#1e1b29';
+  const skirtHi = '#3b3352';
+  const accent = pal.shiny ? '#22d3ee' : '#a855f7';
+  const bellGold = '#facc15';
+  const trackerLed = pal.shiny ? '#67e8f9' : '#e879f9';
+
+  // Subtle grounded contact shadow at y = 26
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.fillRect(-11, 25, 22, 2);
+
+  // --- LONG FLUFFY SWAYING WHITE-AND-LAVENDER CAT TAIL ---
+  const tx = isBack ? 0 : 8;
+  ctx.save();
+  if (!isBack) {
+    box(ctx, tx, 9 + hop, 6, 4, hair, outline);
+    box(ctx, tx + 4, 5 + hop + tailWave * 0.4, 5, 5, hair, outline);
+    box(ctx, tx + 7 + tailWave * 0.5, 0 + hop + tailWave * 0.6, 5, 6, hair, outline);
+    box(ctx, tx + 6 + tailWave, -5 + hop + tailWave * 0.7, 5, 5, hairLav, outline);
+    r(ctx, tx + 7 + tailWave, -4 + hop + tailWave * 0.7, 2, 3, '#ffffff');
+    r(ctx, tx + 2, 10 + hop, 3, 2, hairShade);
+  }
+  ctx.restore();
+
+  // --- LEGS, THIGH-HIGHS, VR ANKLE TRACKERS & SNEAKER BOOTS (grounded y = 26) ---
+  // Left & right slim athletic thighs
+  box(ctx, -6, 13 + hop * 0.4, 5, 4, skin, outline);
+  box(ctx, 1, 13 + hop * 0.4, 5, 4, skin, outline);
+  // White & violet thigh-high athletic socks
+  box(ctx, -6, 16 + hop * 0.3, 5, 7, hair, outline);
+  r(ctx, -6, 16 + hop * 0.3, 5, 2, accent); // violet garter band
+  r(ctx, -6, 19 + hop * 0.3, 5, 1, accent);
+  box(ctx, 1, 16 + hop * 0.3, 5, 7, hair, outline);
+  r(ctx, 1, 16 + hop * 0.3, 5, 2, accent);
+  r(ctx, 1, 19 + hop * 0.3, 5, 1, accent);
+  // Glowing tiny VR ankle tracker pucks!
+  r(ctx, -7, 20 + hop * 0.2, 2, 2, '#1e1b29');
+  r(ctx, -7, 20 + hop * 0.2, 1, 1, trackerLed);
+  r(ctx, 5, 20 + hop * 0.2, 2, 2, '#1e1b29');
+  r(ctx, 6, 20 + hop * 0.2, 1, 1, trackerLed);
+  // Chunky white & violet sneaker boots (bottom flush y = 26)
+  box(ctx, -7, 22, 6, 4, '#f8fafc', outline);
+  r(ctx, -7, 23, 6, 1, accent);
+  r(ctx, -7, 25, 6, 1, '#581c87'); // violet sole trim
+  box(ctx, 1, 22, 6, 4, '#f8fafc', outline);
+  r(ctx, 1, 23, 6, 1, accent);
+  r(ctx, 1, 25, 6, 1, '#581c87');
+
+  // --- PLEATED SKATER SKIRT + WAIST VR TRACKER ---
+  box(ctx, -8, 8 + hop * 0.7, 16, 6, skirt, outline);
+  r(ctx, -7, 9 + hop * 0.7, 2, 4, skirtHi);
+  r(ctx, -2, 9 + hop * 0.7, 2, 4, skirtHi);
+  r(ctx, 3, 9 + hop * 0.7, 2, 4, skirtHi);
+  r(ctx, -7, 13 + hop * 0.7, 14, 1, accent); // crisp lilac hem stripe
+  // Waist belt + Vive-style VR hip tracker
+  r(ctx, -7, 8 + hop * 0.7, 14, 2, accent);
+  r(ctx, -2, 7 + hop * 0.7, 4, 3, '#1e1b29');
+  r(ctx, -1, 8 + hop * 0.7, 2, 1, trackerLed);
+
+  // --- CROPPED SPORTY WHITE & ROYAL-VIOLET HOODIE ---
+  box(ctx, -7, -7 + hop, 14, 15, hoodMain, outline);
+  r(ctx, -6, 6 + hop, 12, 2, accent); // cropped hem stripe
+  if (!isBack) {
+    // Center zip + violet drawstrings + soft fabric highlight
+    r(ctx, 0, -6 + hop, 1, 13, '#64748b');
+    r(ctx, -3, -5 + hop, 1, 6, accent);
+    r(ctx, 2, -5 + hop, 1, 6, accent);
+    r(ctx, -3, 1 + hop, 1, 1, bellGold);
+    r(ctx, 2, 1 + hop, 1, 1, bellGold);
+    r(ctx, -6, -6 + hop, 3, 4, '#ffffff');
+    // Black velvet cat-choker + golden bell!
+    r(ctx, -5, -9 + hop, 10, 2, '#18181b');
+    box(ctx, -2, -8 + hop, 4, 3, bellGold, outline);
+    r(ctx, -1, -7 + hop, 1, 1, '#fef9c3');
+  } else {
+    // Draped purple-trimmed hood on back view
+    box(ctx, -7, -8 + hop, 14, 9, sleeveCol, outline);
+    r(ctx, -5, -6 + hop, 10, 2, sleeveHi);
+    r(ctx, -4, -3 + hop, 8, 3, hoodMain);
+  }
+
+  // Sporty pushed-up violet sleeves & agile arms
+  box(ctx, -12, -6 + hop, 5, 10, sleeveCol, outline);
+  r(ctx, -11, -5 + hop, 2, 7, sleeveHi);
+  r(ctx, -11, 3 + hop, 3, 3, skin); // playful right paw hand
+  box(ctx, 7, -6 + hop + snackBob * 0.4, 5, 10, sleeveCol, outline);
+  r(ctx, 8, -5 + hop + snackBob * 0.4, 2, 7, sleeveHi);
+  r(ctx, 8, 3 + hop + snackBob * 0.4, 3, 3, skin);
+
+  // --- WELCH'S-STYLE GRAPE FRUIT SNACK POUCH (front left hand!) ---
+  if (!isBack) {
+    const sy = -1 + hop + snackBob;
+    box(ctx, 11, sy, 7, 9, '#6d28d9', outline);
+    r(ctx, 12, sy + 1, 5, 2, '#e879f9'); // glossy wrapper sheen
+    r(ctx, 12, sy + 4, 5, 3, '#f8fafc'); // label band
+    r(ctx, 13, sy + 5, 3, 1, '#7e22ce');
+    // Tiny floating gummy fruit snacks popping out!
+    r(ctx, 12, sy - 3, 2, 2, '#f472b6');
+    r(ctx, 15, sy - 5, 2, 2, '#c084fc');
+    r(ctx, 14, sy - 2, 2, 2, pal.shiny ? '#fde047' : '#ef4444');
+  }
+
+  // --- BACK LAYER OF FLUFFY WHITE CAT-GIRL BOB HAIR ---
+  box(ctx, -11, -27 + hop, 22, 20, hairShade, outline);
+  box(ctx, -12, -23 + hop, 5, 14, hair, outline); // left bouncy cheek tuft
+  r(ctx, -11, -13 + hop, 3, 4, hairLav);
+  box(ctx, 7, -23 + hop, 5, 14, hair, outline); // right bouncy cheek tuft
+  r(ctx, 8, -13 + hop, 3, 4, hairLav);
+
+  // --- OVERSIZED EXPRESSIVE WHITE CAT EARS (NEKOMIMI!) ---
+  // Left ear
+  tri(ctx, [[-9, -25 + hop], [-12, -37 + hop + earTwitch], [-2, -27 + hop]], hair, outline);
+  tri(ctx, [[-8, -26 + hop], [-10, -34 + hop + earTwitch], [-4, -27 + hop]], earPink, '#be185d');
+  // Right ear
+  tri(ctx, [[9, -25 + hop], [12, -37 + hop], [2, -27 + hop]], hair, outline);
+  tri(ctx, [[8, -26 + hop], [10, -34 + hop], [4, -27 + hop]], earPink, '#be185d');
+
+  // --- HEAD & FACE ---
+  if (!isBack) {
+    // Soft rounded anime face
+    box(ctx, -8, -26 + hop, 16, 17, skin, outline);
+    r(ctx, -7, -14 + hop, 14, 1, '#fda4af'); // rosy cheek blush base
+    r(ctx, -7, -14 + hop, 3, 2, '#fbcfe8');
+    r(ctx, 4, -14 + hop, 3, 2, '#fbcfe8');
+    // Snowy-white layered bangs sweeping across forehead
+    box(ctx, -9, -28 + hop, 18, 7, hair, outline);
+    r(ctx, -8, -27 + hop, 16, 2, '#ffffff');
+    r(ctx, -5, -22 + hop, 3, 3, hair);
+    r(ctx, -1, -22 + hop, 3, 4, hair); // center wispy strand
+    r(ctx, 4, -22 + hop, 3, 3, hair);
+    // Cute violet star hair clips!
+    r(ctx, -8, -24 + hop, 3, 2, accent);
+    r(ctx, -7, -25 + hop, 1, 4, '#f8fafc');
+    // Iconic BIG bright Violet-Purple Anime Eyes!
+    r(ctx, -6, -19 + hop, 4, 5, eyeTop);
+    r(ctx, -6, -16 + hop, 4, 2, eyeBot);
+    r(ctx, -6, -19 + hop, 2, 2, '#ffffff'); // glossy sparkle highlight
+    r(ctx, -3, -15 + hop, 1, 1, '#f8fafc');
+    r(ctx, -7, -20 + hop, 5, 1, '#1e1b29'); // crisp anime upper lash
+    r(ctx, 2, -19 + hop, 4, 5, eyeTop);
+    r(ctx, 2, -16 + hop, 4, 2, eyeBot);
+    r(ctx, 2, -19 + hop, 2, 2, '#ffffff');
+    r(ctx, 5, -15 + hop, 1, 1, '#f8fafc');
+    r(ctx, 2, -20 + hop, 5, 1, '#1e1b29');
+    // Cheeky little fang grin (:3 gremlin smile!)
+    r(ctx, -3, -12 + hop, 6, 1, '#7f1d1d');
+    r(ctx, -2, -11 + hop, 4, 1, '#fb7185');
+    r(ctx, -2, -12 + hop, 1, 2, '#f8fafc'); // tiny cute fang!
+    r(ctx, 0, -13 + hop, 1, 1, skinShade); // tiny button nose
+  } else {
+    // Back view: full fluffy snowy-white bob hair + lavender tips + tail curling up!
+    box(ctx, -10, -27 + hop, 20, 21, hair, outline);
+    r(ctx, -9, -25 + hop, 3, 15, '#ffffff');
+    r(ctx, -3, -24 + hop, 3, 16, hairShade);
+    r(ctx, 3, -25 + hop, 3, 15, '#ffffff');
+    r(ctx, 7, -23 + hop, 2, 13, hairShade);
+    r(ctx, -9, -9 + hop, 18, 3, hairLav); // soft lavender bob tip gradient
+    // Iconic fluffy cat tail rising right up center-back!
+    box(ctx, -3, 10 + hop, 6, 4, hair, outline);
+    box(ctx, 1 + tailWave * 0.4, 5 + hop, 5, 6, hair, outline);
+    box(ctx, 3 + tailWave * 0.7, 0 + hop, 5, 6, hairLav, outline);
+  }
+  void hoodShade;
 }
 
 function drawCaseOh(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -541,4 +907,5 @@ export const BESPOKE_SPRITES_BATCH4: Record<string, BespokeSpriteDrawer> = {
   jesus_boss: drawJesusBoss,
   pc_principal_boss: drawPcPrincipal,
   bat_dad_boss: drawBatDad,
+  filian: drawFilian,
 };

@@ -487,6 +487,7 @@ export class VampireSurvivorsEngine {
   private freezeAllTimer = 0;
   private rosaryFlashTimer = 0;
   private screenShake = 0;
+  private reducedFlashing = false;
 
   // HUD banner & unlocks
   private banner: { title: string; subtitle: string; color: string; ttl: number } | null = null;
@@ -828,6 +829,13 @@ export class VampireSurvivorsEngine {
   public setTimeScale(scale: number): void {
     const safe = Number.isFinite(scale) && scale > 0 ? Math.min(2, Math.max(0.5, scale)) : 1;
     this.timeScale = safe;
+  }
+
+  public setReducedFlashing(enabled: boolean): void {
+    this.reducedFlashing = Boolean(enabled);
+    if (this.reducedFlashing) {
+      this.screenShake = 0;
+    }
   }
 
   public getTimeScale(): number {
@@ -4319,8 +4327,8 @@ export class VampireSurvivorsEngine {
     const ctx = this.ctx;
     const { w, h } = this.getViewSize();
     const { w: worldW, h: worldH } = this.getWorldViewSize();
-    const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const shakeX = !this.reducedFlashing && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const shakeY = !this.reducedFlashing && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
 
     const useWebGL = this.isWebGLHordeActive();
     const bgCtx = useWebGL && this.floorCtx ? this.floorCtx : ctx;
@@ -4821,7 +4829,7 @@ export class VampireSurvivorsEngine {
     const auraCoreColor = transformSpec.whiteTipHighlight ? '#f8fafc' : activeAuraColor;
 
     // Awakening sky beam on transformation tier up
-    if (this.transformBeamTimer > 0) {
+    if (this.transformBeamTimer > 0 && !this.reducedFlashing) {
       const bAlpha = Math.min(1, this.transformBeamTimer / 1.1);
       ctx.save();
       ctx.globalAlpha = 0.32 * bAlpha;
@@ -5138,9 +5146,11 @@ export class VampireSurvivorsEngine {
 
     ctx.restore();
 
-    // 9. Rosary flash overlay
+    // 9. Rosary flash overlay (calmed to a subtle warm wash under Reduced Flashing)
     if (this.rosaryFlashTimer > 0) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${this.rosaryFlashTimer * 1.4})`;
+      ctx.fillStyle = this.reducedFlashing
+        ? `rgba(254, 243, 199, ${Math.min(0.18, this.rosaryFlashTimer * 0.35)})`
+        : `rgba(255, 255, 255, ${this.rosaryFlashTimer * 1.4})`;
       ctx.fillRect(0, 0, w, h);
     }
 

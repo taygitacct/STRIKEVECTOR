@@ -119,12 +119,20 @@ export function MenuThemeModal({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-40 flex items-center justify-end p-4 md:p-6 bg-black/35"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[60] flex items-center justify-end p-4 md:p-6 bg-black/42"
     >
-      <div className="w-full max-w-md max-h-[92vh] flex flex-col bg-[#0e1118]/96 backdrop-blur-md border border-slate-700 rounded-xl shadow-2xl overflow-hidden text-slate-100">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <Palette className="w-4 h-4 text-sky-400 shrink-0" />
+      <div className="sv-panel-enter w-full max-w-md max-h-[92vh] flex flex-col bg-[#0e1118]/96 backdrop-blur-md border border-indigo-400/35 rounded-xl shadow-2xl overflow-hidden text-slate-100">
+        <div
+          className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800"
+          style={{ backgroundImage: 'linear-gradient(96deg, rgba(129, 140, 248, 0.2) 0%, rgba(129, 140, 248, 0.06) 40%, rgba(14, 17, 24, 0) 75%)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-indigo-400/45 bg-indigo-500/15 text-indigo-300">
+              <Palette className="w-4 h-4 shrink-0" />
+            </span>
             <div className="min-w-0">
               <h2 className="font-display text-xl font-bold text-white leading-tight truncate">
                 Menu Color Theme
@@ -138,7 +146,7 @@ export function MenuThemeModal({
             type="button"
             onClick={onClose}
             aria-label="Close Theme Editor"
-            className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-indigo-400/60 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -242,7 +250,7 @@ export function MenuThemeModal({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+            className="h-9 px-4 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             Done
           </button>

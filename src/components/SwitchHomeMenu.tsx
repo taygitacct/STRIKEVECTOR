@@ -14,6 +14,11 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { ModeCatalogEntry } from '../game/modeCatalog';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 import { ModeArtSlot } from './ModeArtSlot';
 import { TheCheatButton } from './TheCheatMenu';
@@ -68,7 +73,8 @@ interface DockButtonProps {
   icon: React.ReactNode;
   badgeCount?: number;
   slashed?: boolean;
-  accentClass?: string;
+  ringClass?: string;
+  labelHoverClass?: string;
 }
 
 function DockIconButton({
@@ -78,7 +84,8 @@ function DockIconButton({
   icon,
   badgeCount = 0,
   slashed = false,
-  accentClass = 'group-hover:border-sky-400/75 group-hover:bg-slate-800/95',
+  ringClass = 'border-slate-700/90 bg-slate-900/92 group-hover:border-sky-400/75 group-hover:bg-slate-800/95',
+  labelHoverClass = 'group-hover:text-white',
 }: DockButtonProps) {
   return (
     <button
@@ -89,7 +96,7 @@ function DockIconButton({
       className="group flex flex-col items-center gap-1.5 shrink-0 focus-visible:outline-none cursor-pointer"
     >
       <span
-        className={`relative flex h-14 w-14 sm:h-[60px] sm:w-[60px] items-center justify-center rounded-full border-2 border-slate-700/90 bg-slate-900/92 text-slate-100 transition-transform transition-colors duration-150 group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-sky-400/80 ${accentClass}`}
+        className={`relative flex h-14 w-14 sm:h-[60px] sm:w-[60px] items-center justify-center rounded-full border-2 text-slate-100 transition-all duration-200 group-hover:-translate-y-1 group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-sky-400/80 ${ringClass}`}
       >
         <span className={slashed ? 'opacity-45 flex items-center justify-center' : 'flex items-center justify-center'}>
           {icon}
@@ -121,14 +128,14 @@ function DockIconButton({
           </svg>
         )}
         {badgeCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-500 px-1 font-mono-num text-[11px] font-bold leading-none text-slate-950">
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[11px] font-bold leading-none text-slate-950 shadow-md">
             {badgeCount}
           </span>
         )}
       </span>
       <span
-        className={`whitespace-nowrap text-[11px] sm:text-xs font-semibold leading-none transition-colors group-hover:text-white ${
-          slashed ? 'text-slate-400/80' : 'text-slate-300'
+        className={`whitespace-nowrap text-[11px] sm:text-xs font-semibold leading-none transition-colors duration-150 ${
+          slashed ? 'text-slate-400/80 group-hover:text-rose-200' : `text-slate-300 ${labelHoverClass}`
         }`}
       >
         {label}
@@ -221,6 +228,13 @@ export function SwitchHomeMenu({
 }: SwitchHomeMenuProps) {
   const shelfRef = useRef<HTMLDivElement | null>(null);
   const accent = isSouthParkActive ? '#cbd5e1' : focusedMode.accentHex;
+  const secondaryAccent = isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(focusedMode.accentHex);
+  const ambientBase = isSouthParkActive ? '#171f2b' : deriveAmbientBaseColor(focusedMode.accentHex);
+  const atmosphereStyle = {
+    '--sv-hero-accent': accent,
+    '--sv-hero-accent-2': secondaryAccent,
+    '--sv-hero-base': ambientBase,
+  } as React.CSSProperties;
 
   const focusedModeIdRef = useRef(focusedMode.id);
   focusedModeIdRef.current = focusedMode.id;
@@ -285,7 +299,8 @@ export function SwitchHomeMenu({
   return (
     <div
       data-sv-menu-overlay="true"
-      className={`fixed inset-0 z-20 flex flex-col overflow-hidden ${
+      style={atmosphereStyle}
+      className={`sv-home-atmosphere fixed inset-0 z-20 flex flex-col overflow-hidden ${
         mmtmEnabled ? 'bg-[#07090f]/24' : 'bg-[#0b0d12]/88'
       }`}
     >
@@ -318,7 +333,7 @@ export function SwitchHomeMenu({
               onClick={onStartDemoMode}
               aria-label="Start Demo Mode"
               title="Watch CPU cycle through modes"
-              className="flex h-10 items-center gap-2 rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-semibold text-slate-100 transition-colors hover:border-emerald-400/70 hover:text-emerald-200 cursor-pointer whitespace-nowrap"
+              className="flex h-10 items-center gap-2 rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-semibold text-slate-100 transition-colors hover:border-emerald-400/70 hover:text-emerald-200 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
             >
               <MonitorPlay className="h-4 w-4 text-emerald-300 shrink-0" />
               <span className="hidden sm:inline">Demo</span>
@@ -342,7 +357,7 @@ export function SwitchHomeMenu({
                 <button
                   type="button"
                   onClick={onOpenAccount}
-                  className="flex h-10 items-center rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-semibold text-sky-300 transition-colors hover:border-sky-400/70 cursor-pointer whitespace-nowrap"
+                  className="flex h-10 items-center rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-semibold text-sky-300 transition-colors hover:border-sky-400/70 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
                   <span className="max-w-[140px] truncate">{authNickname}</span>
                 </button>
@@ -351,7 +366,7 @@ export function SwitchHomeMenu({
                   type="button"
                   disabled={authBusy}
                   onClick={onSignIn}
-                  className="flex h-10 items-center gap-2 rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-medium text-slate-100 transition-colors hover:border-slate-500 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  className="flex h-10 items-center gap-2 rounded-full border border-slate-700/90 bg-slate-900/88 px-4 text-sm font-medium text-slate-100 transition-colors hover:border-slate-500 cursor-pointer whitespace-nowrap disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
                   <LogIn className="h-4 w-4 shrink-0" />
                   <span className="hidden sm:inline">{authBusy ? 'Signing In...' : 'Sign In'}</span>
@@ -365,7 +380,7 @@ export function SwitchHomeMenu({
                 onClick={onRequestShutdown}
                 aria-label="Exit and Shut Down"
                 title="Save preferences and shut down"
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900/88 text-slate-100 transition-colors hover:border-rose-400/80 hover:text-rose-300 cursor-pointer shrink-0"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900/88 text-slate-100 transition-colors hover:border-rose-400/80 hover:text-rose-300 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
                 <Power className="h-4 w-4" />
               </button>
@@ -375,36 +390,52 @@ export function SwitchHomeMenu({
 
         {/* Fullscreen Hero Stage (Fixed Vertical Rhythm so Quick Launch cards never resize) */}
         <section className="max-w-3xl w-full shrink-0 pt-1 pb-1 sm:pt-2 sm:pb-2">
-          <div className="flex h-6 flex-nowrap items-center gap-2.5 overflow-hidden whitespace-nowrap text-sm sm:text-base font-semibold text-slate-300 leading-none">
-            <span className="shrink-0" style={{ color: accent }}>
-              {focusedMode.groupLabel}
-            </span>
-            <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
-            <span className="min-w-0 truncate">{focusedMode.meta}</span>
-            {activeMutatorCount > 0 && focusedMode.hasCustomizeOptions && (
-              <>
-                <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
-                <span className="shrink-0 text-amber-300 font-mono-num">
-                  {activeMutatorCount} mutator{activeMutatorCount === 1 ? '' : 's'}
-                </span>
-              </>
-            )}
-          </div>
+          <div
+            key={focusedMode.id}
+            className={isSouthParkActive || isReducedFlashing ? '' : 'sv-hero-copy-enter'}
+          >
+            <div className="flex h-6 flex-nowrap items-center gap-2.5 overflow-hidden whitespace-nowrap text-sm sm:text-base font-semibold text-slate-300 leading-none">
+              <span
+                className="inline-block h-2 w-2 rounded-full shrink-0 transition-colors duration-500"
+                style={{ backgroundColor: accent }}
+                aria-hidden="true"
+              />
+              <span className="shrink-0 transition-colors duration-500" style={{ color: accent }}>
+                {focusedMode.groupLabel}
+              </span>
+              <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
+              <span className="min-w-0 truncate">{focusedMode.meta}</span>
+              {shelfModes[0]?.id === focusedMode.id && (
+                <>
+                  <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
+                  <span className="shrink-0 text-slate-300 font-medium">Last Played</span>
+                </>
+              )}
+              {activeMutatorCount > 0 && focusedMode.hasCustomizeOptions && (
+                <>
+                  <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
+                  <span className="shrink-0 text-amber-300 font-mono-num tabular-nums">
+                    {activeMutatorCount} mutator{activeMutatorCount === 1 ? '' : 's'}
+                  </span>
+                </>
+              )}
+            </div>
 
-          <div className="mt-2 flex h-[56px] sm:h-[76px] lg:h-[104px] items-end overflow-hidden">
-            <h2
-              className={`w-full pb-0.5 font-display font-extrabold leading-[1.05] tracking-tight text-white whitespace-nowrap truncate ${getHeroTitleSizeClass(focusedMode.title)}`}
-            >
-              {focusedMode.title}
-            </h2>
-          </div>
+            <div className="mt-2 flex h-[56px] sm:h-[76px] lg:h-[104px] items-end overflow-hidden">
+              <h2
+                className={`w-full pb-0.5 font-display font-extrabold leading-[1.05] tracking-tight text-white whitespace-nowrap truncate ${getHeroTitleSizeClass(focusedMode.title)}`}
+              >
+                {focusedMode.title}
+              </h2>
+            </div>
 
-          <div className="mt-3 flex h-[44px] sm:h-[52px] lg:h-[58px] max-w-2xl items-start overflow-hidden">
-            <p
-              className={`text-slate-200/90 leading-snug line-clamp-2 ${getHeroTaglineSizeClass(focusedMode.tagline)}`}
-            >
-              {focusedMode.tagline}
-            </p>
+            <div className="mt-3 flex h-[44px] sm:h-[52px] lg:h-[58px] max-w-2xl items-start overflow-hidden">
+              <p
+                className={`text-slate-200/90 leading-snug line-clamp-2 ${getHeroTaglineSizeClass(focusedMode.tagline)}`}
+              >
+                {focusedMode.tagline}
+              </p>
+            </div>
           </div>
 
           <div className="mt-4 sm:mt-5 flex h-14 flex-nowrap items-center gap-3 sm:gap-3.5 shrink-0">
@@ -412,20 +443,24 @@ export function SwitchHomeMenu({
               type="button"
               data-start="true"
               onClick={() => onLaunchMode(focusedMode)}
-              className="flex h-14 items-center gap-3 rounded-xl px-9 text-base font-bold text-slate-950 transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] cursor-pointer whitespace-nowrap shadow-xl"
+              className="flex h-14 items-center gap-3 rounded-xl px-9 text-base font-bold text-slate-950 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               style={{
                 backgroundColor: isSouthParkActive ? '#e2e8f0' : accent,
+                boxShadow:
+                  isSouthParkActive || isReducedFlashing
+                    ? '0 10px 24px -10px rgba(0,0,0,0.65)'
+                    : `0 12px 32px -10px ${accent}99, 0 0 0 1px rgba(255,255,255,0.2) inset`,
               }}
             >
               <Play className="h-5 w-5 fill-current shrink-0" />
-              <span>Play Now</span>
+              <span>{shelfModes[0]?.id === focusedMode.id ? 'Continue' : 'Play Now'}</span>
             </button>
 
             {focusedMode.hasCustomizeOptions && (
               <button
                 type="button"
                 onClick={onOpenCustomize}
-                className="flex h-14 items-center gap-2.5 rounded-xl border-2 border-slate-600/85 bg-slate-900/85 px-7 text-base font-semibold text-slate-100 transition-colors hover:border-slate-400 hover:bg-slate-800/90 cursor-pointer whitespace-nowrap"
+                className="flex h-14 items-center gap-2.5 rounded-xl border-2 border-slate-600/85 bg-slate-900/85 px-7 text-base font-semibold text-slate-100 transition-all duration-200 hover:border-slate-300/80 hover:bg-slate-800/90 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
               >
                 <SlidersHorizontal className="h-5 w-5 text-slate-200 shrink-0" />
                 <span>Customize</span>
@@ -477,14 +512,20 @@ export function SwitchHomeMenu({
                           onFocusMode(mode);
                         }
                       }}
-                      className={`group relative flex h-full w-[210px] sm:w-[238px] lg:w-[260px] xl:w-[280px] 2xl:w-[312px] shrink-0 flex-col overflow-hidden rounded-2xl border-2 text-left transition-transform duration-150 focus-visible:outline-none cursor-pointer ${
+                      className={`group relative flex h-full w-[210px] sm:w-[238px] lg:w-[260px] xl:w-[280px] 2xl:w-[312px] shrink-0 flex-col overflow-hidden rounded-2xl border-2 text-left transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer ${
                         isFocused
-                          ? '-translate-y-1 bg-slate-900/95 shadow-2xl'
+                          ? '-translate-y-1 bg-slate-900/95'
                           : 'border-slate-800/90 bg-slate-950/88 hover:-translate-y-0.5 hover:border-slate-600'
                       }`}
                       style={
                         isFocused
-                          ? { borderColor: isSouthParkActive ? '#cbd5e1' : mode.accentHex }
+                          ? {
+                              borderColor: isSouthParkActive ? '#cbd5e1' : mode.accentHex,
+                              boxShadow:
+                                isSouthParkActive || isReducedFlashing
+                                  ? '0 20px 36px -14px rgba(0,0,0,0.8)'
+                                  : `0 20px 38px -12px ${mode.accentHex}55, 0 0 0 1px ${mode.accentHex}40`,
+                            }
                           : undefined
                       }
                     >
@@ -514,7 +555,7 @@ export function SwitchHomeMenu({
                 <button
                   type="button"
                   onClick={onOpenModeGallery}
-                  className="flex h-full w-[172px] sm:w-[196px] lg:w-[216px] xl:w-[236px] 2xl:w-[260px] flex-col items-center justify-center gap-3.5 rounded-2xl border-2 border-dashed border-slate-600/90 bg-slate-950/80 px-4 py-5 text-center text-slate-100 transition-transform transition-colors duration-150 hover:-translate-y-0.5 hover:border-sky-400/80 hover:bg-slate-900/90 cursor-pointer"
+                  className="flex h-full w-[172px] sm:w-[196px] lg:w-[216px] xl:w-[236px] 2xl:w-[260px] flex-col items-center justify-center gap-3.5 rounded-2xl border-2 border-dashed border-slate-600/90 bg-slate-950/80 px-4 py-5 text-center text-slate-100 transition-transform transition-colors duration-150 hover:-translate-y-0.5 hover:border-sky-400/80 hover:bg-slate-900/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 cursor-pointer"
                 >
                   <div className="flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-2xl border border-slate-700 bg-slate-900/95 text-sky-300">
                     <LayoutGrid className="h-8 w-8 sm:h-10 sm:w-10" />
@@ -535,40 +576,56 @@ export function SwitchHomeMenu({
             aria-label="Console Dock"
             className="mt-auto flex items-center justify-center shrink-0"
           >
-            <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-5 lg:gap-6 rounded-2xl border border-slate-800/90 bg-slate-950/82 px-5 sm:px-7 py-3 backdrop-blur-md shadow-2xl">
+            <div
+              className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-5 lg:gap-6 rounded-2xl border bg-slate-950/84 px-5 sm:px-7 py-3 backdrop-blur-md shadow-2xl transition-colors duration-500"
+              style={{
+                borderColor: isSouthParkActive ? '#334155' : `${accent}3d`,
+                boxShadow:
+                  isSouthParkActive || isReducedFlashing
+                    ? '0 18px 40px -14px rgba(0,0,0,0.82)'
+                    : `0 18px 42px -12px rgba(0,0,0,0.86), 0 0 28px -14px ${accent}55`,
+              }}
+            >
               <DockIconButton
                 label="Modes"
                 fullTitle="All Modes Gallery"
                 onClick={onOpenModeGallery}
-                icon={<LayoutGrid className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-sky-300" />}
+                icon={<LayoutGrid className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.modes.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.modes.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.modes.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Gallery"
                 fullTitle="Boss Gallery Museum"
                 onClick={onOpenBossGallery}
-                icon={<Frame className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-amber-200" />}
-                accentClass="group-hover:border-amber-300/75 group-hover:bg-slate-800/95"
+                icon={<Frame className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.gallery.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.gallery.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.gallery.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Music"
                 fullTitle="Music Jukebox & Splash Scenes"
                 onClick={onOpenJukebox}
-                icon={<Music className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-sky-300" />}
+                icon={<Music className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.music.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.music.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.music.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Daily"
                 fullTitle="Daily Challenges"
                 onClick={onOpenDaily}
                 badgeCount={unclaimedDailyCount}
-                icon={<Calendar className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-emerald-300" />}
-                accentClass="group-hover:border-emerald-400/75 group-hover:bg-slate-800/95"
+                icon={<Calendar className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.daily.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.daily.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.daily.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Records"
                 fullTitle={isStaticItch ? 'Records & Trophies' : 'Leaderboards & Trophies'}
                 onClick={onOpenLeaderboards}
-                icon={<Trophy className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-amber-300" />}
-                accentClass="group-hover:border-amber-400/75 group-hover:bg-slate-800/95"
+                icon={<Trophy className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.records.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.records.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.records.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Bongo"
@@ -579,25 +636,29 @@ export function SwitchHomeMenu({
                     : 'Bongo Boss Companion'
                 }
                 onClick={onLaunchBongoBoss}
-                icon={<Smile className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-pink-300" />}
-                accentClass={
+                icon={<Smile className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.bongo.dockIconClass}`} />}
+                ringClass={
                   !isDesktopApp || isStaticItch
-                    ? 'group-hover:border-rose-400/65 group-hover:bg-slate-800/95'
-                    : 'group-hover:border-pink-400/75 group-hover:bg-slate-800/95'
+                    ? 'border-rose-400/35 bg-rose-950/35 group-hover:border-rose-400/70 group-hover:bg-rose-950/55'
+                    : DOCK_ACCENTS.bongo.dockRingClass
                 }
+                labelHoverClass={DOCK_ACCENTS.bongo.dockLabelHoverClass}
               />
               <DockIconButton
                 label={customKeybindCount > 0 ? `Keys (${customKeybindCount})` : 'Controls'}
                 fullTitle={customKeybindCount > 0 ? `Controls (${customKeybindCount} Custom)` : 'Controls & Keybinds'}
                 onClick={onOpenControls}
-                icon={<Keyboard className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-cyan-300" />}
-                accentClass="group-hover:border-cyan-400/75 group-hover:bg-slate-800/95"
+                icon={<Keyboard className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.controls.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.controls.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.controls.dockLabelHoverClass}
               />
               <DockIconButton
                 label="Settings"
                 fullTitle="Settings & Visuals"
                 onClick={onOpenSettings}
-                icon={<SlidersHorizontal className="h-6 w-6 sm:h-[26px] sm:w-[26px] text-slate-100" />}
+                icon={<SlidersHorizontal className={`h-6 w-6 sm:h-[26px] sm:w-[26px] ${DOCK_ACCENTS.settings.dockIconClass}`} />}
+                ringClass={DOCK_ACCENTS.settings.dockRingClass}
+                labelHoverClass={DOCK_ACCENTS.settings.dockLabelHoverClass}
               />
               {cheatUnlocked && (
                 <div className="ml-1 flex flex-col items-center gap-1.5 border-l border-slate-700/80 pl-4 sm:pl-5">

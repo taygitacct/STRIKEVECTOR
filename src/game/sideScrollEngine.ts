@@ -9,6 +9,11 @@ import {
   type KeyBindings,
 } from './keyBindings';
 import {
+  SIDESCROLL_INPUT_BUFFER_SEC,
+  hasActiveDomDialog,
+  isEditableKeyboardTarget,
+} from './inputBuffer';
+import {
   MAX_WEAPON_UPGRADE_LEVEL,
   MEGA_SONIC_HEROES,
   RING_SHIELD_MAX,
@@ -270,6 +275,9 @@ export class SideScrollEngine {
   private walkCycle = 0;
   private prevJumpHeld = false;
   private prevAttackHeld = false;
+  private jumpBuffer = 0;
+  private dashBuffer = 0;
+  private attackBuffer = 0;
   private stageTookDamage = false;
 
   // Timing & feel
@@ -407,11 +415,14 @@ export class SideScrollEngine {
 
   private onWindowBlur = (): void => {
     this.keys.clear();
+    this.jumpBuffer = 0;
+    this.dashBuffer = 0;
+    this.attackBuffer = 0;
   };
 
   private onVisibilityChange = (): void => {
     if (document.hidden) {
-      this.keys.clear();
+      this.onWindowBlur();
     }
   };
 
@@ -434,8 +445,10 @@ export class SideScrollEngine {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (isEditableKeyboardTarget(e.target)) return;
     const code = e.code;
     const kb = this.keyBindings;
+    if (hasActiveDomDialog()) return;
     const isGameKey =
       matchesKeyAction(code, 'p1_left', kb) ||
       matchesKeyAction(code, 'p1_right', kb) ||
@@ -469,8 +482,29 @@ export class SideScrollEngine {
       e.preventDefault();
     }
 
+    const wasDown = this.keys.has(code);
     this.keys.add(code);
     this.audio?.unlock();
+
+    if (!wasDown && !e.repeat && this.state === 'RUNNING') {
+      if (
+        code === 'Space' ||
+        matchesKeyAction(code, 'p1_jump', kb) ||
+        matchesKeyAction(code, 'p2_jump', kb)
+      ) {
+        this.jumpBuffer = SIDESCROLL_INPUT_BUFFER_SEC.jump;
+      }
+      if (matchesKeyAction(code, 'p1_dash', kb)) {
+        this.dashBuffer = SIDESCROLL_INPUT_BUFFER_SEC.dash;
+      }
+      if (
+        matchesKeyAction(code, 'p1_light', kb) ||
+        matchesKeyAction(code, 'p1_heavy', kb) ||
+        matchesKeyAction(code, 'p1_shoot', kb)
+      ) {
+        this.attackBuffer = SIDESCROLL_INPUT_BUFFER_SEC.attack;
+      }
+    }
 
     if (code === 'KeyQ' || code === 'KeyE') {
       if (this.stolenWeapons.length > 0 && this.state === 'RUNNING') {
@@ -604,6 +638,9 @@ export class SideScrollEngine {
     this.chargeTimer = 0;
     this.spinDashTimer = 0;
     this.dashCooldown = 0;
+    this.jumpBuffer = 0;
+    this.dashBuffer = 0;
+    this.attackBuffer = 0;
     this.speedBoostTimer = 0;
     this.stageTookDamage = false;
     this.stageElapsedSec = 0;
@@ -948,7 +985,10 @@ export class SideScrollEngine {
     }
 
     const input = this.getInputSnapshot();
-    const jumpJustPressed = input.jumpHeld && !this.prevJumpHeld;
+    if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    if (this.dashBuffer > 0) this.dashBuffer = Math.max(0, this.dashBuffer - dt);
+    if (this.attackBuffer > 0) this.attackBuffer = Math.max(0, this.attackBuffer - dt);
+    const jumpJustPressed = (input.jumpHeld && !this.prevJumpHeld) || this.jumpBuffer > 0;
     this.prevJumpHeld = input.jumpHeld;
 
     const wepSpec = getWeaponUpgradeSpec(this.hero.id, this.weaponLevel);
@@ -975,8 +1015,9 @@ export class SideScrollEngine {
       }
     }
 
-    // Sonic Spin-Dash / Mega Slide Dash
-    if (input.dashPressed && this.dashCooldown <= 0) {
+    // Sonic Spin-Dash / Mega Slide Dash (buffered across hitstop & cooldowns)
+    if ((input.dashPressed || this.dashBuffer > 0) && this.dashCooldown <= 0) {
+      this.dashBuffer = 0;
       this.dashCooldown = this.hero.id === 'sonic' ? 0.52 : 0.7;
       this.spinDashTimer = this.hero.id === 'sonic' ? 0.34 : 0.2;
       this.pvx = this.facing * (this.hero.id === 'sonic' ? 760 : 610);
@@ -1008,6 +1049,7 @@ export class SideScrollEngine {
     this.flightFuel = jf.flightFuel;
     this.isFlying = jf.isFlying;
     if (jf.didJump) {
+      this.jumpBuffer = 0;
       this.grounded = false;
       this.squashX = 0.78;
       this.squashY = 1.26;
@@ -1236,19 +1278,28 @@ export class SideScrollEngine {
       if (attackHeld) {
         this.chargeTimer += dt;
         if (this.attackCooldown <= 0 && this.chargeTimer < 0.25) {
+          this.attackBuffer = 0;
           this.fireMegaBuster(false, wepSpec);
           this.attackCooldown = wepSpec.cooldown;
         }
+      } else if (this.attackBuffer > 0 && this.attackCooldown <= 0 && this.chargeTimer < 0.45) {
+        this.attackBuffer = 0;
+        this.fireMegaBuster(false, wepSpec);
+        this.attackCooldown = wepSpec.cooldown;
+        this.chargeTimer = 0;
       } else {
         if (this.prevAttackHeld && this.chargeTimer >= 0.45) {
+          this.attackBuffer = 0;
           this.fireMegaBuster(true, wepSpec);
           this.attackCooldown = wepSpec.cooldown;
         }
         this.chargeTimer = 0;
       }
     } else {
-      // Sonic: Pressing attack launches a rapid Spin-Dash Roll / Air Homing Strike
-      if (attackHeld && !this.prevAttackHeld && this.attackCooldown <= 0) {
+      // Sonic: Pressing attack launches a rapid Spin-Dash Roll / Air Homing Strike (buffered)
+      const wantSpinStrike = (attackHeld && !this.prevAttackHeld) || this.attackBuffer > 0;
+      if (wantSpinStrike && this.attackCooldown <= 0) {
+        this.attackBuffer = 0;
         this.attackCooldown = wepSpec.cooldown;
         this.spinDashTimer = 0.28;
         this.invulnTimer = Math.max(this.invulnTimer, 0.28);

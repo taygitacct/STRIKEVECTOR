@@ -263,6 +263,7 @@ export function VampireSurvivorsShell({
     });
     engine.setCpuControl(cpuEnabled);
     engine.setTimeScale(clock.speedRef.current);
+    engine.setReducedFlashing(reducedFlashing);
     engineRef.current = engine;
 
     return () => {
@@ -276,6 +277,10 @@ export function VampireSurvivorsShell({
   useEffect(() => {
     engineRef.current?.setCpuControl(cpuEnabled);
   }, [cpuEnabled]);
+
+  useEffect(() => {
+    engineRef.current?.setReducedFlashing(reducedFlashing);
+  }, [reducedFlashing]);
 
   useEffect(() => {
     if (demoMode && !inRun) {
@@ -442,6 +447,8 @@ export function VampireSurvivorsShell({
           sfxVolume={sfxVolume}
           onToggleMute={onToggleMute}
           onChangeVolumes={onChangeVolumes}
+          helpModeId="vampire_survivors"
+          accentHex="#dc2626"
           extraRightSlot={
             hud && (
               <button
@@ -1124,6 +1131,8 @@ export function VampireSurvivorsShell({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="vampire_survivors"
+        accentHex="#dc2626"
         extraRightSlot={
           <button
             type="button"

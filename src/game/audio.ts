@@ -2452,6 +2452,95 @@ export class AudioEngine {
     osc.stop(now + 0.042);
   }
 
+  /**
+   * Harmonic node pluck for Latent Drift's Attention Thread.
+   * Timbre glides smoothly from pure sine (Crystal) to warm triangle (Flow)
+   * to low-pass filtered sawtooth refraction (Fracture).
+   */
+  public playHarmonicNode(noteIndex: number, temperature: number): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const decision = this.pickupThrottle.tryTrigger(now * 1000, 48);
+    if (!decision.allowed) return;
+    const dest = this.sfxBus ?? this.master;
+
+    const t = Math.max(0, Math.min(1.5, temperature));
+    // Lydian pentatonic interval ladder (C4, D4, E4, F#4, G4, A4, B4, D5)
+    const freqs = [261.63, 293.66, 329.63, 369.99, 392.0, 440.0, 493.88, 587.33];
+    const baseFreq = freqs[Math.abs(Math.floor(noteIndex)) % freqs.length]!;
+    const shimmerDetune = t > 0.85 ? 8 : t > 0.35 ? 3 : 0;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = t <= 0.35 ? 'sine' : t <= 0.85 ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(baseFreq * decision.pitchRatio, now);
+    osc.detune.setValueAtTime(shimmerDetune, now);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(t <= 0.35 ? 1600 : t <= 0.85 ? 2400 : 1950, now);
+    lp.frequency.exponentialRampToValueAtTime(680, now + 0.24);
+    lp.Q.value = t > 0.85 ? 3.2 : 0.9;
+
+    const g = this.ctx.createGain();
+    const peak = (t > 0.85 ? 0.085 : 0.115) * decision.gainMultiplier;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  /**
+   * Multi-voice harmonic chord resolved when closing an Attention Thread polygon.
+   */
+  public playHarmonicChord(kind: 'triangle' | 'quad' | 'star', temperature: number): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.sfxBus ?? this.master;
+    const t = Math.max(0, Math.min(1.5, temperature));
+
+    const chordMap: Record<'triangle' | 'quad' | 'star', number[]> = {
+      triangle: [261.63, 329.63, 392.0],
+      quad: [261.63, 329.63, 392.0, 493.88],
+      star: [261.63, 329.63, 369.99, 493.88, 587.33],
+    };
+    const freqs = chordMap[kind];
+    const dur = kind === 'star' ? 0.62 : kind === 'quad' ? 0.48 : 0.38;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(t <= 0.35 ? 1900 : t <= 0.85 ? 2600 : 2900, now);
+    lp.frequency.exponentialRampToValueAtTime(720, now + dur);
+    lp.Q.value = t > 0.85 ? 2.4 : 0.7;
+    lp.connect(dest);
+
+    const perVoicePeak = (kind === 'star' ? 0.068 : 0.078) * (3 / freqs.length);
+    freqs.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const start = now + idx * 0.022;
+      const osc = this.ctx.createOscillator();
+      osc.type = t <= 0.35 ? 'sine' : t <= 0.85 ? 'triangle' : idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      if (t > 0.85) {
+        osc.detune.setValueAtTime(idx % 2 === 0 ? -6 : 6, start);
+      }
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(perVoicePeak, start + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(start);
+      osc.stop(start + dur + 0.04);
+    });
+  }
+
   public playStageClear(): void {
     this.triggerVisualPulse(0.8);
     if (this.muted || !this.ctx || !this.master) return;

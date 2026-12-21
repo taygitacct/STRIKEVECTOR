@@ -29,6 +29,8 @@ import {
   buildMahoragaRig,
   buildUlquiorraRig,
 } from './finale3DBossModelsBatch3';
+import { buildAsmongoldRig } from './finale3DBossModelsAsmongold';
+import { buildFilianRig } from './finale3DBossModelsFilian';
 
 export interface ProceduralBossRig {
   id: Finale3DBossId;
@@ -961,5 +963,9 @@ export function createProceduralFinale3DBoss(id: Finale3DBossId): ProceduralBoss
       return buildUlquiorraRig(disposeObject3DTree);
     case 'jojo_boss_dio':
       return buildDioRig(disposeObject3DTree);
+    case 'asmongold':
+      return buildAsmongoldRig(disposeObject3DTree);
+    case 'filian':
+      return buildFilianRig(disposeObject3DTree);
   }
 }

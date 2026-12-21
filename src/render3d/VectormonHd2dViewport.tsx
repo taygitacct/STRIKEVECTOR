@@ -831,7 +831,7 @@ export function VectormonHd2dViewport({
               <div className="text-xs font-bold tracking-widest text-sky-300">HD-2D EDITION</div>
               <div className="text-2xl font-black tracking-tight text-white">VECTORMON</div>
               <div className="text-[11px] text-slate-400">
-                10 Towns · 42 Maps · 193 Bespoke Sprites · 17 3D Bosses
+                10 Towns · 42 Maps · 194 Bespoke Sprites · 19 3D Bosses
               </div>
             </div>
             <div className="space-y-2 text-sm font-bold">

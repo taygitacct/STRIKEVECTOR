@@ -200,7 +200,7 @@ const CORE_MODE_ENTRIES: ModeCatalogEntry[] = [
     shortTitle: 'Story',
     tagline: 'Fight across themed arenas with stage bosses.',
     meta: '1P · Campaign Stages',
-    accentHex: '#60a5fa',
+    accentHex: '#2dd4bf',
     launchKind: 'inline',
     hasCustomizeOptions: true,
   }),

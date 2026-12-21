@@ -13,6 +13,11 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BossCatalogEntry } from '../game/bossCatalog';
 import { triggerGamepadRumble } from '../game/gamepadHaptics';
+import {
+  TRAINING_LAB_BUFFER_SEC,
+  hasActiveDomDialog,
+  isEditableKeyboardTarget,
+} from '../game/inputBuffer';
 import type { RigState, StickAppearance } from '../game/rig';
 import { SOUTH_PARK_BOYS, type SouthParkCharacterSpec } from '../game/southPark';
 import { computeCardboardFlapOffset } from '../game/southParkExtras';
@@ -302,6 +307,8 @@ export function BossTrainingLab({
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const pauseMenuOpenRef = useRef(false);
   pauseMenuOpenRef.current = pauseMenuOpen;
+  const reducedFlashingRef = useRef(reducedFlashing);
+  reducedFlashingRef.current = reducedFlashing;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<SimState>(INITIAL_SIM());
   const pausedRef = useRef(false);
@@ -368,6 +375,7 @@ export function BossTrainingLab({
   useEffect(() => {
     const onEscape = (e: KeyboardEvent) => {
       if (e.code !== 'Escape' || e.repeat) return;
+      if (hasActiveDomDialog()) return;
       e.preventDefault();
       e.stopPropagation();
       const action = resolveModeEscapeAction({
@@ -556,8 +564,19 @@ export function BossTrainingLab({
     });
   }, [bossAppearance]);
 
+  const pendingMoveRef = useRef<{ move: LabMove; timer: number } | null>(null);
+  const pendingDefenseRef = useRef<{ kind: 'parry' | 'dodge'; timer: number } | null>(null);
+
   const triggerMove = useCallback((move: LabMove) => {
     const s = simRef.current;
+    if (s.activeMove) {
+      const totalF = s.activeMove.startupF + s.activeMove.activeF + s.activeMove.recoveryF;
+      if (totalF - s.moveFrame > 6) {
+        pendingMoveRef.current = { move, timer: TRAINING_LAB_BUFFER_SEC.move };
+        return;
+      }
+    }
+    pendingMoveRef.current = null;
     s.activeMove = move;
     s.moveFrame = 0;
     s.hitAppliedForMove = false;
@@ -617,6 +636,18 @@ export function BossTrainingLab({
       s.defenseStreak = 0;
     }
   }, []);
+
+  const triggerDefenseBuffered = useCallback((kind: 'parry' | 'dodge') => {
+    const s = simRef.current;
+    // Never delay parry/dodge timing during live boss defense practice.
+    const liveBossThreat = practiceModeRef.current !== 'sandbox' && Boolean(s.bossAttack);
+    if (!liveBossThreat && s.playerActionOverrideF > 4) {
+      pendingDefenseRef.current = { kind, timer: TRAINING_LAB_BUFFER_SEC.defense };
+      return;
+    }
+    pendingDefenseRef.current = null;
+    triggerDefense(kind);
+  }, [triggerDefense]);
 
   const handleSelectTransform = (tier: number) => {
     setTransformTier(tier);
@@ -723,6 +754,30 @@ export function BossTrainingLab({
       } else {
         s.activeMove = null;
         s.moveFrame = 0;
+      }
+    }
+
+    // Consume buffered move/defense presses on the first free frame.
+    if (pendingMoveRef.current) {
+      if (!s.activeMove) {
+        const nextMove = pendingMoveRef.current.move;
+        pendingMoveRef.current = null;
+        s.activeMove = nextMove;
+        s.moveFrame = 0;
+        s.hitAppliedForMove = false;
+      } else {
+        pendingMoveRef.current.timer -= dt;
+        if (pendingMoveRef.current.timer <= 0) pendingMoveRef.current = null;
+      }
+    }
+    if (pendingDefenseRef.current) {
+      if (s.playerActionOverrideF <= 4) {
+        const nextKind = pendingDefenseRef.current.kind;
+        pendingDefenseRef.current = null;
+        triggerDefense(nextKind);
+      } else {
+        pendingDefenseRef.current.timer -= dt;
+        if (pendingDefenseRef.current.timer <= 0) pendingDefenseRef.current = null;
       }
     }
 
@@ -979,10 +1034,10 @@ export function BossTrainingLab({
           time: s.timeSec,
           dt,
           appearance: playerAppearance,
-          flashWhite: s.playerFlash > 0,
+          flashWhite: s.playerFlash > 0 && !reducedFlashingRef.current,
           isBlocking: s.playerActionOverride === 'block',
           isWindup: isStartupPhase,
-          glowAlpha: isPlayerPaper ? 0 : 0.34,
+          glowAlpha: isPlayerPaper ? 0 : reducedFlashingRef.current ? 0.08 : 0.34,
         });
       }
 
@@ -1000,9 +1055,9 @@ export function BossTrainingLab({
           time: s.timeSec + 0.35,
           dt,
           appearance: bossAppearance,
-          flashWhite: s.dummyFlash > 0,
+          flashWhite: s.dummyFlash > 0 && !reducedFlashingRef.current,
           isWindup: bossWindup,
-          glowAlpha: isPaperCutout ? 0 : 0.36,
+          glowAlpha: isPaperCutout ? 0 : reducedFlashingRef.current ? 0.08 : 0.36,
         });
       }
 
@@ -1113,22 +1168,35 @@ export function BossTrainingLab({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.repeat || isEditableKeyboardTarget(e.target) || hasActiveDomDialog()) return;
+      if (pauseMenuOpenRef.current || pausedRef.current) return;
       const k = e.key.toLowerCase();
       if (k === 'z') triggerMove(labMoves[0]);
       else if (k === 'x') triggerMove(labMoves[1]);
       else if (k === 'c') triggerMove(labMoves[2]);
-      else if (k === 'f') triggerDefense('parry');
-      else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDefense('dodge');
+      else if (k === 'f') triggerDefenseBuffered('parry');
+      else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDefenseBuffered('dodge');
       else if (e.code === 'Space') {
         e.preventDefault();
         triggerMove(labMoves[3]);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [triggerMove, triggerDefense, labMoves]);
+    const clearBuffers = () => {
+      pendingMoveRef.current = null;
+      pendingDefenseRef.current = null;
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearBuffers();
+    };
+    window.addEventListener('keydown', onKey, { capture: true });
+    window.addEventListener('blur', clearBuffers);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('keydown', onKey, { capture: true });
+      window.removeEventListener('blur', clearBuffers);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [triggerMove, triggerDefenseBuffered, labMoves]);
 
   return (
     <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
@@ -1155,6 +1223,8 @@ export function BossTrainingLab({
         sfxVolume={sfxVolume}
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
+        helpModeId="training_lab"
+        accentHex="#f59e0b"
       />
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
       {/* Top Toolbar: Boss Target, Practice Mode, 2D/3D Toggle & Frame Controls */}

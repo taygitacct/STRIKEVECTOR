@@ -167,7 +167,7 @@ export const NON_STANDARD_MODE_OPTIONS: {
     id: 'mega_sonic',
     label: 'Mega & Sonic Boss Rush (Side-Scroller)',
     badge: '324 Boss Stages · Speedrun Mode',
-    accentHex: '#38bdf8',
+    accentHex: '#3b82f6',
     tagline: 'Buster Cannon & Spin-Shoes, Hold-Jump Flight, Bouncing Slimes & all 324 Bosses',
   },
   {
@@ -188,7 +188,7 @@ export const NON_STANDARD_MODE_OPTIONS: {
     id: 'south_park',
     label: 'South Park Mode',
     badge: '42 Bosses · Snow & City Surge',
-    accentHex: '#38bdf8',
+    accentHex: '#fb923c',
     tagline: 'Construction-paper Colorado & Celebrity Showdowns',
   },
   {

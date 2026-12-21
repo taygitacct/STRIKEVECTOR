@@ -21,6 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { DOCK_ACCENTS } from '../game/menuColorSystem';
 import {
   BOSS_CATALOG,
   getTotalBossKillCount,
@@ -619,11 +620,14 @@ export function LeaderboardModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-orange-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
         {/* Switch-style Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          style={DOCK_ACCENTS.records.modalHeaderStyle}
+        >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-amber-300">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${DOCK_ACCENTS.records.modalBadgeClass}`}>
               <Trophy className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -643,7 +647,7 @@ export function LeaderboardModal({
                 onClick={() => setSourceTab('local')}
                 className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   sourceTab === 'local'
-                    ? 'bg-slate-800 text-sky-200'
+                    ? 'bg-orange-500/20 text-orange-200'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -705,12 +709,12 @@ export function LeaderboardModal({
                     <span
                       aria-hidden="true"
                       className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full"
-                      style={{ backgroundColor: sourceTab === 'global' ? '#fbbf24' : '#38bdf8' }}
+                      style={{ backgroundColor: sourceTab === 'global' ? '#fbbf24' : DOCK_ACCENTS.records.hex }}
                     />
                   )}
                   <span className="flex items-center gap-2.5 md:pl-1 min-w-0">
                     {tab.id === 'overview' && (
-                      <LayoutGrid className={`h-4 w-4 shrink-0 ${active ? 'text-sky-300' : 'text-slate-500'}`} />
+                      <LayoutGrid className={`h-4 w-4 shrink-0 ${active ? 'text-orange-300' : 'text-slate-500'}`} />
                     )}
                     {tab.id === 'trophies' && (
                       <Trophy className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-500'}`} />

@@ -15,7 +15,9 @@ export type Finale3DBossId =
   | 'kny_boss_muzan'
   | 'jjk_boss_mahoraga'
   | 'bl_boss_ulquiorra'
-  | 'jojo_boss_dio';
+  | 'jojo_boss_dio'
+  | 'asmongold'
+  | 'filian';
 
 export const FINALE_3D_STANDARD_CLIPS = [
   'idle',
@@ -340,6 +342,38 @@ export const FINALE_3D_BOSS_SPECS: Readonly<Record<Finale3DBossId, Finale3DBossS
     anchorNodes: ['DioForeground', 'TheWorldStand', 'TimeStopClockHalo'],
     maxTriangles: 26_000,
     maxFileSizeBytes: 3_200_000,
+  },
+  asmongold: {
+    id: 'asmongold',
+    label: 'Asmongold (One True Roach King)',
+    matchBossIds: ['asmongold'],
+    matchNameTokens: ['asmongold'],
+    modelPath: './assets/models/asmongold.glb',
+    baseWorldHeight: 118,
+    yOffsetUnits: 0,
+    keyColorHex: 0xfef3c7,
+    rimColorHex: 0xf59e0b,
+    emissiveHex: 0xd97706,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['AsmonTorso', 'AsmonHead', 'OTKCrown', 'AsmonGreatsword', 'DrPepperCan'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
+  filian: {
+    id: 'filian',
+    label: 'Filian (Backflip Chaos Imp)',
+    matchBossIds: ['filian'],
+    matchNameTokens: ['filian'],
+    modelPath: './assets/models/filian.glb',
+    baseWorldHeight: 108,
+    yOffsetUnits: 0,
+    keyColorHex: 0xf5f3ff,
+    rimColorHex: 0xc084fc,
+    emissiveHex: 0xa855f7,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['FilianFlipRoot', 'FilianTorso', 'FilianHead', 'FilianTail', 'FruitSnackPouch'],
+    maxTriangles: 24_000,
+    maxFileSizeBytes: 3_000_000,
   },
 };
 

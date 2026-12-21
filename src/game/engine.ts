@@ -39,6 +39,19 @@ import {
   type KeyBindings,
 } from './keyBindings';
 import {
+  CORE_INPUT_BUFFER_SEC,
+  COYOTE_TIME_SEC,
+  STAMINA_RETRY_BUFFER_SEC,
+  canPerformJump,
+  capBufferForStaminaWait,
+  decayInputTimer,
+  hasActiveDomDialog,
+  isEditableKeyboardTarget,
+  resolveNextComboQueue,
+  stepCoyoteTimer,
+  type ComboFollowUpAction,
+} from './inputBuffer';
+import {
   ALL_MUSIC_CATALOG,
   stepBankCatalog,
   stepGlobalCatalog,
@@ -414,6 +427,7 @@ interface PlayerEntity {
   vy: number;
   facing: 1 | -1;
   grounded: boolean;
+  coyoteTimer: number;
   jumpsLeft: number;
   hp: number;
   shield: number;
@@ -437,7 +451,7 @@ interface PlayerEntity {
   actionDuration: number;
   currentMove: MoveSpec | null;
   moveHitIds: Set<number>;
-  comboQueue: 'light2' | 'light3' | null;
+  comboQueue: ComboFollowUpAction | null;
   twinStrikePending: boolean;
   dashTimer: number;
   dashCooldown: number;
@@ -619,6 +633,7 @@ export class StickFighterEngine {
   private dragonBallIntroPlayed = false;
   private southParkIntroPlayed = false;
   private shieldDeflectSfxCooldown = 0;
+  private inputRejectFxCooldown = 0;
   private snowParticles: {
     x: number;
     y: number;
@@ -2643,6 +2658,7 @@ export class StickFighterEngine {
       vy: 0,
       facing,
       grounded: true,
+      coyoteTimer: COYOTE_TIME_SEC,
       jumpsLeft: 1 + Math.floor(stats.getStat('extraJumps')),
       hp: maxHp,
       shield: stats.getStat('shield'),
@@ -2714,6 +2730,7 @@ export class StickFighterEngine {
     p.vy = 0;
     p.facing = facing;
     p.grounded = true;
+    p.coyoteTimer = COYOTE_TIME_SEC;
     p.jumpsLeft = 1 + Math.floor(p.stats.getStat('extraJumps'));
     p.hp = p.stats.getStat('maxHp');
     p.shield = p.stats.getStat('shield');
@@ -4218,10 +4235,11 @@ export class StickFighterEngine {
       this.keyBindings = next;
       this.syncDebugKeyLabels();
     });
-    window.addEventListener('keydown', this.handleKeyDown);
-    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('keydown', this.handleKeyDown, { capture: true });
+    window.addEventListener('keyup', this.handleKeyUp, { capture: true });
     window.addEventListener('pointerdown', this.handleWindowPointerDown);
     window.addEventListener('blur', this.handleWindowBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.app?.canvas.addEventListener('mousedown', this.handleMouseDown);
     this.app?.canvas.addEventListener('contextmenu', this.handleContextMenu);
   }
@@ -4229,10 +4247,11 @@ export class StickFighterEngine {
   private unbindEvents(): void {
     this.unsubKeyBindings?.();
     this.unsubKeyBindings = null;
-    window.removeEventListener('keydown', this.handleKeyDown);
-    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('keydown', this.handleKeyDown, { capture: true });
+    window.removeEventListener('keyup', this.handleKeyUp, { capture: true });
     window.removeEventListener('pointerdown', this.handleWindowPointerDown);
     window.removeEventListener('blur', this.handleWindowBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.app?.canvas.removeEventListener('mousedown', this.handleMouseDown);
     this.app?.canvas.removeEventListener('contextmenu', this.handleContextMenu);
   }
@@ -4244,6 +4263,12 @@ export class StickFighterEngine {
   private handleWindowBlur = (): void => {
     this.keysDown.clear();
     for (const p of this.players) p.blockHeld = false;
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.handleWindowBlur();
+    }
   };
 
   private handleContextMenu = (e: MouseEvent): void => {
@@ -4268,9 +4293,9 @@ export class StickFighterEngine {
     const p1 = this.players[0];
     if (!p1 || p1.pvpEliminated) return;
     if (e.button === 0) {
-      p1.input.lightBuffer = 0.16;
+      p1.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
     } else if (e.button === 2) {
-      p1.input.heavyBuffer = 0.16;
+      p1.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
     }
   };
 
@@ -4282,6 +4307,7 @@ export class StickFighterEngine {
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    if (isEditableKeyboardTarget(e.target)) return;
     this.audio.unlock();
     const code = e.code;
 
@@ -4328,6 +4354,7 @@ export class StickFighterEngine {
     }
 
     if (code === 'Escape' || matchesKeyAction(code, 'pause', kb, { includeAlts: false })) {
+      if (hasActiveDomDialog()) return;
       if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED' || this.onlineLocalPaused) {
         e.preventDefault();
         this.togglePause();
@@ -4335,7 +4362,7 @@ export class StickFighterEngine {
       }
     }
 
-    if (this.gameState !== 'PLAYING') return;
+    if (this.gameState !== 'PLAYING' || hasActiveDomDialog()) return;
 
     if (isScrollPreventedKey(code, kb)) {
       e.preventDefault();
@@ -4363,23 +4390,23 @@ export class StickFighterEngine {
       const p1 = this.players[0];
       if (!p1) return;
       if (matchesKeyAction(code, 'p1_jump', kb) || matchesKeyAction(code, 'p2_jump', kb)) {
-        p1.input.jumpBuffer = 0.14;
+        p1.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
       }
-      if (matchesKeyAction(code, 'p1_dash', kb)) p1.input.dashBuffer = 0.14;
-      if (matchesKeyAction(code, 'p1_light', kb)) p1.input.lightBuffer = 0.16;
-      if (matchesKeyAction(code, 'p1_heavy', kb)) p1.input.heavyBuffer = 0.16;
-      if (matchesKeyAction(code, 'p1_special', kb)) p1.input.specialBuffer = 0.16;
+      if (matchesKeyAction(code, 'p1_dash', kb)) p1.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
+      if (matchesKeyAction(code, 'p1_light', kb)) p1.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+      if (matchesKeyAction(code, 'p1_heavy', kb)) p1.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+      if (matchesKeyAction(code, 'p1_special', kb)) p1.input.specialBuffer = CORE_INPUT_BUFFER_SEC.special;
       if (
         this.mode === 'dark_souls' &&
         (matchesKeyAction(code, 'p1_flask', kb, { includeAlts: false }) ||
           code === this.darkSoulsControls.flaskKey)
       ) {
-        p1.input.flaskBuffer = 0.18;
+        p1.input.flaskBuffer = CORE_INPUT_BUFFER_SEC.flask;
       } else if (
         matchesKeyAction(code, 'p1_shoot', kb) ||
         matchesKeyAction(code, 'p2_shoot', kb, { includeAlts: false })
       ) {
-        p1.input.shootBuffer = 0.14;
+        p1.input.shootBuffer = CORE_INPUT_BUFFER_SEC.shoot;
       }
       if (matchesKeyAction(code, 'p1_block', kb) || matchesKeyAction(code, 'p2_block', kb)) {
         p1.parryWindowTimer = this.mode === 'dark_souls' ? 0.21 : 0.19;
@@ -4391,22 +4418,22 @@ export class StickFighterEngine {
     for (const p of this.players) {
       if (p.pvpEliminated) continue;
       if (p.inputSource === 'keyboard_p1' || p.inputSource === 'auto') {
-        if (matchesKeyAction(code, 'p1_jump', kb)) p.input.jumpBuffer = 0.14;
+        if (matchesKeyAction(code, 'p1_jump', kb)) p.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
         if (matchesKeyAction(code, 'p1_dash', kb, { includeAlts: false })) {
-          p.input.dashBuffer = 0.14;
+          p.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
         }
-        if (matchesKeyAction(code, 'p1_light', kb)) p.input.lightBuffer = 0.16;
-        if (matchesKeyAction(code, 'p1_heavy', kb)) p.input.heavyBuffer = 0.16;
-        if (matchesKeyAction(code, 'p1_special', kb)) p.input.specialBuffer = 0.16;
-        if (matchesKeyAction(code, 'p1_shoot', kb)) p.input.shootBuffer = 0.14;
+        if (matchesKeyAction(code, 'p1_light', kb)) p.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+        if (matchesKeyAction(code, 'p1_heavy', kb)) p.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+        if (matchesKeyAction(code, 'p1_special', kb)) p.input.specialBuffer = CORE_INPUT_BUFFER_SEC.special;
+        if (matchesKeyAction(code, 'p1_shoot', kb)) p.input.shootBuffer = CORE_INPUT_BUFFER_SEC.shoot;
         if (matchesKeyAction(code, 'p1_block', kb)) p.parryWindowTimer = 0.19;
       } else if (p.inputSource === 'keyboard_p2') {
-        if (matchesKeyAction(code, 'p2_jump', kb)) p.input.jumpBuffer = 0.14;
-        if (matchesKeyAction(code, 'p2_dash', kb)) p.input.dashBuffer = 0.14;
-        if (matchesKeyAction(code, 'p2_light', kb)) p.input.lightBuffer = 0.16;
-        if (matchesKeyAction(code, 'p2_heavy', kb)) p.input.heavyBuffer = 0.16;
-        if (matchesKeyAction(code, 'p2_special', kb)) p.input.specialBuffer = 0.16;
-        if (matchesKeyAction(code, 'p2_shoot', kb)) p.input.shootBuffer = 0.14;
+        if (matchesKeyAction(code, 'p2_jump', kb)) p.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
+        if (matchesKeyAction(code, 'p2_dash', kb)) p.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
+        if (matchesKeyAction(code, 'p2_light', kb)) p.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+        if (matchesKeyAction(code, 'p2_heavy', kb)) p.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+        if (matchesKeyAction(code, 'p2_special', kb)) p.input.specialBuffer = CORE_INPUT_BUFFER_SEC.special;
+        if (matchesKeyAction(code, 'p2_shoot', kb)) p.input.shootBuffer = CORE_INPUT_BUFFER_SEC.shoot;
         if (matchesKeyAction(code, 'p2_block', kb)) p.parryWindowTimer = 0.19;
       }
     }
@@ -4443,6 +4470,30 @@ export class StickFighterEngine {
     const padIdx = parseGamepadIndex(p.inputSource);
     const pad = padIdx !== null ? this.gamepadPoller.getPadFrame(padIdx) : null;
     return Boolean(pad?.shootHeld);
+  }
+
+  private isPlayerLightHeld(p: PlayerEntity): boolean {
+    if (this.cpuAutoPlay && !this.isOnlineMode) return false;
+    const kb = this.keyBindings;
+    if (this.players.length === 1) {
+      return isKeySetDown(this.keysDown, 'p1_light', kb);
+    }
+    if (p.inputSource === 'keyboard_p1' || p.inputSource === 'auto') {
+      return isKeySetDown(this.keysDown, 'p1_light', kb);
+    }
+    if (p.inputSource === 'keyboard_p2') {
+      return isKeySetDown(this.keysDown, 'p2_light', kb);
+    }
+    return false;
+  }
+
+  private emitInputRejectFeedback(p: PlayerEntity): void {
+    if (this.inputRejectFxCooldown > 0) return;
+    this.inputRejectFxCooldown = 0.24;
+    if (!this.reducedFlashing) {
+      this.emitRing(p.x, p.y - 32, 0x64748b, 26);
+    }
+    this.audio.playDryFireClick();
   }
 
   private getPlayerMoveKeys(slot: PlayerSlot): { left: boolean; right: boolean; down: boolean } {
@@ -4573,27 +4624,27 @@ export class StickFighterEngine {
 
       if (this.mode === 'dark_souls') {
         if (this.darkSoulsControls.scheme === 'souls_shoulder') {
-          if (pad.rbPressed) p.input.lightBuffer = 0.16;
-          if (pad.rtPressed) p.input.heavyBuffer = 0.16;
-          if (pad.bPressed) p.input.dashBuffer = 0.14;
-          if (pad.aPressed) p.input.jumpBuffer = 0.14;
-          if (pad.xPressed || pad.dpadUpPressed) p.input.flaskBuffer = 0.18;
+          if (pad.rbPressed) p.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+          if (pad.rtPressed) p.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+          if (pad.bPressed) p.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
+          if (pad.aPressed) p.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
+          if (pad.xPressed || pad.dpadUpPressed) p.input.flaskBuffer = CORE_INPUT_BUFFER_SEC.flask;
           if (pad.lbEdgePressed || pad.ltEdgePressed) p.parryWindowTimer = 0.21;
         } else {
-          if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
-          if (pad.dashPressed) p.input.dashBuffer = 0.14;
-          if (pad.lightPressed) p.input.lightBuffer = 0.16;
-          if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
-          if (pad.dpadUpPressed || pad.specialPressed) p.input.flaskBuffer = 0.18;
+          if (pad.jumpPressed) p.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
+          if (pad.dashPressed) p.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
+          if (pad.lightPressed) p.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+          if (pad.heavyPressed) p.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+          if (pad.dpadUpPressed || pad.specialPressed) p.input.flaskBuffer = CORE_INPUT_BUFFER_SEC.flask;
           if (pad.blockEdgePressed) p.parryWindowTimer = 0.21;
         }
       } else {
-        if (pad.jumpPressed) p.input.jumpBuffer = 0.14;
-        if (pad.dashPressed) p.input.dashBuffer = 0.14;
-        if (pad.lightPressed) p.input.lightBuffer = 0.16;
-        if (pad.heavyPressed) p.input.heavyBuffer = 0.16;
-        if (pad.specialPressed) p.input.specialBuffer = 0.16;
-        if (pad.shootPressed) p.input.shootBuffer = 0.14;
+        if (pad.jumpPressed) p.input.jumpBuffer = CORE_INPUT_BUFFER_SEC.jump;
+        if (pad.dashPressed) p.input.dashBuffer = CORE_INPUT_BUFFER_SEC.dash;
+        if (pad.lightPressed) p.input.lightBuffer = CORE_INPUT_BUFFER_SEC.light;
+        if (pad.heavyPressed) p.input.heavyBuffer = CORE_INPUT_BUFFER_SEC.heavy;
+        if (pad.specialPressed) p.input.specialBuffer = CORE_INPUT_BUFFER_SEC.special;
+        if (pad.shootPressed) p.input.shootBuffer = CORE_INPUT_BUFFER_SEC.shoot;
         if (pad.blockEdgePressed) p.parryWindowTimer = 0.19;
       }
     }
@@ -4604,6 +4655,9 @@ export class StickFighterEngine {
     this.combatJuice.update(rawDt);
     if (this.shieldDeflectSfxCooldown > 0) {
       this.shieldDeflectSfxCooldown = Math.max(0, this.shieldDeflectSfxCooldown - rawDt);
+    }
+    if (this.inputRejectFxCooldown > 0) {
+      this.inputRejectFxCooldown = Math.max(0, this.inputRejectFxCooldown - rawDt);
     }
 
     if (this.isOnlineMode) {
@@ -5368,13 +5422,25 @@ export class StickFighterEngine {
       p.shield = Math.min(maxShield, p.shield + Math.max(8, maxShield * 0.25) * dt);
     }
 
-    if (p.input.jumpBuffer > 0) p.input.jumpBuffer -= dt;
-    if (p.input.dashBuffer > 0) p.input.dashBuffer -= dt;
-    if (p.input.lightBuffer > 0) p.input.lightBuffer -= dt;
-    if (p.input.heavyBuffer > 0) p.input.heavyBuffer -= dt;
-    if (p.input.specialBuffer > 0) p.input.specialBuffer -= dt;
-    if (p.input.shootBuffer > 0) p.input.shootBuffer -= dt;
-    if (p.input.flaskBuffer > 0) p.input.flaskBuffer -= dt;
+    const moveKeysPreview = this.getPlayerMoveKeys(p.slot);
+    const isLockedState =
+      p.hitstunTimer > 0 ||
+      p.action === 'flask' ||
+      p.action === 'dash' ||
+      p.action === 'backstep' ||
+      p.action === 'roll' ||
+      p.action === 'riposte' ||
+      isAttackAction(p.action) ||
+      (moveKeysPreview.down && p.grounded);
+
+    p.input.jumpBuffer = decayInputTimer(p.input.jumpBuffer, dt, isLockedState);
+    p.input.dashBuffer = decayInputTimer(p.input.dashBuffer, dt, isLockedState);
+    p.input.lightBuffer = decayInputTimer(p.input.lightBuffer, dt, isLockedState);
+    p.input.heavyBuffer = decayInputTimer(p.input.heavyBuffer, dt, isLockedState);
+    p.input.specialBuffer = decayInputTimer(p.input.specialBuffer, dt, isLockedState);
+    p.input.shootBuffer = decayInputTimer(p.input.shootBuffer, dt, isLockedState);
+    p.input.flaskBuffer = decayInputTimer(p.input.flaskBuffer, dt, isLockedState);
+    p.coyoteTimer = stepCoyoteTimer(p.coyoteTimer, p.grounded, false, dt);
     if (p.dashCooldown > 0) p.dashCooldown -= dt;
     if (p.backstepCooldown > 0) p.backstepCooldown -= dt;
     if (p.staminaRegenDelay > 0) p.staminaRegenDelay -= dt;
@@ -5574,8 +5640,11 @@ export class StickFighterEngine {
           this.audio.playDash();
           this.emitDust(p.x, p.y, p.facing);
         } else {
-          p.input.dashBuffer = 0;
-          this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+          if (p.input.dashBuffer > STAMINA_RETRY_BUFFER_SEC) {
+            this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+            this.emitInputRejectFeedback(p);
+          }
+          p.input.dashBuffer = capBufferForStaminaWait(p.input.dashBuffer);
         }
       } else {
         p.input.dashBuffer = 0;
@@ -5597,6 +5666,14 @@ export class StickFighterEngine {
         this.fireTriggers(p, 'onDash', p.x, p.y - 32);
         this.triggerSignatureDashMechanic(p);
       }
+    } else if (
+      p.input.dashBuffer > CORE_INPUT_BUFFER_SEC.dash - 0.03 &&
+      (p.dashCooldown > CORE_INPUT_BUFFER_SEC.dash || p.backstepCooldown > CORE_INPUT_BUFFER_SEC.dash) &&
+      p.action !== 'dash' &&
+      p.action !== 'backstep' &&
+      p.action !== 'roll'
+    ) {
+      this.emitInputRejectFeedback(p);
     }
 
     if (p.action === 'dash' || p.action === 'backstep' || p.action === 'roll') {
@@ -5736,8 +5813,8 @@ export class StickFighterEngine {
 
     if (wantAirSlam) {
       if (this.mode === 'dark_souls' && p.stamina < 18) {
-        p.input.heavyBuffer = 0;
-        p.input.lightBuffer = 0;
+        p.input.heavyBuffer = capBufferForStaminaWait(p.input.heavyBuffer);
+        p.input.lightBuffer = capBufferForStaminaWait(p.input.lightBuffer);
       } else {
         if (this.mode === 'dark_souls') {
           p.stamina = Math.max(0, p.stamina - 18);
@@ -5761,8 +5838,11 @@ export class StickFighterEngine {
       p.action !== 'special'
     ) {
       if (this.mode === 'dark_souls' && p.stamina < 24) {
-        p.input.heavyBuffer = 0;
-        this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+        if (p.input.heavyBuffer > STAMINA_RETRY_BUFFER_SEC) {
+          this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+          this.emitInputRejectFeedback(p);
+        }
+        p.input.heavyBuffer = capBufferForStaminaWait(p.input.heavyBuffer);
       } else {
         if (this.mode === 'dark_souls') {
           p.stamina = Math.max(0, p.stamina - 24);
@@ -5779,41 +5859,55 @@ export class StickFighterEngine {
       }
     }
 
-    // Light 3-hit Combo (Weapon-Differentiated)
-    if (p.input.lightBuffer > 0 && p.action !== 'special' && p.action !== 'airSlam') {
-      const startupScaled = (p.currentMove?.startup ?? 0.06) / atkSpeed;
+    // Light 3-hit Combo (Weapon-Differentiated, startup queuing & light3/heavy -> light1 chaining)
+    const holdLightChain =
+      this.mode !== 'dark_souls' &&
+      !downHeld &&
+      (p.action === 'light1' || p.action === 'light2') &&
+      this.isPlayerLightHeld(p);
+    if (
+      (p.input.lightBuffer > 0 || holdLightChain) &&
+      p.action !== 'special' &&
+      p.action !== 'airSlam'
+    ) {
       if (!isAttackAction(p.action)) {
-        if (this.mode === 'dark_souls' && p.stamina < 14) {
-          p.input.lightBuffer = 0;
-          this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
-        } else {
-          if (this.mode === 'dark_souls') {
-            p.stamina = Math.max(0, p.stamina - 14);
-            p.staminaRegenDelay = 0.48;
+        if (p.input.lightBuffer > 0) {
+          if (this.mode === 'dark_souls' && p.stamina < 14) {
+            if (p.input.lightBuffer > STAMINA_RETRY_BUFFER_SEC) {
+              this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+              this.emitInputRejectFeedback(p);
+            }
+            p.input.lightBuffer = capBufferForStaminaWait(p.input.lightBuffer);
+          } else {
+            if (this.mode === 'dark_souls') {
+              p.stamina = Math.max(0, p.stamina - 14);
+              p.staminaRegenDelay = 0.48;
+            }
+            p.input.lightBuffer = 0;
+            p.blockHeld = false;
+            if (moveDir !== 0) p.facing = moveDir as 1 | -1;
+            this.startPlayerAttack(p, 'light1');
+            this.audio.playWhoosh(1.2, 0.24);
           }
-          p.input.lightBuffer = 0;
-          p.blockHeld = false;
-          if (moveDir !== 0) p.facing = moveDir as 1 | -1;
-          this.startPlayerAttack(p, 'light1');
-          this.audio.playWhoosh(1.2, 0.24);
         }
-      } else if (p.action === 'light1' && p.actionTimer > startupScaled) {
-        if (this.mode !== 'dark_souls' || p.stamina >= 12) {
-          if (this.mode === 'dark_souls') {
-            p.stamina = Math.max(0, p.stamina - 12);
-            p.staminaRegenDelay = 0.48;
+      } else {
+        const nextQueued = resolveNextComboQueue(p.action);
+        if (nextQueued && !p.comboQueue) {
+          const stamCost = nextQueued === 'light2' ? 12 : 14;
+          if (this.mode !== 'dark_souls' || p.stamina >= stamCost) {
+            if (this.mode === 'dark_souls') {
+              p.stamina = Math.max(0, p.stamina - stamCost);
+              p.staminaRegenDelay = nextQueued === 'light3' ? 0.52 : 0.48;
+            }
+            p.input.lightBuffer = 0;
+            p.comboQueue = nextQueued;
+          } else {
+            if (p.input.lightBuffer > STAMINA_RETRY_BUFFER_SEC) {
+              this.spawnFloatingText(p.x, p.y - 78, 'LOW STAMINA', 0x94a3b8, 20);
+              this.emitInputRejectFeedback(p);
+            }
+            p.input.lightBuffer = capBufferForStaminaWait(p.input.lightBuffer);
           }
-          p.input.lightBuffer = 0;
-          p.comboQueue = 'light2';
-        }
-      } else if (p.action === 'light2' && p.actionTimer > startupScaled) {
-        if (this.mode !== 'dark_souls' || p.stamina >= 14) {
-          if (this.mode === 'dark_souls') {
-            p.stamina = Math.max(0, p.stamina - 14);
-            p.staminaRegenDelay = 0.52;
-          }
-          p.input.lightBuffer = 0;
-          p.comboQueue = 'light3';
         }
       }
     }
@@ -5921,6 +6015,7 @@ export class StickFighterEngine {
         p.input.jumpBuffer = 0;
         p.dropThroughTimer = 0.22;
         p.grounded = false;
+        p.coyoteTimer = 0;
         p.y += 4;
       }
       this.applyPhysics(p, dt, true);
@@ -5935,10 +6030,12 @@ export class StickFighterEngine {
       p.facing = moveDir as 1 | -1;
     }
 
-    // Jump / Double-Jump / Extra Jumps
-    if (p.input.jumpBuffer > 0 && p.jumpsLeft > 0) {
-      const isAirJump = !p.grounded;
+    // Jump / Coyote Jump / Double-Jump / Extra Jumps
+    const jumpCheck = canPerformJump(p.grounded, p.coyoteTimer, p.jumpsLeft);
+    if (p.input.jumpBuffer > 0 && jumpCheck.allowed) {
+      const isAirJump = jumpCheck.isAirJump;
       p.input.jumpBuffer = 0;
+      p.coyoteTimer = 0;
       p.vy = isAirJump ? -620 : -670;
       p.grounded = false;
       p.jumpsLeft -= 1;
@@ -5955,6 +6052,7 @@ export class StickFighterEngine {
     const cheatGravMult = this.areCombatCheatsActive() && this.cheatFlags.moonGravity ? 0.42 : 1;
     this.applyPhysics(p, dt, downHeld, Math.min(baseGravMult, cheatGravMult));
     if (!wasGrounded && p.grounded) {
+      p.coyoteTimer = COYOTE_TIME_SEC;
       this.audio.playLand();
       this.emitDust(p.x, p.y, 1);
       this.emitDust(p.x, p.y, -1);

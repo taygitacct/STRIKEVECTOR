@@ -1243,8 +1243,52 @@ export function updateRigAndDraw(
       g.poly([head.x - 7 * s, head.y - 6 * s, head.x - 13 * s, head.y - 20 * s, head.x - 1 * s, head.y - 9 * s]).fill({ color: 0x0f172a });
       g.poly([head.x + 7 * s, head.y - 6 * s, head.x + 13 * s, head.y - 20 * s, head.x + 1 * s, head.y - 9 * s]).fill({ color: 0x38bdf8 });
     } else if (acc === 'bald_crown_greatsword') {
-      // Asmongold: Shiny bald head glint + crooked gold crown + giant greatsword
+      // Asmongold: Long unkempt shoulder-length brown hair + shiny receding forehead
+      // + raised skeptical brow + goatee + crooked gold OTK crown + Dr Pepper can + roach + greatsword
+      const hairSway = Math.sin(time * 3.4) * 1.8 * s;
+      const isAsmon = appearance.bespokeBossId === 'asmongold';
+      if (isAsmon) {
+        // Stringy shoulder-length chestnut hair draping down behind head/shoulders
+        g.poly([
+          head.x - facing * 9 * s, head.y - 4 * s,
+          head.x - facing * 13 * s + hairSway, chest.y + 12 * s,
+          head.x - facing * 6 * s + hairSway * 0.6, chest.y + 10 * s,
+          head.x - facing * 2 * s, head.y + 5 * s,
+        ]).fill({ color: 0x3b2618 });
+        g.poly([
+          head.x + facing * 6 * s, head.y - 4 * s,
+          head.x + facing * 9 * s + hairSway * 0.5, chest.y + 6 * s,
+          head.x + facing * 5 * s + hairSway * 0.3, chest.y + 5 * s,
+          head.x + facing * 3 * s, head.y + 3 * s,
+        ]).fill({ color: 0x4b3322 });
+        // Goatee & mustache framing chin
+        g.poly([
+          head.x + facing * 2 * s, head.y + 2.5 * s,
+          head.x + facing * 8.5 * s, head.y + 2.8 * s,
+          head.x + facing * 6.5 * s, head.y + 8.5 * s,
+          head.x + facing * 2.5 * s, head.y + 7.5 * s,
+        ]).fill({ color: 0x3b2618 });
+        // Animated skeptical raised eyebrow
+        const browLift = Math.sin(time * 1.9) > 0.15 ? -2.2 * s : 0;
+        g.moveTo(head.x + facing * 1.5 * s, head.y - 4.2 * s + browLift)
+          .lineTo(head.x + facing * 7.2 * s, head.y - 5.2 * s + browLift);
+        g.stroke({ width: 1.9 * s, color: 0x2b1c12, alpha: 1, cap: 'round' });
+        // Loyal tiny shoulder roach + twitching antennae
+        const rx = chest.x - facing * 8 * s;
+        const ry = chest.y - 9 * s;
+        g.ellipse(rx, ry, 3.6 * s, 1.9 * s).fill({ color: 0x6b320d });
+        g.moveTo(rx, ry - 1.5 * s).lineTo(rx - facing * 3 * s, ry - 4.5 * s + Math.sin(time * 16) * s);
+        g.stroke({ width: 0.9 * s, color: 0x3b1d07, alpha: 1 });
+        // Iconic red Dr Pepper can + white straw in off-hand
+        const bh = backArm.end;
+        g.rect(bh.x - 3 * s, bh.y - 6 * s, 6 * s, 9 * s).fill({ color: 0x8b0d24 });
+        g.rect(bh.x - 3 * s, bh.y - 6 * s, 6 * s, 1.4 * s).fill({ color: 0xe2e8f0 });
+        g.moveTo(bh.x, bh.y - 6 * s).lineTo(bh.x + facing * 1.5 * s, bh.y - 12 * s);
+        g.stroke({ width: 1.3 * s, color: 0xf8fafc, alpha: 1, cap: 'round' });
+      }
+      // Shiny receding forehead glint
       g.beginPath().arc(head.x - 2 * s, head.y - 3 * s, 4 * s, -2.5, -0.7).stroke({ width: 2 * s, color: 0xffffff, alpha: 0.95 });
+      // Crooked tarnished-gold One True King (OTK) Crown
       g.poly([
         head.x - 6 * s, head.y - 8 * s,
         head.x - 7 * s, head.y - 16 * s,
@@ -1252,10 +1296,18 @@ export function updateRigAndDraw(
         head.x + 1 * s, head.y - 18 * s,
         head.x + 6 * s, head.y - 10 * s,
       ]).fill({ color: 0xfacc15 });
+      g.circle(head.x + 0.2 * s, head.y - 11 * s, 1.5 * s).fill({ color: 0xdc2626 });
       if (appearance.archetype !== 'player') {
         const fh = frontArm.end;
-        g.moveTo(fh.x, fh.y).lineTo(fh.x + facing * 44 * s, fh.y - 24 * s);
-        g.stroke({ width: 5.5 * s, color: 0xe2e8f0, alpha: 0.95, cap: 'round' });
+        // Giant raid-tier greatsword with crossguard & amber rune core
+        g.moveTo(fh.x, fh.y).lineTo(fh.x + facing * 48 * s, fh.y - 26 * s);
+        g.stroke({ width: 7.4 * s, color: inkCol, alpha: 0.95, cap: 'round' });
+        g.moveTo(fh.x, fh.y).lineTo(fh.x + facing * 48 * s, fh.y - 26 * s);
+        g.stroke({ width: 5.2 * s, color: 0xcbd5e1, alpha: 0.98, cap: 'round' });
+        g.moveTo(fh.x + facing * 6 * s, fh.y - 3.2 * s).lineTo(fh.x + facing * 39 * s, fh.y - 21.1 * s);
+        g.stroke({ width: 1.8 * s, color: 0xf59e0b, alpha: 0.95, cap: 'round' });
+        g.moveTo(fh.x - facing * 4 * s, fh.y - 7 * s).lineTo(fh.x + facing * 7 * s, fh.y + 4 * s);
+        g.stroke({ width: 3.4 * s, color: 0xfacc15, alpha: 1, cap: 'round' });
       }
     } else if (acc === 'fedora_chain') {
       // Lord Kebun: Fedora brim + gold chain
@@ -1419,13 +1471,45 @@ export function updateRigAndDraw(
     } else if (acc === 'soda_beanie') {
       g.beginPath().arc(head.x, head.y - 3 * s, 9.5 * s, Math.PI, Math.PI * 2).fill({ color: 0xa855f7 });
       g.rect(head.x - 9.5 * s, head.y - 6 * s, 19 * s, 3.5 * s).fill({ color: 0x22d3ee });
-    } else if (acc === 'lirik_cat_ears' || acc === 'filian_cat_ears') {
-      const earCol = acc === 'lirik_cat_ears' ? 0x6366f1 : 0xf8fafc;
-      const innerCol = acc === 'lirik_cat_ears' ? 0xfbbf24 : 0xf472b6;
-      g.poly([head.x - 8 * s, head.y - 6 * s, head.x - 11 * s, head.y - 17 * s, head.x - 2 * s, head.y - 8 * s]).fill({ color: earCol });
-      g.poly([head.x + 8 * s, head.y - 6 * s, head.x + 11 * s, head.y - 17 * s, head.x + 2 * s, head.y - 8 * s]).fill({ color: earCol });
-      g.circle(head.x - 7 * s, head.y - 11 * s, 2 * s).fill({ color: innerCol });
-      g.circle(head.x + 7 * s, head.y - 11 * s, 2 * s).fill({ color: innerCol });
+    } else if (acc === 'lirik_cat_ears') {
+      g.poly([head.x - 8 * s, head.y - 6 * s, head.x - 11 * s, head.y - 17 * s, head.x - 2 * s, head.y - 8 * s]).fill({ color: 0x6366f1 });
+      g.poly([head.x + 8 * s, head.y - 6 * s, head.x + 11 * s, head.y - 17 * s, head.x + 2 * s, head.y - 8 * s]).fill({ color: 0x6366f1 });
+      g.circle(head.x - 7 * s, head.y - 11 * s, 2 * s).fill({ color: 0xfbbf24 });
+      g.circle(head.x + 7 * s, head.y - 11 * s, 2 * s).fill({ color: 0xfbbf24 });
+    } else if (acc === 'filian_cat_ears') {
+      // Filian: Snowy-white bob hair + twitching cat ears + violet hair clip + golden bell choker
+      // + swaying fluffy white cat tail + VR ankle trackers + purple Fruit Snack pouch
+      const tailWave = Math.sin(time * 4.2) * 5 * s;
+      const earTwitch = Math.sin(time * 5.8) > 0.7 ? -2 * s : 0;
+      // Fluffy swaying white cat tail behind hips
+      g.moveTo(pelvis.x, pelvis.y)
+        .quadraticCurveTo(pelvis.x - facing * 18 * s, pelvis.y - 6 * s + tailWave, pelvis.x - facing * 22 * s, pelvis.y - 22 * s + tailWave * 0.6);
+      g.stroke({ width: 7.5 * s, color: inkCol, alpha: 0.95, cap: 'round' });
+      g.moveTo(pelvis.x, pelvis.y)
+        .quadraticCurveTo(pelvis.x - facing * 18 * s, pelvis.y - 6 * s + tailWave, pelvis.x - facing * 22 * s, pelvis.y - 22 * s + tailWave * 0.6);
+      g.stroke({ width: 5 * s, color: 0xf5f7fc, alpha: 1, cap: 'round' });
+      // White layered bob hair behind head
+      g.poly([
+        head.x - facing * 10 * s, head.y - 4 * s,
+        head.x - facing * 12 * s, head.y + 10 * s,
+        head.x - facing * 2 * s, head.y + 9 * s,
+        head.x + facing * 2 * s, head.y + 3 * s,
+      ]).fill({ color: 0xf1f5f9 });
+      // Expressive white cat ears + soft pink inner fluff
+      g.poly([head.x - 9 * s, head.y - 6 * s, head.x - 13 * s, head.y - 20 * s + earTwitch, head.x - 2 * s, head.y - 8 * s]).fill({ color: 0xf8fafc }).stroke({ width: 1.4 * s, color: inkCol });
+      g.poly([head.x + 9 * s, head.y - 6 * s, head.x + 13 * s, head.y - 20 * s, head.x + 2 * s, head.y - 8 * s]).fill({ color: 0xf8fafc }).stroke({ width: 1.4 * s, color: inkCol });
+      g.poly([head.x - 7.5 * s, head.y - 7 * s, head.x - 10 * s, head.y - 16 * s + earTwitch, head.x - 4 * s, head.y - 8.5 * s]).fill({ color: 0xf9a8d4 });
+      g.poly([head.x + 7.5 * s, head.y - 7 * s, head.x + 10 * s, head.y - 16 * s, head.x + 4 * s, head.y - 8.5 * s]).fill({ color: 0xf9a8d4 });
+      // Cute violet star hair clip + black cat-choker golden bell
+      g.circle(head.x + facing * 4.5 * s, head.y - 6.5 * s, 2.2 * s).fill({ color: 0xc084fc });
+      g.circle(chest.x + facing * 2 * s, chest.y - 9 * s, 2.6 * s).fill({ color: 0xfacc15 }).stroke({ width: 1 * s, color: inkCol });
+      // Glowing VR ankle trackers on both feet!
+      g.circle(frontLeg.end.x, frontLeg.end.y - 3 * s, 2.1 * s).fill({ color: 0xe879f9 });
+      g.circle(backLeg.end.x, backLeg.end.y - 3 * s, 2.1 * s).fill({ color: 0xe879f9 });
+      // Purple Welch's-style Fruit Snack pouch in off-hand
+      const bh = backArm.end;
+      g.roundRect(bh.x - 4 * s, bh.y - 6 * s, 8 * s, 10 * s, 1.5 * s).fill({ color: 0x6d28d9 }).stroke({ width: 1.2 * s, color: inkCol });
+      g.circle(bh.x, bh.y - 9 * s, 1.8 * s).fill({ color: 0xf472b6 });
     } else if (acc === 'summit_bandana') {
       g.beginPath().arc(head.x, head.y - 2 * s, 10 * s, Math.PI, Math.PI * 2).fill({ color: 0x1d4ed8 });
       g.rect(head.x - 4 * s, head.y - 10 * s, 14 * s, 3.2 * s).fill({ color: 0x93c5fd });

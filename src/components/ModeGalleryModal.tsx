@@ -13,6 +13,11 @@ import { BOSS_PAGE_SIZE, paginateItems } from '../game/bossGalleryHelpers';
 import { triggerGamepadRumble } from '../game/gamepadHaptics';
 import { findActiveMenuPadIndex, type MinimalGamepadState } from '../lib/gamepadMenuNav';
 import { BossPaginationBar } from './BossPaginationBar';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import { ModeArtSlot } from './ModeArtSlot';
 
 interface ModeGalleryModalProps {
@@ -469,6 +474,26 @@ export function ModeGalleryModal({
     </div>
   );
 
+  const activeHighlightMode =
+    filteredModes[cursorIndex] ??
+    allModes.find((m) => m.id === focusedModeId) ??
+    null;
+  const isHighlightMatte = activeHighlightMode?.id === 'south_park';
+  const activeAccentHex = isHighlightMatte
+    ? '#cbd5e1'
+    : (activeHighlightMode?.accentHex ?? DOCK_ACCENTS.modes.hex);
+  const activeSecondaryHex = isHighlightMatte
+    ? '#94a3b8'
+    : deriveSecondaryAccent(activeAccentHex);
+  const activeBaseHex = isHighlightMatte
+    ? '#171f2b'
+    : deriveAmbientBaseColor(activeAccentHex);
+  const galleryAtmosphereStyle = {
+    '--sv-hero-accent': activeAccentHex,
+    '--sv-hero-accent-2': activeSecondaryHex,
+    '--sv-hero-base': activeBaseHex,
+  } as React.CSSProperties;
+
   return (
     <div
       data-sv-menu-overlay="true"
@@ -480,14 +505,47 @@ export function ModeGalleryModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div
+        style={{
+          ...galleryAtmosphereStyle,
+          borderColor: isHighlightMatte ? '#334155' : `${activeAccentHex}4d`,
+          boxShadow: isHighlightMatte
+            ? '0 24px 60px -16px rgba(0,0,0,0.88)'
+            : `0 26px 64px -18px rgba(0,0,0,0.9), 0 0 42px -18px ${activeAccentHex}55`,
+        }}
+        className={`sv-home-atmosphere relative flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border text-slate-100 transition-[border-color,box-shadow] duration-500 ${
+          isHighlightMatte ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+        }`}
+      >
         {/* Switch-style Top Bar */}
         <header
           data-mode-gallery-chrome="true"
-          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
+          style={
+            isHighlightMatte
+              ? undefined
+              : {
+                  backgroundImage: `linear-gradient(96deg, ${activeAccentHex}24 0%, ${activeAccentHex}0a 32%, rgba(13,16,23,0) 68%)`,
+                }
+          }
         >
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors duration-300"
+              style={
+                isHighlightMatte
+                  ? {
+                      borderColor: '#475569',
+                      backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                      color: '#e2e8f0',
+                    }
+                  : {
+                      borderColor: `${activeAccentHex}77`,
+                      backgroundColor: `${activeAccentHex}22`,
+                      color: activeAccentHex,
+                    }
+              }
+            >
               <LayoutGrid className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -539,7 +597,8 @@ export function ModeGalleryModal({
                   {isSelected && (
                     <span
                       aria-hidden="true"
-                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-[#38bdf8]"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full transition-colors duration-300"
+                      style={{ backgroundColor: activeAccentHex }}
                     />
                   )}
                   <span className="min-w-0 md:pl-1">
@@ -598,7 +657,10 @@ export function ModeGalleryModal({
                   {paginated.items.map((mode, idx) => {
                     const globalIndex = pageOffset + idx;
                     const isFocused = mode.id === focusedModeId;
-                    const isCursor = globalIndex === cursorIndex && navMode !== 'none';
+                    const isActive = globalIndex === cursorIndex;
+                    const isCursor = isActive && navMode !== 'none';
+                    const isCardMatte = mode.id === 'south_park';
+                    const cardAccent = isCardMatte ? '#cbd5e1' : mode.accentHex;
                     return (
                       <article
                         key={mode.id}
@@ -610,12 +672,25 @@ export function ModeGalleryModal({
                           setCursorIndex(globalIndex);
                           if (navMode !== 'none') setNavMode('none');
                         }}
-                        className={`flex flex-col rounded-xl border bg-[#0d1017] p-3 transition-all duration-150 ${
-                          isCursor
-                            ? '-translate-y-0.5 border-sky-400 ring-2 ring-sky-400/40 shadow-2xl'
+                        style={
+                          isActive
+                            ? {
+                                borderColor: cardAccent,
+                                boxShadow: isCardMatte
+                                  ? '0 14px 28px -14px rgba(0,0,0,0.8)'
+                                  : `0 18px 34px -14px ${cardAccent}70, 0 0 0 1px ${cardAccent}45`,
+                                backgroundColor: isCardMatte ? '#1b2433' : 'rgba(13, 16, 23, 0.88)',
+                              }
                             : isFocused
-                              ? 'border-sky-400/65 bg-slate-900/75'
-                              : 'border-slate-800/90 hover:border-slate-600'
+                              ? { borderColor: `${cardAccent}80` }
+                              : undefined
+                        }
+                        className={`group flex flex-col rounded-xl border bg-[#0d1017]/82 backdrop-blur-xs p-3 transition-all duration-200 ${
+                          isActive
+                            ? '-translate-y-1'
+                            : isFocused
+                              ? 'bg-slate-900/75'
+                              : 'border-slate-800/85 hover:-translate-y-0.5 hover:border-slate-600'
                         }`}
                       >
                         <button
@@ -630,13 +705,23 @@ export function ModeGalleryModal({
                           <ModeArtSlot
                             mode={mode}
                             variant="portrait"
-                            matte={mode.id === 'south_park'}
+                            matte={isCardMatte}
                           />
                         </button>
 
                         <div className="mt-3 flex flex-1 flex-col">
                           <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
-                            <span className="font-medium text-slate-300">{mode.groupLabel}</span>
+                            <span
+                              className="inline-block h-1.5 w-1.5 rounded-full shrink-0 transition-transform duration-200 group-hover:scale-125"
+                              style={{ backgroundColor: cardAccent }}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="font-medium transition-colors duration-200"
+                              style={{ color: isActive ? cardAccent : '#cbd5e1' }}
+                            >
+                              {mode.groupLabel}
+                            </span>
                             <span aria-hidden="true">·</span>
                             <span className="truncate">{mode.meta}</span>
                           </div>
@@ -655,10 +740,19 @@ export function ModeGalleryModal({
                                 onLaunchMode(mode);
                                 onClose();
                               }}
-                              className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                                isCursor
-                                  ? 'border-sky-300/80 bg-sky-500/25 text-sky-100'
-                                  : 'border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 hover:text-white'
+                              style={
+                                isActive || isCursor
+                                  ? {
+                                      borderColor: `${cardAccent}aa`,
+                                      backgroundColor: isCardMatte ? '#e2e8f028' : `${cardAccent}2c`,
+                                      color: isCardMatte ? '#f8fafc' : '#ffffff',
+                                    }
+                                  : undefined
+                              }
+                              className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                                isActive || isCursor
+                                  ? ''
+                                  : 'border-slate-700/90 bg-slate-900/90 text-slate-200 hover:border-slate-500 hover:text-white'
                               }`}
                             >
                               <Play className="h-3.5 w-3.5 fill-current shrink-0" />
