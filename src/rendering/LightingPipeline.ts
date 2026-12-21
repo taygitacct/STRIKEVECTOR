@@ -1,14 +1,17 @@
 import {
   Application,
   Filter,
+  FilterSystem,
   Geometry,
   GlProgram,
   Matrix,
   Mesh,
+  RenderSurface,
   RenderTexture,
   Shader,
   Sprite,
   Texture,
+  TexturePool,
 } from 'pixi.js';
 import { AdvancedBloomFilter } from 'pixi-filters';
 
@@ -123,6 +126,42 @@ export function createVectorBevelFilter(width: number, height: number): Filter {
 }
 
 /**
+ * Workaround for pixi-filters 6.1.5 AdvancedBloomFilter leaving a pooled `bloomTarget.source`
+ * bound on `uMapTexture` after `TexturePool.returnTexture(bloomTarget)`. On PixiJS v8.21+,
+ * subsequent pool eviction/destroy emits BindGroup warnings for every destroyed source.
+ */
+class SafeAdvancedBloomFilter extends AdvancedBloomFilter {
+  public override apply(
+    filterManager: FilterSystem,
+    input: Texture,
+    output: RenderSurface,
+    clearMode: boolean,
+  ): void {
+    const internals = this as unknown as {
+      _extractFilter: Filter;
+      _blurFilter: Filter;
+    };
+    const brightTarget = TexturePool.getSameSizeTexture(input);
+    let bloomTarget: Texture | null = null;
+    try {
+      internals._extractFilter.apply(filterManager, input, brightTarget, true);
+      bloomTarget = TexturePool.getSameSizeTexture(input);
+      internals._blurFilter.apply(filterManager, brightTarget, bloomTarget, true);
+      this.uniforms.uBloomScale = this.bloomScale;
+      this.uniforms.uBrightness = this.brightness;
+      this.resources.uMapTexture = bloomTarget.source;
+      filterManager.applyFilter(this, input, output, clearMode);
+    } finally {
+      this.resources.uMapTexture = Texture.WHITE.source;
+      if (bloomTarget) {
+        TexturePool.returnTexture(bloomTarget);
+      }
+      TexturePool.returnTexture(brightTarget);
+    }
+  }
+}
+
+/**
  * Hardened Phase 3/4 Half-Resolution JFA, Euclidean SDF, 2D Radiance Cascades GI,
  * Bilinear-Fix Upper Merge, Normal Relief Composite, and AdvancedBloomFilter Pipeline.
  */
@@ -211,7 +250,7 @@ export class LightingPipeline {
       },
     });
 
-    this.bloomFilter = new AdvancedBloomFilter({
+    this.bloomFilter = new SafeAdvancedBloomFilter({
       threshold: 0.62,
       bloomScale: 0.42,
       brightness: 1.0,
@@ -472,6 +511,7 @@ export class LightingPipeline {
 
     this.cascadeShader.resources.uSceneEmitter = this.emissiveOccluderRT.source;
     this.cascadeShader.resources.uDistanceField = this.sdfRT.source;
+    this.cascadeShader.resources.uUpperCascade = Texture.EMPTY.source;
     this.cascadeShader.resources.cascadeUniforms.uniforms.uResolution = [
       this.giWidth,
       this.giHeight,
@@ -605,6 +645,7 @@ export class LightingPipeline {
         this.runQuadPass(cascadeWrite, this.cascadeShader);
         [cascadeRead, cascadeWrite] = [cascadeWrite, cascadeRead];
       }
+      this.cascadeShader.resources.uUpperCascade = Texture.EMPTY.source;
 
       // Cascade-0 angular resolve -> smooth irradianceRT
       this.resolveShader.resources.resolveUniforms.uniforms.uResolution = [
@@ -654,6 +695,8 @@ export class LightingPipeline {
     if (this.destroyed) return;
     this.destroyed = true;
 
+    this.sdfDebugSprite.texture = Texture.EMPTY;
+    this.giDebugSprite.texture = Texture.EMPTY;
     this.sdfDebugSprite.destroy();
     this.giDebugSprite.destroy();
     this.passMesh.destroy();
@@ -668,6 +711,7 @@ export class LightingPipeline {
     this.giDebugShader.destroy();
 
     this.compositeFilter.destroy();
+    this.bloomFilter.resources.uMapTexture = Texture.WHITE.source;
     this.bloomFilter.destroy();
 
     this.emissiveOccluderRT.destroy(true);

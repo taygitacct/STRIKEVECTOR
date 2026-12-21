@@ -438,35 +438,64 @@ export function ModeGalleryModal({
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const tabs: { id: ModeFilterTab; label: string }[] = [
-    { id: 'all', label: `All (${counts.all})` },
-    { id: 'arcade', label: `Arcade (${counts.arcade})` },
-    { id: 'special', label: `Special (${counts.special})` },
-    { id: 'themed', label: `Universes (${counts.themed})` },
-    { id: 'core', label: `Core (${counts.core})` },
+  const tabs: { id: ModeFilterTab; label: string; subtitle: string; count: number }[] = [
+    { id: 'all', label: 'All Modes', subtitle: 'Full playable catalog', count: counts.all },
+    { id: 'arcade', label: 'Arcade', subtitle: 'Side-scrollers & brawlers', count: counts.arcade },
+    { id: 'special', label: 'Special', subtitle: 'Standalone & remix modes', count: counts.special },
+    { id: 'themed', label: 'Universes', subtitle: 'Cross-world themed arenas', count: counts.themed },
+    { id: 'core', label: 'Core', subtitle: 'Classic Stickfighter runs', count: counts.core },
   ];
+
+  const legendGlyphs = (
+    <div className="hidden lg:flex items-center gap-3.5 text-xs text-slate-400 shrink-0">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+          A
+        </span>
+        <span>Play</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+          X
+        </span>
+        <span>Preview</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+          B
+        </span>
+        <span>Back</span>
+      </span>
+    </div>
+  );
 
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-5 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="All Modes"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="flex h-full max-h-[92vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-[#0c0c10] text-stone-100 shadow-2xl">
-        {/* Header matching Boss Gallery tone */}
-        <div
+      <div className="flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
+        <header
           data-mode-gallery-chrome="true"
-          className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800/90 bg-gradient-to-b from-[#171512] to-[#0e0e12] px-6 py-4"
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
         >
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-300/25 bg-sky-300/10 text-sky-200">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
               <LayoutGrid className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-2xl sm:text-[28px] font-bold tracking-wide text-stone-50 leading-none truncate">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
                 All Modes
               </h2>
-              <p className="mt-1.5 text-xs text-stone-400 tabular-nums">
-                {counts.all} playable modes · ← → ↑ ↓ Browse &amp; turn pages · LB/RB Page · Enter/A Play · X/F Preview
+              <p className="mt-1 text-xs text-slate-400 truncate font-mono-num">
+                {counts.all} playable modes · Arrows browse · LB/RB page · Enter/A play · X/F preview
               </p>
             </div>
           </div>
@@ -475,159 +504,193 @@ export function ModeGalleryModal({
             type="button"
             onClick={onClose}
             aria-label="Close All Modes Gallery"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 text-stone-300 transition-colors hover:border-stone-500 hover:text-white cursor-pointer"
+            title="Close (Esc / B)"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Filter & Search Toolbar */}
-        <div
-          data-mode-gallery-chrome="true"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 bg-[#101015] px-6 py-3"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setFilter(tab.id);
-                  setPage(1);
-                  setCursorIndex(0);
-                }}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  filter === tab.id
-                    ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
-                    : 'border-stone-800 bg-stone-950/70 text-stone-400 hover:border-stone-600 hover:text-stone-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        {/* Main Split Pane */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Left Category Rail */}
+          <nav
+            data-mode-gallery-chrome="true"
+            aria-label="Mode Categories"
+            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+          >
+            {tabs.map((tab) => {
+              const isSelected = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(tab.id);
+                    setPage(1);
+                    setCursorIndex(0);
+                  }}
+                  className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-slate-900/95 text-white'
+                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                  }`}
+                >
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-[#38bdf8]"
+                    />
+                  )}
+                  <span className="min-w-0 md:pl-1">
+                    <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                      {tab.label}
+                    </span>
+                    <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                      {tab.subtitle}
+                    </span>
+                  </span>
+                  <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
 
-          <div className="relative min-w-[210px] flex-1 max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-                setCursorIndex(0);
-              }}
-              placeholder="Search modes or worlds..."
-              className="h-9 w-full rounded-lg border border-stone-800 bg-stone-950 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-200/60 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* 8-per-page Wireframe Portrait Wall */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6">
-          {filteredModes.length === 0 ? (
-            <div className="py-16 text-center text-sm text-stone-400">
-              No modes match &ldquo;{query}&rdquo;. Clear search to view all {counts.all} modes.
-            </div>
-          ) : (
+          {/* Right Content Pane: Search + Portrait Grid */}
+          <main className="flex-1 flex flex-col min-w-0 min-h-0">
             <div
-              ref={gridRef}
-              className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              data-mode-gallery-chrome="true"
+              className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3.5 shrink-0"
             >
-              {paginated.items.map((mode, idx) => {
-                const globalIndex = pageOffset + idx;
-                const isFocused = mode.id === focusedModeId;
-                const isCursor = globalIndex === cursorIndex && navMode !== 'none';
-                return (
-                  <article
-                    key={mode.id}
-                    ref={(el) => {
-                      if (el) cardRefs.current.set(globalIndex, el);
-                      else cardRefs.current.delete(globalIndex);
-                    }}
-                    onMouseEnter={() => {
-                      setCursorIndex(globalIndex);
-                      if (navMode !== 'none') setNavMode('none');
-                    }}
-                    className={`flex flex-col rounded-lg border-2 bg-[#141316] p-3 transition-transform transition-colors duration-150 ${
-                      isCursor
-                        ? '-translate-y-1 border-sky-400 ring-2 ring-sky-400/55 shadow-2xl'
-                        : isFocused
-                          ? 'border-amber-200/75'
-                          : 'border-stone-800/90 hover:border-stone-600'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onFocusMode(mode);
-                        onClose();
-                      }}
-                      title={`Select ${mode.title} on Home Screen`}
-                      className="relative block w-full overflow-hidden border border-stone-700/80 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 cursor-pointer"
-                    >
-                      <ModeArtSlot
-                        mode={mode}
-                        variant="portrait"
-                        matte={mode.id === 'south_park'}
-                      />
-                    </button>
+              <div className="relative flex-1 min-w-[200px] max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                    setCursorIndex(0);
+                  }}
+                  placeholder="Search modes or worlds..."
+                  className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+                />
+              </div>
 
-                    <div className="mt-3 flex flex-1 flex-col">
-                      <div className="flex items-center gap-1.5 text-[11px] text-stone-400 truncate">
-                        <span>{mode.groupLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{mode.meta}</span>
-                      </div>
+              <span className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0">
+                {filteredModes.length} {filteredModes.length === 1 ? 'mode' : 'modes'}
+              </span>
+            </div>
 
-                      <h3 className="mt-1 font-display text-xl font-bold leading-tight text-stone-50 truncate">
-                        {mode.title}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-stone-400 line-clamp-2 min-h-[2rem]">
-                        {mode.tagline}
-                      </p>
-
-                      <div className="mt-3.5 flex items-center gap-2 border-t border-stone-800/80 pt-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onLaunchMode(mode);
-                            onClose();
-                          }}
-                          className={`flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                            isCursor
-                              ? 'border-sky-300/80 bg-sky-400/20 text-sky-100'
-                              : 'border-stone-700 bg-stone-900 text-stone-100 hover:border-amber-200/60 hover:bg-amber-200/15 hover:text-amber-100'
-                          }`}
-                        >
-                          <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-                          <span>Play</span>
-                        </button>
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+              {filteredModes.length === 0 ? (
+                <div className="py-16 text-center text-sm text-slate-400">
+                  No modes match &ldquo;{query}&rdquo;. Clear search to view all {counts.all} modes.
+                </div>
+              ) : (
+                <div
+                  ref={gridRef}
+                  className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                >
+                  {paginated.items.map((mode, idx) => {
+                    const globalIndex = pageOffset + idx;
+                    const isFocused = mode.id === focusedModeId;
+                    const isCursor = globalIndex === cursorIndex && navMode !== 'none';
+                    return (
+                      <article
+                        key={mode.id}
+                        ref={(el) => {
+                          if (el) cardRefs.current.set(globalIndex, el);
+                          else cardRefs.current.delete(globalIndex);
+                        }}
+                        onMouseEnter={() => {
+                          setCursorIndex(globalIndex);
+                          if (navMode !== 'none') setNavMode('none');
+                        }}
+                        className={`flex flex-col rounded-xl border bg-[#0d1017] p-3 transition-all duration-150 ${
+                          isCursor
+                            ? '-translate-y-0.5 border-sky-400 ring-2 ring-sky-400/40 shadow-2xl'
+                            : isFocused
+                              ? 'border-sky-400/65 bg-slate-900/75'
+                              : 'border-slate-800/90 hover:border-slate-600'
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => {
                             onFocusMode(mode);
                             onClose();
                           }}
-                          className={`flex h-10 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                            isFocused
-                              ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
-                              : 'border-stone-800 bg-stone-950 text-stone-300 hover:border-stone-600 hover:text-white'
-                          }`}
+                          title={`Select ${mode.title} on Home Screen`}
+                          className="relative block w-full overflow-hidden rounded-lg border border-slate-800/90 bg-black text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 cursor-pointer"
                         >
-                          {isFocused ? 'Selected' : 'Preview'}
+                          <ModeArtSlot
+                            mode={mode}
+                            variant="portrait"
+                            matte={mode.id === 'south_park'}
+                          />
                         </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+
+                        <div className="mt-3 flex flex-1 flex-col">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+                            <span className="font-medium text-slate-300">{mode.groupLabel}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{mode.meta}</span>
+                          </div>
+
+                          <h3 className="mt-1 font-display text-lg sm:text-xl font-bold leading-tight text-white truncate">
+                            {mode.title}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-400 line-clamp-2 min-h-[2rem]">
+                            {mode.tagline}
+                          </p>
+
+                          <div className="mt-3.5 flex items-center gap-2 border-t border-slate-800/80 pt-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onLaunchMode(mode);
+                                onClose();
+                              }}
+                              className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                isCursor
+                                  ? 'border-sky-300/80 bg-sky-500/25 text-sky-100'
+                                  : 'border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 hover:text-white'
+                              }`}
+                            >
+                              <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                              <span>Play</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onFocusMode(mode);
+                                onClose();
+                              }}
+                              className={`flex h-9 items-center justify-center rounded-full border px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                isFocused
+                                  ? 'border-emerald-400/55 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-slate-700/90 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
+                              }`}
+                            >
+                              {isFocused ? 'Selected' : 'Preview'}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
+          </main>
         </div>
 
-        <div data-mode-gallery-chrome="true">
+        {/* Switch-style Bottom Pagination & Legend Footer */}
+        <div data-mode-gallery-chrome="true" className="shrink-0">
           <BossPaginationBar
             page={paginated.page}
             totalPages={paginated.totalPages}
@@ -635,8 +698,9 @@ export function ModeGalleryModal({
             startIndex={paginated.startIndex}
             endIndex={paginated.endIndex}
             onPageChange={handlePageChange}
-            tone="museum"
+            tone="switch"
             itemLabel="modes"
+            footerLeft={legendGlyphs}
           />
         </div>
       </div>

@@ -89,7 +89,7 @@ export type EnemyArchetype =
   | 'dread_knight'
   | 'gargoyle';
 
-export type PickupType = 'heal' | 'maxhp' | 'dmg' | 'armor' | 'xp';
+export type PickupType = 'heal' | 'maxhp' | 'dmg' | 'armor' | 'xp' | 'ammo';
 
 export type FighterAction =
   | 'idle'
@@ -301,6 +301,9 @@ export interface PlayerHudInfo {
   bossAvatarName?: string;
   bossAvatarAccentHex?: string;
   isBroomOnly?: boolean;
+  ammo?: number;
+  maxAmmo?: number;
+  ammoEnabled?: boolean;
 }
 
 export interface DraftPromptState {
@@ -337,6 +340,7 @@ export interface RunOptions {
   customArena?: ForgeArenaDef;
   seedNumber?: number;
   seedCode?: string;
+  ammoEnabled?: boolean;
 }
 
 export interface HudSnapshot {
@@ -491,4 +495,5 @@ export interface LocalRecords {
   playerInputs?: InputSourceId[];
   playerMeleeWeapons?: MeleeWeaponId[];
   playerRangedWeapons?: RangedWeaponId[];
+  ammoSystemEnabled?: boolean;
 }

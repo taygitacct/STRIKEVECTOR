@@ -116,251 +116,269 @@ export function MusicJukeboxModal({
 
   if (!open) return null;
 
+  const activeBankLabel =
+    filterBank === 'all'
+      ? 'All Game Music'
+      : MUSIC_BANK_META.find((b) => b.id === filterBank)?.shortLabel ?? 'Soundtracks';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm"
+      data-sv-menu-overlay="true"
       role="dialog"
       aria-modal="true"
       aria-label="Music Jukebox"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl h-[min(86vh,760px)] rounded-2xl border border-slate-700/90 bg-slate-950/95 shadow-2xl flex flex-col overflow-hidden text-slate-100"
+        className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {activeTab === 'splash' ? (
-              <Film className="w-5 h-5 text-amber-400 shrink-0" />
-            ) : (
-              <Music className="w-5 h-5 text-sky-400 shrink-0" />
-            )}
+        {/* Switch-style Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 ${
+                activeTab === 'splash' ? 'text-amber-300' : 'text-sky-300'
+              }`}
+            >
+              {activeTab === 'splash' ? (
+                <Film className="h-5 w-5" />
+              ) : (
+                <Music className="h-5 w-5" />
+              )}
+            </div>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-white leading-tight truncate">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
                 Music Jukebox
               </h2>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="mt-1 text-xs text-slate-400 truncate font-mono-num">
                 {activeTab === 'splash'
-                  ? `${SPLASH_SCENES.length} splash intro scenes (${hdSceneCount} HD 3D PBR)`
-                  : `${ALL_MUSIC_CATALOG.length} tracks across ${MUSIC_BANK_META.length} soundtracks`}
+                  ? `${SPLASH_SCENES.length} splash intro scenes · ${hdSceneCount} HD 3D PBR`
+                  : `${ALL_MUSIC_CATALOG.length} tracks · ${MUSIC_BANK_META.length} soundtracks`}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {onReplaySplashScene && (
-              <div className="flex items-center rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+              <div className="flex items-center rounded-full border border-slate-800 bg-[#090b10] p-1">
                 <button
                   type="button"
                   onClick={() => setActiveTab('soundtracks')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     activeTab === 'soundtracks'
-                      ? 'bg-sky-500/25 text-sky-100 border border-sky-400/50'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      ? 'bg-slate-800 text-sky-200'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Music className="w-3.5 h-3.5" />
-                  Soundtracks
+                  <Music className="h-3.5 w-3.5" />
+                  <span>Soundtracks</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('splash')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     activeTab === 'splash'
-                      ? 'bg-amber-500/25 text-amber-100 border border-amber-400/50'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      ? 'bg-slate-800 text-amber-200'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Film className="w-3.5 h-3.5" />
-                  Splash Scenes ({SPLASH_SCENES.length})
+                  <Film className="h-3.5 w-3.5" />
+                  <span>Splash Scenes ({SPLASH_SCENES.length})</span>
                 </button>
               </div>
             )}
-            {activeTab === 'soundtracks' && (
-              <button
-                type="button"
-                onClick={onResetAutoMode}
-                className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer whitespace-nowrap"
-                title="Resume automatic soundtrack matching for the selected game mode"
-              >
-                Auto Mode OST
-              </button>
-            )}
+
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Music Jukebox"
-              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+              title="Close (Esc / B)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Now Playing Transport Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 border-b border-slate-800/80 bg-slate-900/70 shrink-0">
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-              Now Playing
-            </div>
-            <div className="text-sm font-semibold text-white truncate" title={nowPlayingTitle}>
-              {nowPlayingTitle}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onStepTrack(-1)}
-              aria-label="Previous track"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-100 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Prev
-            </button>
-            <button
-              type="button"
-              onClick={() => onStepTrack(1)}
-              aria-label="Next track"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/70 text-xs font-semibold text-sky-200 cursor-pointer"
-            >
-              Next
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 cursor-pointer"
-            >
-              {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
-            </button>
-          </div>
-        </div>
-
+        {/* Main Split Pane */}
         {activeTab === 'splash' && onReplaySplashScene ? (
-          <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-800/80 bg-slate-900/40 shrink-0 flex flex-wrap items-center gap-2.5">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={sceneQuery}
-                  onChange={(e) => setSceneQuery(e.target.value)}
-                  placeholder="Search splash scenes, parodies, or IDs..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { id: 'all', label: `All (${SPLASH_SCENES.length})` },
-                    { id: '2d', label: `2D Parodies (${SPLASH_SCENES.length - hdSceneCount})` },
-                    { id: 'hd3d', label: `HD 3D PBR (${hdSceneCount})` },
-                  ] as const
-                ).map((tab) => (
+          <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+            {/* Left Splash Scene Filter Rail */}
+            <nav
+              aria-label="Splash Scene Filters"
+              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All Scenes', subtitle: 'Every intro sequence', count: SPLASH_SCENES.length },
+                  { id: '2d', label: '2D Parodies', subtitle: 'Illustrated motion scenes', count: SPLASH_SCENES.length - hdSceneCount },
+                  { id: 'hd3d', label: 'HD 3D PBR', subtitle: 'Real-time 3D boss intros', count: hdSceneCount },
+                ] as const
+              ).map((tab) => {
+                const isSelected = sceneFilter === tab.id;
+                return (
                   <button
                     key={tab.id}
                     type="button"
+                    data-gamepad-initial={isSelected ? 'true' : undefined}
                     onClick={() => setSceneFilter(tab.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                      sceneFilter === tab.id
-                        ? 'bg-amber-500/20 border-amber-400/80 text-amber-100'
-                        : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                    className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'bg-slate-900/95 text-white'
+                        : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                     }`}
                   >
-                    {tab.label}
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-amber-300"
+                      />
+                    )}
+                    <span className="min-w-0 md:pl-1">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                        {tab.label}
+                      </span>
+                      <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                        {tab.subtitle}
+                      </span>
+                    </span>
+                    <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums">
+                      {tab.count}
+                    </span>
                   </button>
-                ))}
+                );
+              })}
+
+              <div className="hidden md:block pt-4 mt-2 border-t border-slate-800/80 px-1">
+                <button
+                  type="button"
+                  onClick={() => onReplaySplashScene('random')}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-amber-400/50 bg-amber-500/15 px-4 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  <span>Random Splash</span>
+                </button>
+              </div>
+            </nav>
+
+            {/* Right Splash Scene Stage */}
+            <main className="flex-1 flex flex-col min-w-0 min-h-0">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 px-5 sm:px-7 py-3.5 shrink-0">
+                <div className="relative flex-1 min-w-[200px] max-w-md">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <input
+                    type="text"
+                    value={sceneQuery}
+                    onChange={(e) => setSceneQuery(e.target.value)}
+                    placeholder="Search splash scenes, parodies, or IDs..."
+                    className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-300/60 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-mono-num text-xs text-slate-400 tabular-nums">
+                    {filteredScenes.length} shown
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onReplaySplashScene('random')}
+                    className="md:hidden inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-3.5 text-xs font-bold text-amber-200 cursor-pointer whitespace-nowrap"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    <span>Random</span>
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onReplaySplashScene('random')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/80 text-xs font-bold text-amber-100 cursor-pointer shrink-0"
-              >
-                <Shuffle className="w-3.5 h-3.5" />
-                Random Splash
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {filteredScenes.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400">
-                  No splash scenes matched &ldquo;{sceneQuery}&rdquo;.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {filteredScenes.map((scene) => {
-                    const isHd = Boolean(scene.hd3dBossId);
-                    return (
-                      <button
-                        key={scene.id}
-                        type="button"
-                        onClick={() => onReplaySplashScene(scene.id)}
-                        className="group text-left rounded-xl border border-slate-800 bg-slate-900/70 hover:bg-slate-800/80 hover:border-amber-400/60 p-3 transition-colors cursor-pointer flex flex-col gap-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-3 h-3 rounded-sm border border-white/25 shrink-0"
-                              style={{ backgroundColor: scene.accentHex }}
-                            />
-                            <span className="text-xs font-bold text-white truncate">
-                              {scene.title}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+                {filteredScenes.length === 0 ? (
+                  <div className="py-16 text-center text-sm text-slate-400">
+                    No splash scenes matched &ldquo;{sceneQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {filteredScenes.map((scene) => {
+                      const isHd = Boolean(scene.hd3dBossId);
+                      return (
+                        <button
+                          key={scene.id}
+                          type="button"
+                          onClick={() => onReplaySplashScene(scene.id)}
+                          className="group flex flex-col gap-2 rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 text-left transition-colors hover:border-slate-600 hover:bg-slate-900/80 cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className="h-3 w-3 shrink-0 rounded-sm border border-white/20"
+                                style={{ backgroundColor: scene.accentHex }}
+                              />
+                              <span className="text-sm font-bold text-white truncate">
+                                {scene.title}
+                              </span>
+                            </div>
+                            <Play className="h-3.5 w-3.5 shrink-0 text-slate-500 transition-colors group-hover:text-amber-300" />
+                          </div>
+                          <div className="text-xs text-slate-400 truncate">
+                            {scene.homageLabel}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px] font-mono-num text-slate-500 tabular-nums">
+                            <span>
+                              {scene.durationSec.toFixed(0)}s · {scene.actorCount} actors
+                              {isHd && (
+                                <span className="text-amber-300 font-semibold"> · HD 3D</span>
+                              )}
+                            </span>
+                            <span className="truncate max-w-[110px] group-hover:text-slate-300">
+                              {scene.id}
                             </span>
                           </div>
-                          {isHd ? (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-[9px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
-                              HD 3D
-                            </span>
-                          ) : (
-                            <Play className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-300 shrink-0 transition-colors" />
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {scene.homageLabel}
-                        </div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-0.5 border-t border-slate-800/80">
-                          <span>{scene.durationSec.toFixed(0)}s · {scene.actorCount} actors</span>
-                          <span className="text-slate-600 group-hover:text-slate-300 truncate max-w-[130px]">
-                            {scene.id}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </main>
           </div>
         ) : (
-          /* Body: Banks Sidebar + Searchable Track List */
-          <div className="flex-1 flex flex-col sm:flex-row min-h-0 overflow-hidden">
-            {/* Left Banks List */}
-            <aside className="sm:w-64 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-800 overflow-y-auto p-3 space-y-3 max-h-48 sm:max-h-none">
+          <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+            {/* Left Soundtrack Banks Rail */}
+            <nav
+              aria-label="Soundtrack Banks"
+              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            >
               <button
                 type="button"
+                data-gamepad-initial={filterBank === 'all' ? 'true' : undefined}
                 onClick={() => {
                   setFilterBank('all');
                   onSelectBankPreference('all');
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
                   filterBank === 'all'
-                    ? 'bg-sky-500/20 border-sky-400/80 text-sky-100'
-                    : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                    ? 'bg-slate-900/95 text-white'
+                    : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                 }`}
               >
-                <span>All Game Music</span>
-                <span className="font-mono text-[11px] opacity-80">{ALL_MUSIC_CATALOG.length}</span>
+                {filterBank === 'all' && (
+                  <span
+                    aria-hidden="true"
+                    className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#38bdf8]"
+                  />
+                )}
+                <span className="text-xs sm:text-sm font-bold md:pl-1">All Game Music</span>
+                <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {ALL_MUSIC_CATALOG.length}
+                </span>
               </button>
 
               {CATEGORIES.map((cat) => {
                 const banks = MUSIC_BANK_META.filter((b) => b.category === cat);
                 return (
-                  <div key={cat} className="space-y-1">
-                    <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <div key={cat} className="flex md:flex-col gap-1 md:pt-3 shrink-0">
+                    <div className="hidden md:block px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       {cat}
                     </div>
                     {banks.map((bank) => {
@@ -370,20 +388,27 @@ export function MusicJukeboxModal({
                         <button
                           key={bank.id}
                           type="button"
+                          data-gamepad-initial={isSelected ? 'true' : undefined}
                           onClick={() => {
                             setFilterBank(bank.id);
                             onSelectBankPreference(bank.id);
                           }}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+                          className={`relative flex shrink-0 md:w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             isSelected
-                              ? 'bg-sky-500/20 border-sky-400/80 text-white'
+                              ? 'bg-slate-900/95 text-white'
                               : isPlayingBank
-                                ? 'bg-slate-800/80 border-sky-500/40 text-sky-200'
-                                : 'bg-slate-900/50 border-slate-800/80 text-slate-300 hover:border-slate-600'
+                                ? 'bg-slate-900/50 text-sky-200 hover:bg-slate-900/80'
+                                : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                           }`}
                         >
-                          <span className="truncate">{bank.shortLabel}</span>
-                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {isSelected && (
+                            <span
+                              aria-hidden="true"
+                              className="hidden md:block absolute left-1 top-1.5 bottom-1.5 w-1 rounded-full bg-[#38bdf8]"
+                            />
+                          )}
+                          <span className="truncate md:pl-1">{bank.shortLabel}</span>
+                          <span className="font-mono-num text-[11px] text-slate-500 shrink-0 tabular-nums">
                             {bank.count}
                           </span>
                         </button>
@@ -392,66 +417,174 @@ export function MusicJukeboxModal({
                   </div>
                 );
               })}
-            </aside>
+            </nav>
 
-            {/* Right Track List */}
-            <div className="flex-1 flex flex-col min-w-0 min-h-0">
-              <div className="px-4 py-2.5 border-b border-slate-800/80 shrink-0 flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {/* Right Content Stage: Now Playing + Search + Track List */}
+            <main className="flex-1 flex flex-col min-w-0 min-h-0">
+              {/* Hairline Now Playing Transport Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#0d1017]/60 px-5 sm:px-7 py-3.5 shrink-0">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                    Now Playing · {activeBankLabel}
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm sm:text-base font-bold text-white truncate"
+                    title={nowPlayingTitle}
+                  >
+                    {nowPlayingTitle}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onStepTrack(-1)}
+                    aria-label="Previous track"
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    <span className="hidden sm:inline">Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStepTrack(1)}
+                    aria-label="Next track"
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
+                  >
+                    <span className="hidden sm:inline">Next</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleMute}
+                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    title={muted ? 'Unmute audio' : 'Mute audio'}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
+                  >
+                    {muted ? (
+                      <VolumeX className="h-4 w-4 text-rose-400" />
+                    ) : (
+                      <Volume2 className="h-4 w-4 text-emerald-300" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Search Strip */}
+              <div className="flex items-center gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3 shrink-0">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
                   <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search tracks, towns, anime, or modes..."
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
+                    className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
                   />
                 </div>
-                <span className="text-[11px] text-slate-400 font-mono shrink-0">
+                <span className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0 ml-auto">
                   {filteredTracks.length} shown
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              {/* Hairline Track List */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-2">
                 {filteredTracks.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400">
+                  <div className="py-16 text-center text-sm text-slate-400">
                     No tracks matched &ldquo;{query}&rdquo;.
                   </div>
                 ) : (
-                  filteredTracks.map((entry) => {
-                    const isCurrent =
-                      entry.theme === activeTheme && entry.trackIndex === activeTrackIndex;
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        onClick={() => onSelectTrack(entry, filterBank)}
-                        className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left border cursor-pointer transition-colors ${
-                          isCurrent
-                            ? 'bg-sky-500/20 border-sky-400/80 text-white'
-                            : 'bg-slate-900/50 border-slate-800/80 text-slate-200 hover:bg-slate-800/70 hover:border-slate-600'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold truncate">
-                            {isCurrent ? '♪ ' : ''}
-                            {entry.title}
+                  <div className="divide-y divide-slate-800/75">
+                    {filteredTracks.map((entry) => {
+                      const isCurrent =
+                        entry.theme === activeTheme && entry.trackIndex === activeTrackIndex;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => onSelectTrack(entry, filterBank)}
+                          className={`group flex w-full items-center justify-between gap-4 rounded-lg px-3 py-3 text-left transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'bg-sky-500/12 text-white'
+                              : 'text-slate-200 hover:bg-slate-900/70'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <span
+                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs transition-colors ${
+                                isCurrent
+                                  ? 'border-sky-400/55 bg-sky-500/15 text-sky-200'
+                                  : 'border-slate-800 bg-slate-900/80 text-slate-500 group-hover:border-slate-700 group-hover:text-slate-200'
+                              }`}
+                            >
+                              {isCurrent ? (
+                                <Music className="h-3.5 w-3.5" />
+                              ) : (
+                                <Play className="h-3 w-3 fill-current" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-sm font-semibold truncate ${
+                                  isCurrent ? 'text-sky-100' : 'text-white'
+                                }`}
+                              >
+                                {entry.title}
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-400 truncate">
+                                {entry.bankLabel}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[10px] text-slate-400 truncate">
-                            {entry.bankLabel}
+                          <div className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0 whitespace-nowrap">
+                            {entry.bpm ? `${entry.bpm} BPM` : 'MP3'}
                           </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-400">
-                          {entry.bpm ? <span>{entry.bpm} BPM</span> : <span>MP3</span>}
-                        </div>
-                      </button>
-                    );
-                  })
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
-            </div>
+            </main>
           </div>
         )}
+
+        {/* Switch-style Bottom Console Legend Bar */}
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                A
+              </span>
+              <span>Select</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                B
+              </span>
+              <span>Back</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {activeTab === 'soundtracks' && (
+              <button
+                type="button"
+                onClick={onResetAutoMode}
+                title="Resume automatic soundtrack matching for the selected game mode"
+                className="h-9 rounded-full border border-slate-700 bg-slate-900 px-4 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/60 hover:text-sky-200 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Auto Mode OST
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Done
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );

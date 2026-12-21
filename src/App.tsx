@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Crosshair,
   Crown,
   EyeOff,
   Flame,
@@ -43,6 +44,12 @@ import { ArcadeRewardOverlay } from './components/ArcadeRewardOverlay';
 import { BossAvatarModal } from './components/BossAvatarModal';
 import { BossStatsModal } from './components/BossStatsModal';
 import { ControlsModal } from './components/ControlsModal';
+import {
+  CustomizeModal,
+  CustomizeToggleRow,
+  type CustomizeSectionDef,
+  type CustomizeSectionId,
+} from './components/CustomizeModal';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './components/CpuAutoPlayToggle';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
 import {
@@ -223,11 +230,17 @@ import {
   type DifficultyId,
 } from './game/difficulty';
 import {
+  getAmmoReadoutLabel,
+  getAmmoReadoutState,
+  isAmmoSystemSupportedMode,
+} from './game/ammo';
+import {
   clearSyncedLocalRuns,
   deleteLocalRun,
   loadLocalRuns,
   loadRecords,
   recordLocalRun,
+  setAmmoSystemPreference,
   setDarkSoulsControlsPreference,
   setDifficultyPreference,
   setFighterColorsPreference,
@@ -499,6 +512,11 @@ function PlayerVitalCard({
     Math.min(100, ((player.stamina ?? 0) / Math.max(1, player.maxStamina ?? 100)) * 100),
   );
   const surgeReady = player.energy >= player.maxEnergy;
+  const ammoMax = Math.max(1, player.maxAmmo ?? 100);
+  const ammoVal = Math.max(0, player.ammo ?? 0);
+  const ammoPct = Math.max(0, Math.min(100, (ammoVal / ammoMax) * 100));
+  const ammoState = getAmmoReadoutState(ammoVal, ammoMax);
+  const ammoLabel = getAmmoReadoutLabel(ammoState);
   const isPad = parseGamepadIndex(player.inputSource ?? 'keyboard_p1') !== null;
   const surgeKey = isPad ? 'RT' : !isOnline && player.inputSource === 'keyboard_p2' ? 'KP3' : 'L';
   const inputTag = isMultiPlayer && !isOnline ? shortInputLabel(player.inputSource) : '';
@@ -629,6 +647,43 @@ function PlayerVitalCard({
               }}
             />
           </div>
+          {player.ammoEnabled && (
+            <>
+              <div className="flex items-baseline justify-between mt-2 mb-1">
+                <span
+                  className={`${compact ? 'text-[11px]' : 'text-xs'} font-bold tracking-wider uppercase ${
+                    ammoState === 'empty'
+                      ? 'text-rose-400'
+                      : ammoState === 'low'
+                        ? 'text-amber-300'
+                        : 'text-amber-200/90'
+                  }`}
+                >
+                  {ammoLabel}
+                </span>
+                <span
+                  className={`font-mono-num ${compact ? 'text-[11px]' : 'text-xs'} font-bold ${
+                    ammoState === 'empty' ? 'text-rose-400' : 'text-amber-200'
+                  }`}
+                >
+                  {ammoVal} / {ammoMax}
+                </span>
+              </div>
+              <div
+                className={`${
+                  compact ? 'h-1.5' : 'h-2'
+                } sv-bar-track w-full bg-slate-950/90 rounded-sm overflow-hidden border border-slate-800/90`}
+              >
+                <div
+                  className="sv-bar-fill h-full transition-[width] duration-75 ease-out"
+                  style={{
+                    width: `${ammoPct}%`,
+                    backgroundColor: ammoState === 'empty' ? '#f43f5e' : '#f59e0b',
+                  }}
+                />
+              </div>
+            </>
+          )}
           {player.signatureMechanicLabel && (
             <div
               className="mt-2 flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-[10px] font-semibold"
@@ -1000,6 +1055,9 @@ export default function App() {
   );
   const [southParkAutoLoadout, setSouthParkAutoLoadout] = useState<boolean>(
     () => loadRecords().southParkAutoLoadout,
+  );
+  const [ammoSystemEnabled, setAmmoSystemEnabled] = useState<boolean>(
+    () => loadRecords().ammoSystemEnabled !== false,
   );
   const [musicPreference, setMusicPreferenceState] = useState<MusicPreference>(
     () => loadRecords().musicPreference,
@@ -2124,6 +2182,13 @@ export default function App() {
     setRecords(nextRecords);
   };
 
+  const handleToggleAmmoSystem = () => {
+    const next = !ammoSystemEnabled;
+    setAmmoSystemEnabled(next);
+    setRecords(setAmmoSystemPreference(next));
+    engineRef.current?.setAmmoSystemEnabled(next);
+  };
+
   const handleSelectThemedHero = (universeId: ThemedUniverseId, heroId: string) => {
     setThemedHeroSelections((prev) => ({ ...prev, [universeId]: heroId }));
     setRecords(setThemedHeroPreference(universeId, heroId));
@@ -2229,6 +2294,7 @@ export default function App() {
       musicPreference,
       musicTrackIndex,
       mutators: activeMutators,
+      ammoEnabled: ammoSystemEnabled,
     });
   };
 
@@ -2410,6 +2476,7 @@ export default function App() {
           musicPreference,
           musicTrackIndex,
           mutators: [],
+          ammoEnabled: ammoSystemEnabled,
         });
       };
 
@@ -3612,6 +3679,7 @@ export default function App() {
               musicTrackIndex,
               mutators: activeMutators,
               customArena: arena,
+              ammoEnabled: ammoSystemEnabled,
             });
           }}
           onClose={() => {
@@ -3968,970 +4036,728 @@ export default function App() {
               />
             </MenuSettingsModal>
 
-            {/* Slide-Over Customize Drawer (Preserves 100% of existing run options & Online lobby) */}
-            {customizeDrawerOpen && menuTab !== 'mmtm' && (
-              <div
-                data-sv-menu-overlay="true"
-                className="fixed inset-0 z-40 flex items-center justify-center bg-black/72 p-4 backdrop-blur-sm"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setCustomizeDrawerOpen(false);
-                }}
-              >
-                <div
-                  className="sv-menu-themed sv-surface-glass sv-panel-enter max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl border p-5 md:p-6 shadow-2xl"
-                  style={
-                    {
-                      backgroundColor: hexToRgba(
-                        effectiveMenuTheme.panelBg,
-                        Math.min(0.97, effectiveMenuTheme.panelOpacity + 0.08),
-                      ),
-                      borderColor: effectiveMenuTheme.borderColor,
-                      '--sv-panel-bg': effectiveMenuTheme.panelBg,
-                      '--sv-card-bg': effectiveMenuTheme.cardBg,
-                      '--sv-inset-bg': effectiveMenuTheme.insetBg,
-                      '--sv-border': effectiveMenuTheme.borderColor,
-                      '--sv-heading': effectiveMenuTheme.headingColor,
-                      '--sv-body': effectiveMenuTheme.bodyTextColor,
-                      '--sv-muted': effectiveMenuTheme.mutedTextColor,
-                      '--sv-accent': effectiveMenuTheme.primaryAccent,
-                      '--sv-cta-text': effectiveMenuTheme.primaryButtonText,
-                      '--sv-secondary': effectiveMenuTheme.secondaryAccent,
-                      '--sv-tab-active-bg': effectiveMenuTheme.activeTabBg,
-                      '--sv-tab-active-text': effectiveMenuTheme.activeTabText,
-                      '--sv-control-bg': effectiveMenuTheme.controlBg,
-                      '--sv-control-text': effectiveMenuTheme.controlText,
-                    } as CSSProperties
-                  }
-                >
-                  <div className="flex items-center justify-between gap-4 border-b border-slate-800/90 pb-3">
-                    <div>
-                      <h2 className="font-display text-2xl font-bold leading-none text-white">
-                        Customize · {focusedMode.title}
-                      </h2>
-                      <p className="mt-1 text-xs text-slate-400">
-                        {focusedMode.meta}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCustomizeDrawerOpen(false)}
-                      aria-label="Close Customize Panel"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
+            {/* Split-Pane Switch-Glass Customize Modal */}
+            {customizeDrawerOpen && menuTab !== 'mmtm' && (() => {
+              const effectiveCustomizeMode: GameMode =
+                menuTab === 'survival' ||
+                menuTab === 'story' ||
+                menuTab === 'roguelike' ||
+                menuTab === 'dark_souls' ||
+                menuTab === 'south_park' ||
+                menuTab === 'mega_sonic' ||
+                menuTab === 'vectormon' ||
+                isThemedUniverseMode(menuTab)
+                  ? menuTab
+                  : menuTab === 'coop'
+                    ? coopSubMode
+                    : 'pvp';
 
-            {(menuTab === 'online' ? (
-              <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-                {onlineRoom ? (
-                  <>
-                    <div className="md:col-span-5 space-y-4">
-                      <div className="bg-slate-900/65 border border-slate-800 rounded-lg p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <span className="text-xs font-medium text-slate-400">
-                              Online Room Code
-                            </span>
-                            <div className="font-mono-num text-3xl font-extrabold tracking-widest text-sky-400 mt-0.5">
-                              {onlineRoom.code}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyRoomCode(onlineRoom.code)}
-                            className="h-9 px-3 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            {copiedCode ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copy</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <p className="mt-2 text-xs text-slate-400">
-                          {onlineRoom.isPublic ? 'Public Lobby' : 'Private Invite'} ·{' '}
-                          {formatOnlineModeLabel(onlineRoom.mode)}
-                          {onlineLatencyMs !== null ? ` · ${onlineLatencyMs}ms` : ''}
-                        </p>
-                      </div>
+              const showAmmoToggle = isAmmoSystemSupportedMode(effectiveCustomizeMode);
 
-                      {isOnlineHost ? (
-                        <div className="space-y-3">
-                          <div>
-                            <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                              Online Mode
-                            </span>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              {(
-                                [
-                                  { id: 'online_pvp', label: 'PvP 1v1' },
-                                  { id: 'online_coop_roguelike', label: 'Co-Op Roguelike' },
-                                  { id: 'online_coop_survival', label: 'Co-Op Survival' },
-                                  { id: 'online_coop_story', label: 'Co-Op Story' },
-                                ] as { id: OnlineMode; label: string }[]
-                              ).map((opt) => (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() =>
-                                    onlineClientRef.current?.updateLobby({ mode: opt.id })
-                                  }
-                                  className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                    onlineRoom.mode === opt.id
-                                      ? 'bg-slate-800 border-sky-500/70 text-white'
-                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+              const customizeSections: CustomizeSectionDef[] =
+                menuTab === 'online'
+                  ? [
+                      {
+                        id: 'lobby',
+                        label: 'Online Lobby',
+                        subtitle: 'Room codes, host settings & 2P matchmaking',
+                        icon: 'wifi',
+                      },
+                    ]
+                  : [
+                      {
+                        id: 'loadout',
+                        label: 'Loadout & Hero',
+                        subtitle:
+                          menuTab === 'coop' || menuTab === 'pvp'
+                            ? 'Per-player colors and weapon loadouts'
+                            : 'Character, colors, weapons & Boss Vault',
+                        icon: 'swords',
+                      },
+                      {
+                        id: 'rules',
+                        label: 'Match Rules',
+                        subtitle: 'Difficulty, ammo, format, mutators & records',
+                        icon: 'sliders',
+                      },
+                      ...(menuTab !== 'vectormon'
+                        ? [
+                            {
+                              id: 'controls' as const,
+                              label: 'Controllers',
+                              subtitle: 'Keyboard splits & XInput gamepads',
+                              icon: 'gamepad' as const,
+                            },
+                          ]
+                        : []),
+                    ];
 
-                          {onlineRoom.mode === 'online_pvp' && (
-                            <div className="space-y-2.5">
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onlineClientRef.current?.updateLobby({ pvpRoundsToWin: 2 })
-                                  }
-                                  className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                    onlineRoom.pvpRoundsToWin === 2
-                                      ? 'bg-slate-800 border-sky-500/70 text-white'
-                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                  }`}
-                                >
-                                  Best of 3
-                                </button>
+              const customizeAccentHex =
+                activeMenuUniverse?.menuStyle.accentHex ??
+                (menuTab === 'dark_souls'
+                  ? '#fb7185'
+                  : menuTab === 'south_park'
+                    ? '#f59e0b'
+                    : menuTab === 'mega_sonic'
+                      ? MEGA_SONIC_HEROES[megaSonicHero].accentColor
+                      : effectiveMenuTheme.primaryAccent || '#38bdf8');
+
+              const customizePanelStyle = {
+                backgroundColor: hexToRgba(
+                  effectiveMenuTheme.panelBg,
+                  Math.min(0.97, effectiveMenuTheme.panelOpacity + 0.08),
+                ),
+                borderColor: effectiveMenuTheme.borderColor,
+                '--sv-panel-bg': effectiveMenuTheme.panelBg,
+                '--sv-card-bg': effectiveMenuTheme.cardBg,
+                '--sv-inset-bg': effectiveMenuTheme.insetBg,
+                '--sv-border': effectiveMenuTheme.borderColor,
+                '--sv-heading': effectiveMenuTheme.headingColor,
+                '--sv-body': effectiveMenuTheme.bodyTextColor,
+                '--sv-muted': effectiveMenuTheme.mutedTextColor,
+                '--sv-accent': effectiveMenuTheme.primaryAccent,
+                '--sv-cta-text': effectiveMenuTheme.primaryButtonText,
+                '--sv-secondary': effectiveMenuTheme.secondaryAccent,
+                '--sv-tab-active-bg': effectiveMenuTheme.activeTabBg,
+                '--sv-tab-active-text': effectiveMenuTheme.activeTabText,
+                '--sv-control-bg': effectiveMenuTheme.controlBg,
+                '--sv-control-text': effectiveMenuTheme.controlText,
+              } as CSSProperties;
+
+              const launchLabel =
+                menuTab === 'survival'
+                  ? 'Start Survival'
+                  : menuTab === 'story'
+                    ? 'Start Story Stages'
+                    : menuTab === 'roguelike'
+                      ? 'Start Roguelike Run'
+                      : menuTab === 'dark_souls'
+                        ? 'Enter the Abyss'
+                        : menuTab === 'south_park'
+                          ? `Enter South Park (${SOUTH_PARK_BOYS[southParkBoy].shortName})`
+                          : menuTab === 'mega_sonic'
+                            ? `Start ${MEGA_SONIC_HEROES[megaSonicHero].name} (Act ${megaSonicStartStage})`
+                            : menuTab === 'vectormon'
+                              ? 'Launch Vectormon'
+                              : activeMenuUniverse
+                                ? `Enter ${activeMenuUniverse.shortLabel}`
+                                : menuTab === 'coop'
+                                  ? coopSubMode === 'coop_roguelike'
+                                    ? `Start ${localPlayerCount}P Roguelike`
+                                    : coopSubMode === 'coop_survival'
+                                      ? `Start ${localPlayerCount}P Survival`
+                                      : `Start ${localPlayerCount}P Story`
+                                  : menuTab === 'pvp'
+                                    ? localPlayerCount === 2
+                                      ? 'Start PvP Match'
+                                      : `Start ${localPlayerCount}P Brawl`
+                                    : undefined;
+
+              const renderCustomizeSection = (sectionId: CustomizeSectionId) => {
+                if (sectionId === 'lobby' && menuTab === 'online') {
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                      {onlineRoom ? (
+                        <>
+                          <div className="md:col-span-5 space-y-4">
+                            <div className="bg-slate-900/65 border border-slate-800 rounded-xl p-4">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <span className="text-xs font-medium text-slate-400">
+                                    Online Room Code
+                                  </span>
+                                  <div className="font-mono-num text-3xl font-extrabold tracking-widest text-sky-400 mt-0.5">
+                                    {onlineRoom.code}
+                                  </div>
+                                </div>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onlineClientRef.current?.updateLobby({ pvpRoundsToWin: 3 })
-                                  }
-                                  className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                    onlineRoom.pvpRoundsToWin === 3
-                                      ? 'bg-slate-800 border-sky-500/70 text-white'
-                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                  }`}
+                                  onClick={() => void handleCopyRoomCode(onlineRoom.code)}
+                                  className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                                 >
-                                  Best of 5
+                                  {copiedCode ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                      <span>Copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" />
+                                      <span>Copy</span>
+                                    </>
+                                  )}
                                 </button>
                               </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {STAGE_THEMES.map((theme, idx) => (
+                              <p className="mt-2 text-xs text-slate-400">
+                                {onlineRoom.isPublic ? 'Public Lobby' : 'Private Invite'} ·{' '}
+                                {formatOnlineModeLabel(onlineRoom.mode)}
+                                {onlineLatencyMs !== null ? ` · ${onlineLatencyMs}ms` : ''}
+                              </p>
+                            </div>
+
+                            {isOnlineHost ? (
+                              <div className="space-y-3">
+                                <div>
+                                  <span className="text-xs font-semibold text-slate-300 block mb-1.5">
+                                    Online Mode
+                                  </span>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {(
+                                      [
+                                        { id: 'online_pvp', label: 'PvP 1v1' },
+                                        { id: 'online_coop_roguelike', label: 'Co-Op Roguelike' },
+                                        { id: 'online_coop_survival', label: 'Co-Op Survival' },
+                                        { id: 'online_coop_story', label: 'Co-Op Story' },
+                                      ] as { id: OnlineMode; label: string }[]
+                                    ).map((opt) => (
+                                      <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() =>
+                                          onlineClientRef.current?.updateLobby({ mode: opt.id })
+                                        }
+                                        className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                          onlineRoom.mode === opt.id
+                                            ? 'bg-slate-800 border-sky-500/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {onlineRoom.mode === 'online_pvp' && (
+                                  <div className="space-y-2.5">
+                                    <div className="flex gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onlineClientRef.current?.updateLobby({ pvpRoundsToWin: 2 })
+                                        }
+                                        className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                          onlineRoom.pvpRoundsToWin === 2
+                                            ? 'bg-slate-800 border-sky-500/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Best of 3
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onlineClientRef.current?.updateLobby({ pvpRoundsToWin: 3 })
+                                        }
+                                        className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                          onlineRoom.pvpRoundsToWin === 3
+                                            ? 'bg-slate-800 border-sky-500/70 text-white'
+                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                        }`}
+                                      >
+                                        Best of 5
+                                      </button>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {STAGE_THEMES.map((theme, idx) => (
+                                        <button
+                                          key={theme.name}
+                                          type="button"
+                                          onClick={() =>
+                                            onlineClientRef.current?.updateLobby({ pvpThemeIndex: idx })
+                                          }
+                                          className={`py-1.5 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                            onlineRoom.pvpThemeIndex === idx
+                                              ? 'bg-slate-800 border-white/60 text-white'
+                                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                          }`}
+                                        >
+                                          {theme.name}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-300 space-y-1">
+                                <div className="font-semibold text-white">
+                                  {formatOnlineModeLabel(onlineRoom.mode)}
+                                </div>
+                                {onlineRoom.mode === 'online_pvp' && (
+                                  <div className="text-slate-400">
+                                    First to {onlineRoom.pvpRoundsToWin} ·{' '}
+                                    {STAGE_THEMES[onlineRoom.pvpThemeIndex]?.name}
+                                  </div>
+                                )}
+                                <div className="text-slate-400">
+                                  Host controls arena settings and match start.
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-xl p-5 space-y-4">
+                            <div className="space-y-2">
+                              <span className="text-xs font-semibold text-slate-300 block">
+                                Fighters ({onlineRoom.players.length}/2)
+                              </span>
+                              {[1, 2].map((slotNum) => {
+                                const member = onlineRoom.players.find((m) => m.slot === slotNum);
+                                const colorObj = member
+                                  ? FIGHTER_COLORS.find((c) => c.id === member.color)
+                                  : null;
+                                return (
+                                  <div
+                                    key={slotNum}
+                                    className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-slate-950/75 border border-slate-800"
+                                  >
+                                    {member ? (
+                                      <>
+                                        <div className="flex items-center gap-2.5">
+                                          <span
+                                            className="w-3.5 h-3.5 rounded-xs shrink-0"
+                                            style={{ backgroundColor: colorObj?.hex ?? '#38bdf8' }}
+                                          />
+                                          <span className="text-sm font-semibold text-white">
+                                            {member.nickname}
+                                          </span>
+                                          <span className="text-xs text-slate-400">
+                                            · P{member.slot} ({colorObj?.name})
+                                          </span>
+                                        </div>
+                                        <span
+                                          className={`text-xs font-semibold whitespace-nowrap ${
+                                            member.isHost
+                                              ? 'text-amber-300'
+                                              : member.ready
+                                                ? 'text-emerald-400'
+                                                : 'text-slate-400'
+                                          }`}
+                                        >
+                                          {member.isHost
+                                            ? 'Host'
+                                            : member.ready
+                                              ? 'Ready'
+                                              : 'Not Ready'}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <span className="text-xs text-slate-500">
+                                        Slot 2 · Waiting for another player to join...
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {myOnlineMember && (
+                              <ColorSwatchPicker
+                                label="Your Neon Color"
+                                selected={myOnlineMember.color}
+                                disabledColor={partnerOnlineMember?.color}
+                                onSelect={(col) =>
+                                  onlineClientRef.current?.updateLobby({ color: col })
+                                }
+                              />
+                            )}
+
+                            {onlineError && (
+                              <p className="text-xs text-rose-400 font-medium">{onlineError}</p>
+                            )}
+
+                            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                              {isOnlineHost ? (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    onlineRoom.players.length < 2 ||
+                                    !partnerOnlineMember?.ready
+                                  }
+                                  onClick={() => onlineClientRef.current?.startMatch()}
+                                  className="flex-1 py-3 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  {onlineRoom.players.length < 2
+                                    ? 'Waiting for Player 2...'
+                                    : !partnerOnlineMember?.ready
+                                      ? 'Waiting for Partner Ready...'
+                                      : 'Start Online Match'}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onlineClientRef.current?.updateLobby({
+                                      ready: !myOnlineMember?.ready,
+                                    })
+                                  }
+                                  className={`flex-1 py-3 px-4 rounded-lg font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap ${
+                                    myOnlineMember?.ready
+                                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                                      : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                                  }`}
+                                >
+                                  {myOnlineMember?.ready ? 'Ready (Click to Cancel)' : 'Ready Up'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={handleLeaveOnlineRoom}
+                                className="py-3 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                Leave Room
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="md:col-span-5 space-y-4">
+                            <div>
+                              <h4 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                                <Globe className="w-5 h-5 text-sky-400" />
+                                <span>Online Arena Lobby (2P)</span>
+                              </h4>
+                              <p className="mt-1 text-sm text-slate-300 leading-relaxed">
+                                Host a 2-player room or join with a 6-character code for 60Hz server-authoritative PvP or Co-Op across devices.
+                              </p>
+                            </div>
+
+                            <div>
+                              <span className="text-xs font-semibold text-slate-300 block mb-1.5">
+                                Host Format
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {(
+                                  [
+                                    { id: 'online_pvp', label: 'PvP 1v1' },
+                                    { id: 'online_coop_roguelike', label: 'Co-Op Roguelike' },
+                                    { id: 'online_coop_survival', label: 'Co-Op Survival' },
+                                    { id: 'online_coop_story', label: 'Co-Op Story' },
+                                  ] as { id: OnlineMode; label: string }[]
+                                ).map((opt) => (
                                   <button
-                                    key={theme.name}
+                                    key={opt.id}
                                     type="button"
-                                    onClick={() =>
-                                      onlineClientRef.current?.updateLobby({ pvpThemeIndex: idx })
-                                    }
-                                    className={`py-1.5 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                                      onlineRoom.pvpThemeIndex === idx
-                                        ? 'bg-slate-800 border-white/60 text-white'
+                                    onClick={() => setOnlineMode(opt.id)}
+                                    className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                      onlineMode === opt.id
+                                        ? 'bg-slate-800 border-sky-500/70 text-white'
                                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                                     }`}
                                   >
-                                    {theme.name}
+                                    {opt.label}
                                   </button>
                                 ))}
                               </div>
                             </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="bg-slate-900/50 border border-slate-800 rounded-lg p-3.5 text-xs text-slate-300 space-y-1">
-                          <div className="font-semibold text-white">
-                            {formatOnlineModeLabel(onlineRoom.mode)}
-                          </div>
-                          {onlineRoom.mode === 'online_pvp' && (
-                            <div className="text-slate-400">
-                              First to {onlineRoom.pvpRoundsToWin} ·{' '}
-                              {STAGE_THEMES[onlineRoom.pvpThemeIndex]?.name}
-                            </div>
-                          )}
-                          <div className="text-slate-400">
-                            Host controls arena settings and match start.
-                          </div>
-                        </div>
-                      )}
-                    </div>
 
-                    <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-lg p-5 space-y-4">
-                      <div className="space-y-2">
-                        <span className="text-xs font-semibold text-slate-300 block">
-                          Fighters ({onlineRoom.players.length}/2)
-                        </span>
-                        {[1, 2].map((slotNum) => {
-                          const member = onlineRoom.players.find((m) => m.slot === slotNum);
-                          const colorObj = member
-                            ? FIGHTER_COLORS.find((c) => c.id === member.color)
-                            : null;
-                          return (
-                            <div
-                              key={slotNum}
-                              className="flex items-center justify-between px-3.5 py-2.5 rounded-md bg-slate-950/75 border border-slate-800"
-                            >
-                              {member ? (
-                                <>
-                                  <div className="flex items-center gap-2.5">
-                                    <span
-                                      className="w-3.5 h-3.5 rounded-xs shrink-0"
-                                      style={{ backgroundColor: colorObj?.hex ?? '#38bdf8' }}
-                                    />
-                                    <span className="text-sm font-semibold text-white">
-                                      {member.nickname}
-                                    </span>
-                                    <span className="text-xs text-slate-400">
-                                      · P{member.slot} ({colorObj?.name})
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`text-xs font-semibold ${
-                                      member.isHost
-                                        ? 'text-amber-300'
-                                        : member.ready
-                                          ? 'text-emerald-400'
-                                          : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {member.isHost
-                                      ? 'Host'
-                                      : member.ready
-                                        ? 'Ready'
-                                        : 'Not Ready'}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="text-xs text-slate-500">
-                                  Slot 2 · Waiting for another player to join...
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {myOnlineMember && (
-                        <ColorSwatchPicker
-                          label="Your Neon Color"
-                          selected={myOnlineMember.color}
-                          disabledColor={partnerOnlineMember?.color}
-                          onSelect={(col) =>
-                            onlineClientRef.current?.updateLobby({ color: col })
-                          }
-                        />
-                      )}
-
-                      {onlineError && (
-                        <p className="text-xs text-rose-400 font-medium">{onlineError}</p>
-                      )}
-
-                      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                        {isOnlineHost ? (
-                          <button
-                            type="button"
-                            disabled={
-                              onlineRoom.players.length < 2 ||
-                              !partnerOnlineMember?.ready
-                            }
-                            onClick={() => onlineClientRef.current?.startMatch()}
-                            className="flex-1 py-3 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            {onlineRoom.players.length < 2
-                              ? 'Waiting for Player 2...'
-                              : !partnerOnlineMember?.ready
-                                ? 'Waiting for Partner Ready...'
-                                : 'Start Online Match'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onlineClientRef.current?.updateLobby({
-                                ready: !myOnlineMember?.ready,
-                              })
-                            }
-                            className={`flex-1 py-3 px-4 rounded-lg font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap ${
-                              myOnlineMember?.ready
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                                : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                            }`}
-                          >
-                            {myOnlineMember?.ready ? 'Ready (Click to Cancel)' : 'Ready Up'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleLeaveOnlineRoom}
-                          className="py-3 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          Leave Room
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="md:col-span-5 space-y-4">
-                      <div>
-                        <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
-                          <Globe className="w-5 h-5 text-sky-400" />
-                          <span>Online Arena Lobby (2P)</span>
-                        </h2>
-                        <p className="mt-1 text-sm text-slate-300 leading-relaxed">
-                          Host a 2-player room or join with a 6-character code for 60Hz server-authoritative PvP or Co-Op across devices.
-                        </p>
-                      </div>
-
-                      <div>
-                        <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Host Format
-                        </span>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {(
-                            [
-                              { id: 'online_pvp', label: 'PvP 1v1' },
-                              { id: 'online_coop_roguelike', label: 'Co-Op Roguelike' },
-                              { id: 'online_coop_survival', label: 'Co-Op Survival' },
-                              { id: 'online_coop_story', label: 'Co-Op Story' },
-                            ] as { id: OnlineMode; label: string }[]
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setOnlineMode(opt.id)}
-                              className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                onlineMode === opt.id
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {onlineMode === 'online_pvp' && (
-                        <div className="space-y-2.5">
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPvpRoundsToWin(2)}
-                              className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                pvpRoundsToWin === 2
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              Best of 3
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPvpRoundsToWin(3)}
-                              className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                pvpRoundsToWin === 3
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              Best of 5
-                            </button>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {STAGE_THEMES.map((theme, idx) => (
-                              <button
-                                key={theme.name}
-                                type="button"
-                                onClick={() => setPvpThemeIndex(idx)}
-                                className={`py-1.5 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                                  pvpThemeIndex === idx
-                                    ? 'bg-slate-800 border-white/60 text-white'
-                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                {theme.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div>
-                        <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Room Visibility
-                        </span>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setOnlineIsPublic(true)}
-                            className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                              onlineIsPublic
-                                ? 'bg-slate-800 border-sky-500/70 text-white'
-                                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            Public Room
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setOnlineIsPublic(false)}
-                            className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                              !onlineIsPublic
-                                ? 'bg-slate-800 border-sky-500/70 text-white'
-                                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            Private Code
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-lg p-5 space-y-4">
-                      <div>
-                        <label
-                          htmlFor="online-callsign"
-                          className="text-xs font-semibold text-slate-200 block mb-1.5"
-                        >
-                          Callsign
-                        </label>
-                        <input
-                          id="online-callsign"
-                          type="text"
-                          maxLength={20}
-                          value={onlineNickname}
-                          onChange={(e) => persistCallsign(e.target.value)}
-                          placeholder="VectorFighter"
-                          className="w-full h-10 px-3 rounded-md bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-sm text-white"
-                        />
-                      </div>
-
-                      <ColorSwatchPicker
-                        label="Fighter Neon Color"
-                        selected={p1Color}
-                        onSelect={(id) => handleSelectPlayerColor(0, id)}
-                      />
-
-                      <div className="pt-2 border-t border-slate-800/80">
-                        <ControllerSlotSelector
-                          slotIndex={0}
-                          value={playerInputs[0]}
-                          colorHex={FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8'}
-                          colorName={FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue'}
-                          connectedPads={connectedPads}
-                          detectingSlot={detectingSlot}
-                          onStartDetect={setDetectingSlot}
-                          onCancelDetect={() => setDetectingSlot(null)}
-                          onChange={(src) => handleSelectPlayerInput(0, src)}
-                          showKeyboardOptions={true}
-                          allowAuto={true}
-                        />
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={onlineStatus !== 'connected'}
-                        onClick={handleCreateOnlineRoom}
-                        className="w-full py-2.5 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        {onlineStatus === 'connected'
-                          ? 'Create Online Room'
-                          : 'Connecting to Server...'}
-                      </button>
-
-                      <div className="pt-3 border-t border-slate-800/90 space-y-3">
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            maxLength={8}
-                            value={joinCodeInput}
-                            onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleJoinOnlineRoom(joinCodeInput);
-                            }}
-                            placeholder="Room Code (e.g. X7K9MP)"
-                            className="flex-1 h-9 px-3 rounded-md bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-xs font-mono-num tracking-widest uppercase text-white"
-                          />
-                          <button
-                            type="button"
-                            disabled={onlineStatus !== 'connected'}
-                            onClick={() => handleJoinOnlineRoom(joinCodeInput)}
-                            className="h-9 px-4 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            Join Code
-                          </button>
-                        </div>
-
-                        {onlineError && (
-                          <p className="text-xs text-rose-400 font-medium">{onlineError}</p>
-                        )}
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                              <Users className="w-3.5 h-3.5 text-slate-400" />
-                              <span>Open Public Rooms</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void refreshPublicRooms()}
-                              className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
-                            >
-                              <RefreshCw className={`w-3 h-3 ${loadingRooms ? 'animate-spin' : ''}`} />
-                              <span>Refresh</span>
-                            </button>
-                          </div>
-
-                          <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
-                            {publicRooms.length === 0 ? (
-                              <div className="py-3 px-3 rounded-md bg-slate-950/50 border border-slate-800/80 text-xs text-slate-500">
-                                No open public rooms yet — create one or join with a code.
-                              </div>
-                            ) : (
-                              publicRooms.map((r) => (
-                                <div
-                                  key={r.code}
-                                  className="flex items-center justify-between px-3 py-2 rounded-md bg-slate-950/75 border border-slate-800 text-xs"
-                                >
-                                  <div className="truncate">
-                                    <span className="font-mono-num font-bold text-sky-400 mr-2">
-                                      {r.code}
-                                    </span>
-                                    <span className="font-medium text-white">
-                                      {r.hostNickname}
-                                    </span>
-                                    <span className="text-slate-400 ml-2">
-                                      · {formatOnlineModeLabel(r.mode)}
-                                    </span>
-                                  </div>
+                            {onlineMode === 'online_pvp' && (
+                              <div className="space-y-2.5">
+                                <div className="flex gap-2">
                                   <button
                                     type="button"
-                                    disabled={onlineStatus !== 'connected'}
-                                    onClick={() => handleJoinOnlineRoom(r.code)}
-                                    className="ml-2 py-1 px-2.5 rounded bg-sky-500/20 border border-sky-500/50 hover:bg-sky-500 hover:text-slate-950 text-sky-300 font-semibold transition-colors cursor-pointer shrink-0"
+                                    onClick={() => setPvpRoundsToWin(2)}
+                                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                      pvpRoundsToWin === 2
+                                        ? 'bg-slate-800 border-sky-500/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
                                   >
-                                    Join
+                                    Best of 3
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPvpRoundsToWin(3)}
+                                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                      pvpRoundsToWin === 3
+                                        ? 'bg-slate-800 border-sky-500/70 text-white'
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    Best of 5
                                   </button>
                                 </div>
-                              ))
+                                <div className="flex flex-wrap gap-1.5">
+                                  {STAGE_THEMES.map((theme, idx) => (
+                                    <button
+                                      key={theme.name}
+                                      type="button"
+                                      onClick={() => setPvpThemeIndex(idx)}
+                                      className={`py-1.5 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                        pvpThemeIndex === idx
+                                          ? 'bg-slate-800 border-white/60 text-white'
+                                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                      }`}
+                                    >
+                                      {theme.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                             )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="mt-5 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-                <div className="md:col-span-5 flex flex-col justify-between">
-                  <div>
-                    <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
-                      {menuTab === 'dark_souls' && <Flame className="w-5 h-5 text-rose-400" />}
-                      <span>
-                        {menuTab === 'survival' && 'Survival Mode'}
-                        {menuTab === 'story' && 'Story Endless Stages'}
-                        {menuTab === 'roguelike' && 'Roguelike Ascent'}
-                        {menuTab === 'dark_souls' && 'Dark Souls Gauntlet (10 Bosses)'}
-                        {menuTab === 'south_park' && 'South Park Mode'}
-                        {menuTab === 'mega_sonic' && 'Mega & Sonic Boss Rush'}
-                        {menuTab === 'vectormon' && 'Vectormon · Full-Color Handheld RPG'}
-                        {activeMenuUniverse && activeMenuUniverse.menuStyle.titleText}
-                        {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
-                        {menuTab === 'pvp' &&
-                          (localPlayerCount === 2
-                            ? 'Local 1v1 PvP'
-                            : `Local ${localPlayerCount}P Free-For-All`)}
-                      </span>
-                    </h2>
-                    <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                      {menuTab === 'survival' &&
-                        'Endless escalating waves in the Vector Colosseum. Collect stat cores and battle creator stage bosses every 5th wave.'}
-                      {menuTab === 'story' &&
-                        'Battle larger escalating waves across themed arenas with floor hazards and creator-inspired stage bosses every 3rd stage.'}
-                      {menuTab === 'roguelike' &&
-                        'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Unlock 10 glowing Vector Transformations as your power surges.'}
-                      {menuTab === 'dark_souls' &&
-                        'A brutal stick-fighter Souls gauntlet across 30 Diablo-style gothic floors organized into 10 Abyssal Chapters. Each chapter pits you against realm minions, a mini-boss (Floors 2, 5, 8...), and an iconic Abyssal Boss (Floors 3, 6, 9...30) leading to Lord Malakor.'}
-                      {menuTab === 'south_park' &&
-                        'Play as Stan, Kyle, Cartman, or Kenny in construction-paper style across 10 Colorado, Purgatory Plane & 200-Compound stages. Battle 58 named townsfolk & students, 24 Celebrity Mini-Bosses every stage, plus 42 Bosses (Townsfolk, Faculty, Monsters & Celebrities) every 2 stages!'}
-                      {menuTab === 'mega_sonic' &&
-                        `Side-scrolling platformer & boss-rush speedrun across all ${BOSS_CATALOG.length} themed Boss Stages! Choose Mega Striker (upgrading Arm Buster) or Sonic Dasher (bounce-stomp Power Spin-Shoes), hold Jump to hover/fly, defeat bouncing Slimes for drops, awaken 10 DBZ Ascension forms, and chase S+ stage splits.`}
-                      {menuTab === 'vectormon' &&
-                        `Classic Red/Blue-style RPG inside a full-color virtual handheld! Wake up in your bedroom, greet Mom downstairs, visit Prof. Mon’s Lab for your Blaze/Volt/Frost boss starter, battle Rival Kai, heal & shop at Vectormon-Centers, catch all ${BOSS_CATALOG.length} wild boss Vectormon across 9 routes, and conquer 10 themed Gyms for Badges!`}
-                      {activeMenuUniverse && activeMenuUniverse.menuStyle.description}
-                      {menuTab === 'coop' &&
-                        'Fight side-by-side locally using keyboard splits and XInput controllers with shared zoom, individual drafts, and ally revives.'}
-                      {menuTab === 'pvp' &&
-                        (localPlayerCount === 2
-                          ? 'Head-to-head local duel with keyboard or XInput gamepads. Land launchers, slams, and parries to win.'
-                          : `Free-for-all local arena brawl for ${localPlayerCount} players. Last standing fighter wins each round.`)}
-                    </p>
 
-                    {menuTab !== 'pvp' && (
-                      <div className="mt-4">
-                        <div className="flex items-baseline justify-between mb-1.5">
-                          <span className="text-xs font-semibold text-slate-300">
-                            Difficulty Tier
-                          </span>
-                          <span className="text-[11px] text-slate-400">
-                            {getDifficultyConfig(difficulty).tagline}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {DIFFICULTY_CONFIGS.map((cfg) => {
-                            const selected = difficulty === cfg.id;
-                            return (
-                              <button
-                                key={cfg.id}
-                                type="button"
-                                onClick={() => handleSelectDifficulty(cfg.id)}
-                                className={`py-1.5 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                  selected
-                                    ? 'bg-slate-800 text-white'
-                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                }`}
-                                style={{
-                                  borderColor: selected ? cfg.accentHex : undefined,
-                                  color: selected ? cfg.accentHex : undefined,
-                                }}
+                            <div>
+                              <span className="text-xs font-semibold text-slate-300 block mb-1.5">
+                                Room Visibility
+                              </span>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setOnlineIsPublic(true)}
+                                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                    onlineIsPublic
+                                      ? 'bg-slate-800 border-sky-500/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Public Room
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setOnlineIsPublic(false)}
+                                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                    !onlineIsPublic
+                                      ? 'bg-slate-800 border-sky-500/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Private Code
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-xl p-5 space-y-4">
+                            <div>
+                              <label
+                                htmlFor="online-callsign"
+                                className="text-xs font-semibold text-slate-200 block mb-1.5"
                               >
-                                {cfg.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <p className="mt-1.5 text-[11px] text-slate-400">
-                          Every 5 &amp; 8 stages alternating: enemies gain +5% HP &amp; +7% DMG (no speed bump).
-                        </p>
-                      </div>
-                    )}
+                                Callsign
+                              </label>
+                              <input
+                                id="online-callsign"
+                                type="text"
+                                maxLength={20}
+                                value={onlineNickname}
+                                onChange={(e) => persistCallsign(e.target.value)}
+                                placeholder="VectorFighter"
+                                className="w-full h-10 px-3 rounded-lg bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-sm text-white"
+                              />
+                            </div>
 
-                    {(menuTab === 'coop' || menuTab === 'pvp') && (
-                      <div className="mt-4">
-                        <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Local Players (2P Keyboard + XInput Gamepads for 3–4P)
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {([2, 3, 4] as const).map((cnt) => (
-                            <button
-                              key={cnt}
-                              type="button"
-                              onClick={() => setLocalPlayerCount(cnt)}
-                              className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                                localPlayerCount === cnt
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              {cnt} Players
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                            <ColorSwatchPicker
+                              label="Fighter Neon Color"
+                              selected={p1Color}
+                              onSelect={(id) => handleSelectPlayerColor(0, id)}
+                            />
 
-                    {menuTab === 'coop' && (
-                      <div className="mt-4">
-                        <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                          Co-Op Format
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setCoopSubMode('coop_roguelike')}
-                            className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              coopSubMode === 'coop_roguelike'
-                                ? 'bg-slate-800 border-sky-500/70 text-white'
-                                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            Roguelike
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCoopSubMode('coop_survival')}
-                            className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              coopSubMode === 'coop_survival'
-                                ? 'bg-slate-800 border-sky-500/70 text-white'
-                                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            Survival
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCoopSubMode('coop_story')}
-                            className={`py-2 px-2 rounded-md text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                              coopSubMode === 'coop_story'
-                                ? 'bg-slate-800 border-sky-500/70 text-white'
-                                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            Story
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {menuTab === 'pvp' && (
-                      <div className="mt-4 space-y-3">
-                        <div>
-                          <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                            Match Length
-                          </span>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPvpRoundsToWin(2)}
-                              className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                pvpRoundsToWin === 2
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              First to 2
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPvpRoundsToWin(3)}
-                              className={`flex-1 py-1.5 px-3 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                                pvpRoundsToWin === 3
-                                  ? 'bg-slate-800 border-sky-500/70 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              First to 3
-                            </button>
-                          </div>
-                        </div>
-
-                        <div>
-                          <span className="text-xs font-semibold text-slate-300 block mb-1.5">
-                            Arena Theme
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {STAGE_THEMES.map((theme, idx) => (
-                              <button
-                                key={theme.name}
-                                type="button"
-                                onClick={() => setPvpThemeIndex(idx)}
-                                className={`py-1.5 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                                  pvpThemeIndex === idx
-                                    ? 'bg-slate-800 border-white/60 text-white'
-                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                {theme.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {menuTab === 'mega_sonic' && (records.megaSonicBestStage ?? 1) > 1 && (
-                      <div className="mt-4">
-                        <div className="flex items-baseline justify-between mb-1.5">
-                          <label
-                            htmlFor="mega-sonic-start-stage"
-                            className="text-xs font-semibold text-slate-300"
-                          >
-                            Starting Boss Stage
-                          </label>
-                          <span className="text-[11px] text-sky-300 font-mono-num">
-                            Unlocked Acts 1–{Math.min(BOSS_CATALOG.length, records.megaSonicBestStage ?? 1)}
-                          </span>
-                        </div>
-                        <select
-                          id="mega-sonic-start-stage"
-                          value={megaSonicStartStage}
-                          onChange={(e) => setMegaSonicStartStage(Number(e.target.value))}
-                          className="w-full h-9 px-3 rounded-md bg-slate-950 border border-slate-700 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          {buildMegaSonicStages()
-                            .slice(0, Math.min(BOSS_CATALOG.length, records.megaSonicBestStage ?? 1))
-                            .map((st) => (
-                              <option key={st.stageNumber} value={st.stageNumber}>
-                                Act {st.stageNumber} · {st.boss.name}
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'dark_souls' || menuTab === 'south_park' || menuTab === 'mega_sonic' || isThemedUniverseMode(menuTab)) && (
-                      <div className="mt-4 text-xs text-slate-400 font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        {menuTab === 'survival' && (
-                          <>
-                            <span>Best Wave: {records.survivalBestWave}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Time: {formatTime(records.survivalBestTime)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Kills: {records.survivalBestKills}</span>
-                          </>
-                        )}
-                        {menuTab === 'story' && (
-                          <>
-                            <span>Highest Stage: {records.storyBestStage}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Kills: {records.storyBestKills}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {records.storyBestScore.toLocaleString()}</span>
-                          </>
-                        )}
-                        {menuTab === 'roguelike' && (
-                          <>
-                            <span>Best Stage: {records.roguelikeBestStage}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Level: {records.roguelikeBestLevel}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {records.roguelikeBestScore.toLocaleString()}</span>
-                          </>
-                        )}
-                        {menuTab === 'dark_souls' && (
-                          <>
-                            <span>Best Floor: {records.darkSoulsBestFloor} / 30</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Clears: {records.darkSoulsClears}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {records.darkSoulsBestScore.toLocaleString()}</span>
-                          </>
-                        )}
-                        {menuTab === 'south_park' && (
-                          <>
-                            <span>Best Episode: {records.southParkBestStage}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Kills: {records.southParkBestKills}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {records.southParkBestScore.toLocaleString()}</span>
-                          </>
-                        )}
-                        {menuTab === 'mega_sonic' && (
-                          <>
-                            <span>Best Act: {records.megaSonicBestStage ?? 0} / {BOSS_CATALOG.length}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Highest Level: Lv.{records.megaSonicBestLevel ?? 0}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {(records.megaSonicBestScore ?? 0).toLocaleString()}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              Fastest Split:{' '}
-                              {(records.megaSonicFastestClearSec ?? 0) > 0
-                                ? formatSpeedrunTime(records.megaSonicFastestClearSec ?? 0)
-                                : '--'}
-                            </span>
-                          </>
-                        )}
-                        {activeMenuUniverse && (
-                          <>
-                            <span>Best Stage: {records.themedBestStages?.[activeMenuUniverse.id] ?? 0}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Kills: {records.themedBestKills?.[activeMenuUniverse.id] ?? 0}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Best Score: {(records.themedBestScores?.[activeMenuUniverse.id] ?? 0).toLocaleString()}</span>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="md:col-span-7 bg-slate-900/65 border border-slate-800 rounded-lg p-5 space-y-3.5">
-                  {menuTab === 'coop' || menuTab === 'pvp' ? (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80 text-xs">
-                        <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-                          <Gamepad2 className="w-3.5 h-3.5 text-sky-400" />
-                          <span>
-                            XInput Gamepads Active:{' '}
-                            <strong className="font-mono-num text-white">
-                              {connectedPads.length}
-                            </strong>
-                          </span>
-                        </span>
-                        <span className="text-slate-400">
-                          Press any controller button to wake it, or click Detect
-                        </span>
-                      </div>
-
-                      <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
-                        {Array.from({ length: localPlayerCount }).map((_, idx) => {
-                          const colorId = playerColors[idx];
-                          const colorObj =
-                            FIGHTER_COLORS.find((c) => c.id === colorId) ?? FIGHTER_COLORS[0];
-                          const otherUsedColors = playerColors
-                            .slice(0, localPlayerCount)
-                            .filter((__, cIdx) => cIdx !== idx);
-                          return (
-                            <div
-                              key={idx}
-                              className="p-2.5 rounded-md bg-slate-950/60 border border-slate-800/90 space-y-2"
-                            >
+                            <div className="pt-2 border-t border-slate-800/80">
                               <ControllerSlotSelector
-                                slotIndex={idx}
-                                value={playerInputs[idx]}
-                                colorHex={colorObj.hex}
-                                colorName={colorObj.name}
+                                slotIndex={0}
+                                value={playerInputs[0]}
+                                colorHex={FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8'}
+                                colorName={FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue'}
                                 connectedPads={connectedPads}
                                 detectingSlot={detectingSlot}
                                 onStartDetect={setDetectingSlot}
                                 onCancelDetect={() => setDetectingSlot(null)}
-                                onChange={(src) => handleSelectPlayerInput(idx, src)}
+                                onChange={(src) => handleSelectPlayerInput(0, src)}
                                 showKeyboardOptions={true}
+                                allowAuto={true}
                               />
-                              <ColorSwatchPicker
-                                selected={colorId}
-                                disabledColors={otherUsedColors}
-                                compact={true}
-                                onSelect={(id) => handleSelectPlayerColor(idx, id)}
-                              />
-                              <div className="grid grid-cols-2 gap-2 pt-1">
-                                <select
-                                  aria-label={`Player ${idx + 1} Melee Weapon`}
-                                  value={playerMeleeWeapons[idx]}
-                                  onChange={(e) =>
-                                    handleSelectPlayerMelee(idx, e.target.value as MeleeWeaponId)
-                                  }
-                                  className="h-7 px-2 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={onlineStatus !== 'connected'}
+                              onClick={handleCreateOnlineRoom}
+                              className="w-full py-2.5 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              {onlineStatus === 'connected'
+                                ? 'Create Online Room'
+                                : 'Connecting to Server...'}
+                            </button>
+
+                            <div className="pt-3 border-t border-slate-800/90 space-y-3">
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={8}
+                                  value={joinCodeInput}
+                                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleJoinOnlineRoom(joinCodeInput);
+                                  }}
+                                  placeholder="Room Code (e.g. X7K9MP)"
+                                  className="flex-1 h-9 px-3 rounded-lg bg-slate-950 border border-slate-800 focus:border-sky-500 focus:outline-none text-xs font-mono-num tracking-widest uppercase text-white"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={onlineStatus !== 'connected'}
+                                  onClick={() => handleJoinOnlineRoom(joinCodeInput)}
+                                  className="h-9 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
                                 >
-                                  {MELEE_WEAPONS.map((w) => (
-                                    <option key={w.id} value={w.id}>
-                                      Melee: {w.shortLabel}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  aria-label={`Player ${idx + 1} Ranged Weapon`}
-                                  value={playerRangedWeapons[idx]}
-                                  onChange={(e) =>
-                                    handleSelectPlayerRanged(idx, e.target.value as RangedWeaponId)
-                                  }
-                                  className="h-7 px-2 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
-                                >
-                                  {RANGED_WEAPONS.map((w) => (
-                                    <option key={w.id} value={w.id}>
-                                      Gun: {w.shortLabel}
-                                    </option>
-                                  ))}
-                                </select>
+                                  Join Code
+                                </button>
+                              </div>
+
+                              {onlineError && (
+                                <p className="text-xs text-rose-400 font-medium">{onlineError}</p>
+                              )}
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                                    <Users className="w-3.5 h-3.5 text-slate-400" />
+                                    <span>Open Public Rooms</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void refreshPublicRooms()}
+                                    className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                  >
+                                    <RefreshCw className={`w-3 h-3 ${loadingRooms ? 'animate-spin' : ''}`} />
+                                    <span>Refresh</span>
+                                  </button>
+                                </div>
+
+                                <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
+                                  {publicRooms.length === 0 ? (
+                                    <div className="py-3 px-3 rounded-lg bg-slate-950/50 border border-slate-800/80 text-xs text-slate-500">
+                                      No open public rooms yet — create one or join with a code.
+                                    </div>
+                                  ) : (
+                                    publicRooms.map((r) => (
+                                      <div
+                                        key={r.code}
+                                        className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-950/75 border border-slate-800 text-xs"
+                                      >
+                                        <div className="truncate">
+                                          <span className="font-mono-num font-bold text-sky-400 mr-2">
+                                            {r.code}
+                                          </span>
+                                          <span className="font-medium text-white">
+                                            {r.hostNickname}
+                                          </span>
+                                          <span className="text-slate-400 ml-2">
+                                            · {formatOnlineModeLabel(r.mode)}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          disabled={onlineStatus !== 'connected'}
+                                          onClick={() => handleJoinOnlineRoom(r.code)}
+                                          className="ml-2 py-1 px-2.5 rounded-md bg-sky-500/20 border border-sky-500/50 hover:bg-sky-500 hover:text-slate-950 text-sky-300 font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                                        >
+                                          Join
+                                        </button>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          );
-                        })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                }
+
+                if (sectionId === 'loadout') {
+                  if (menuTab === 'coop' || menuTab === 'pvp') {
+                    return (
+                      <div className="space-y-4">
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Pick each fighter&apos;s neon color and starting melee and ranged loadout. Controller and keyboard assignments live in the Controllers section.
+                        </p>
+                        <div className="space-y-3">
+                          {Array.from({ length: localPlayerCount }).map((_, idx) => {
+                            const colorId = playerColors[idx];
+                            const colorObj =
+                              FIGHTER_COLORS.find((c) => c.id === colorId) ?? FIGHTER_COLORS[0];
+                            const otherUsedColors = playerColors
+                              .slice(0, localPlayerCount)
+                              .filter((__, cIdx) => cIdx !== idx);
+                            return (
+                              <div
+                                key={idx}
+                                className="rounded-xl border border-slate-800/90 bg-slate-900/55 p-4 space-y-3"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className="h-3 w-3 rounded-xs shrink-0"
+                                      style={{ backgroundColor: colorObj.hex }}
+                                    />
+                                    <span className="font-display text-base font-bold text-white">
+                                      Player {idx + 1}
+                                    </span>
+                                    <span className="text-xs text-slate-400 truncate">
+                                      · {colorObj.name}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono-num text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                                    {formatInputSourceLabel(playerInputs[idx])}
+                                  </span>
+                                </div>
+
+                                <ColorSwatchPicker
+                                  selected={colorId}
+                                  disabledColors={otherUsedColors}
+                                  compact={true}
+                                  onSelect={(id) => handleSelectPlayerColor(idx, id)}
+                                />
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                  <div className="relative">
+                                    <select
+                                      aria-label={`Player ${idx + 1} Melee Weapon`}
+                                      value={playerMeleeWeapons[idx]}
+                                      onChange={(e) =>
+                                        handleSelectPlayerMelee(idx, e.target.value as MeleeWeaponId)
+                                      }
+                                      className="w-full h-9 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-slate-100 appearance-none cursor-pointer"
+                                    >
+                                      {MELEE_WEAPONS.map((w) => (
+                                        <option key={w.id} value={w.id} className="bg-slate-950 text-slate-100">
+                                          Melee: {w.shortLabel}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                                  </div>
+                                  <div className="relative">
+                                    <select
+                                      aria-label={`Player ${idx + 1} Ranged Weapon`}
+                                      value={playerRangedWeapons[idx]}
+                                      onChange={(e) =>
+                                        handleSelectPlayerRanged(idx, e.target.value as RangedWeaponId)
+                                      }
+                                      className="w-full h-9 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-slate-100 appearance-none cursor-pointer"
+                                    >
+                                      {RANGED_WEAPONS.map((w) => (
+                                        <option key={w.id} value={w.id} className="bg-slate-950 text-slate-100">
+                                          Gun: {w.shortLabel}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </>
-                  ) : (
-                    <>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-5">
                       {menuTab === 'mega_sonic' ? (
                         <div className="space-y-3">
                           <div className="flex items-baseline justify-between gap-2">
@@ -4942,7 +4768,7 @@ export default function App() {
                               {MEGA_SONIC_HEROES[megaSonicHero].subtitle}
                             </span>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {(['mega', 'sonic'] as MegaSonicHeroId[]).map((heroId) => {
                               const hero = MEGA_SONIC_HEROES[heroId];
                               const selected = megaSonicHero === heroId;
@@ -4951,7 +4777,7 @@ export default function App() {
                                   key={heroId}
                                   type="button"
                                   onClick={() => handleSelectMegaSonicHero(heroId)}
-                                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer space-y-1.5 ${
+                                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-1.5 ${
                                     selected
                                       ? 'bg-slate-800/95 text-white shadow-lg'
                                       : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -4972,7 +4798,7 @@ export default function App() {
                                         {hero.name}
                                       </span>
                                     </div>
-                                    <span className="text-[10px] font-mono-num text-amber-300 shrink-0">
+                                    <span className="text-[11px] font-mono-num text-amber-300 shrink-0">
                                       {hero.baseHp} HP
                                     </span>
                                   </div>
@@ -4986,18 +4812,18 @@ export default function App() {
                               );
                             })}
                           </div>
-                          <div className="rounded-md bg-slate-950/75 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 flex items-center justify-between gap-2">
+                          <div className="border-t border-slate-800/80 pt-3 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
                             <span>
-                              Hold <strong className="text-sky-300">Jump</strong> to fly/hover · Slimes drop upgrades &amp; Bosses always drop multi-upgrades!
+                              Hold <strong className="text-sky-300">Jump</strong> to fly/hover · Slimes drop upgrades &amp; Bosses always drop multi-upgrades.
                             </span>
-                            <span className="text-amber-300 font-semibold shrink-0">
+                            <span className="font-mono-num text-amber-300 font-semibold shrink-0 whitespace-nowrap">
                               Lv.1–8 Auto-Gear
                             </span>
                           </div>
                         </div>
                       ) : menuTab === 'south_park' ? (
-                        <div className="space-y-2">
-                          <div className="flex items-baseline justify-between">
+                        <div className="space-y-3">
+                          <div className="flex items-baseline justify-between gap-2">
                             <span className="text-xs font-semibold text-slate-200">
                               Choose Your Kid (Construction-Paper Fighter)
                             </span>
@@ -5005,7 +4831,7 @@ export default function App() {
                               {SOUTH_PARK_BOYS[southParkBoy].tagline}
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             {(['stan', 'kyle', 'cartman', 'kenny'] as SouthParkBoyId[]).map((boyId) => {
                               const boy = SOUTH_PARK_BOYS[boyId];
                               const selected = southParkBoy === boyId;
@@ -5014,7 +4840,7 @@ export default function App() {
                                   key={boyId}
                                   type="button"
                                   onClick={() => handleSelectSouthParkBoy(boyId)}
-                                  className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                     selected
                                       ? 'bg-slate-800/95 text-white shadow-lg'
                                       : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -5035,7 +4861,7 @@ export default function App() {
                                         {boy.shortName}
                                       </span>
                                     </div>
-                                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
                                       {boyId === 'cartman'
                                         ? '+35 HP · +14% DMG'
                                         : boyId === 'kenny'
@@ -5054,7 +4880,7 @@ export default function App() {
                           </div>
                         </div>
                       ) : activeMenuUniverse && selectedThemedHero ? (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="text-xs font-semibold text-slate-200">
                               {activeMenuUniverse.menuStyle.heroSectionTitle}
@@ -5066,7 +4892,7 @@ export default function App() {
                               {selectedThemedHero.seriesTag}
                             </span>
                           </div>
-                          <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-1">
                             {activeMenuUniverse.heroes.map((hero) => {
                               const selected = selectedThemedHero.id === hero.id;
                               const statTags: string[] = [];
@@ -5085,7 +4911,7 @@ export default function App() {
                                   key={hero.id}
                                   type="button"
                                   onClick={() => handleSelectThemedHero(activeMenuUniverse.id, hero.id)}
-                                  className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                     selected
                                       ? 'bg-slate-800/95 text-white shadow-lg'
                                       : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -5105,7 +4931,7 @@ export default function App() {
                                       </span>
                                     </div>
                                     {statTags.length > 0 && (
-                                      <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                                      <span className="text-[10px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
                                         {statTags[0]}
                                       </span>
                                     )}
@@ -5119,20 +4945,20 @@ export default function App() {
                           </div>
                         </div>
                       ) : menuTab === 'vectormon' ? (
-                        <div className="space-y-2.5 rounded-lg border border-amber-400/35 bg-slate-950/75 p-3.5">
+                        <div className="space-y-3 rounded-xl border border-amber-400/35 bg-slate-950/75 p-4">
                           <div className="text-xs font-semibold text-amber-300">
                             Prof. Mon&apos;s Starter Vector Balls
                           </div>
-                          <div className="grid grid-cols-3 gap-2 text-xs">
-                            <div className="rounded-md border border-rose-500/40 bg-rose-950/25 p-2 text-center">
+                          <div className="grid grid-cols-3 gap-2.5 text-xs">
+                            <div className="rounded-lg border border-rose-500/40 bg-rose-950/25 p-2.5 text-center">
                               <div className="font-bold text-rose-300">BOWSER</div>
                               <div className="text-[10px] text-slate-400">Blaze</div>
                             </div>
-                            <div className="rounded-md border border-amber-400/40 bg-amber-950/25 p-2 text-center">
+                            <div className="rounded-lg border border-amber-400/40 bg-amber-950/25 p-2.5 text-center">
                               <div className="font-bold text-amber-300">METAL SONIC</div>
                               <div className="text-[10px] text-slate-400">Volt</div>
                             </div>
-                            <div className="rounded-md border border-sky-400/40 bg-sky-950/25 p-2 text-center">
+                            <div className="rounded-lg border border-sky-400/40 bg-sky-950/25 p-2.5 text-center">
                               <div className="font-bold text-sky-300">HOLLOW K.</div>
                               <div className="text-[10px] text-slate-400">Frost</div>
                             </div>
@@ -5150,24 +4976,25 @@ export default function App() {
                       )}
 
                       {unlockedAvatarCount > 0 && menuTab !== 'mega_sonic' && menuTab !== 'vectormon' && (
-                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                        <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-amber-200 flex items-center gap-1.5">
                               <Crown className="w-3.5 h-3.5 text-amber-300" />
                               Boss Vault Unlocked
                             </span>
-                            <span className="text-[11px] font-mono-num text-slate-400">
+                            <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap">
                               {unlockedBossCount} / {BOSS_CATALOG.length} Bosses
                               {unlockedAvatarCount > unlockedBossCount
                                 ? ` + ${unlockedAvatarCount - unlockedBossCount} Secret`
-                                : ''} · {totalBossKills} Kills
+                                : ''}{' '}
+                              · {totalBossKills} Kills
                             </span>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             <button
                               type="button"
                               onClick={() => setBossAvatarModalOpen(true)}
-                              className="px-3 py-2 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-amber-500/45 hover:border-amber-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                              className="px-3.5 py-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-amber-500/45 hover:border-amber-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
                             >
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
@@ -5192,7 +5019,7 @@ export default function App() {
                                 engineRef.current?.audio.unlock();
                                 setBossGalleryModalOpen(true);
                               }}
-                              className="px-3 py-2 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-stone-500/50 hover:border-amber-200/70 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                              className="px-3.5 py-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-stone-500/50 hover:border-amber-200/70 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
                             >
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-stone-100 flex items-center gap-1.5">
@@ -5208,7 +5035,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setBossStatsModalOpen(true)}
-                              className="px-3 py-2 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-emerald-500/45 hover:border-emerald-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                              className="px-3.5 py-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-emerald-500/45 hover:border-emerald-400 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
                             >
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-emerald-200 flex items-center gap-1.5">
@@ -5216,7 +5043,7 @@ export default function App() {
                                   Boss Kill Stats
                                 </div>
                                 <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                                  {unlockedBossCount} / {BOSS_CATALOG.length} Bosses Defeated
+                                  {unlockedBossCount} / {BOSS_CATALOG.length} Defeated
                                 </div>
                               </div>
                             </button>
@@ -5225,21 +5052,21 @@ export default function App() {
                       )}
 
                       {menuTab === 'mega_sonic' || menuTab === 'vectormon' ? null : isBroomAvatarEquipped ? (
-                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                          <div className="rounded-lg bg-amber-950/25 border border-amber-400/45 px-3 py-2.5 space-y-1.5">
+                        <div className="border-t border-slate-800/80 pt-4">
+                          <div className="rounded-xl bg-amber-950/25 border border-amber-400/45 px-4 py-3 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
                                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                                 Astral Broom (Locked Loadout)
                               </span>
-                              <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                              <span className="text-[11px] font-semibold text-sky-300 whitespace-nowrap">
                                 Broom Only · No Firearms
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-300 leading-relaxed">
+                            <p className="text-xs text-slate-300 leading-relaxed">
                               Astral Architect fights exclusively with the Astral Broom using the full Storm Parasol (Umbrella) moveset.
                             </p>
-                            <div className="text-[11px] text-slate-400 bg-slate-950/75 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                            <div className="text-[11px] text-slate-400 bg-slate-950/75 border border-slate-800/80 rounded-lg px-3 py-2 space-y-0.5">
                               {getMeleeWeaponDef('umbrella').comboSummary.map((line) => (
                                 <div key={line} className="truncate">
                                   {line}
@@ -5250,30 +5077,28 @@ export default function App() {
                         </div>
                       ) : menuTab === 'south_park' ? (
                         <>
-                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-amber-200">
                                 South Park Episode Melee
                               </span>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={handleToggleSouthParkAutoLoadout}
-                                  className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
-                                    southParkAutoLoadout
-                                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                                      : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
-                                  }`}
-                                >
-                                  {southParkAutoLoadout ? 'Signature per Boy: ON' : 'Mix & Match: ON'}
-                                </button>
-                              </div>
+                              <button
+                                type="button"
+                                onClick={handleToggleSouthParkAutoLoadout}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                  southParkAutoLoadout
+                                    ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                                    : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                {southParkAutoLoadout ? 'Signature per Boy: ON' : 'Mix & Match: ON'}
+                              </button>
                             </div>
-                            <div className="flex items-baseline justify-between">
+                            <div className="flex items-baseline justify-between gap-2">
                               <span className="text-[11px] font-medium text-sky-300">
                                 {getSouthParkMeleeDef(southParkMelee).name}
                               </span>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="text-[11px] text-slate-400 truncate">
                                 {getSouthParkMeleeDef(southParkMelee).episodeRef}
                               </span>
                             </div>
@@ -5282,7 +5107,7 @@ export default function App() {
                                 aria-label="South Park Episode Melee Weapon"
                                 value={southParkMelee}
                                 onChange={(e) => handleSelectSouthParkMelee(e.target.value as SouthParkMeleeId)}
-                                className="w-full h-9 pl-3 pr-8 rounded-md bg-slate-950 border border-slate-700 hover:border-amber-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
+                                className="w-full h-10 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 hover:border-amber-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
                               >
                                 {SOUTH_PARK_MELEE_WEAPONS.map((w) => {
                                   const isBoysSignature =
@@ -5295,9 +5120,9 @@ export default function App() {
                                   );
                                 })}
                               </select>
-                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-3 pointer-events-none" />
                             </div>
-                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2 space-y-0.5">
                               {getSouthParkMeleeDef(southParkMelee).comboSummary.map((line) => (
                                 <div key={line} className="truncate">
                                   {line}
@@ -5306,12 +5131,12 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="text-xs font-semibold text-amber-200">
                                 South Park Ranged (F / KP4 / RB)
                               </span>
-                              <span className="text-[10px] text-slate-400 truncate">
+                              <span className="text-[11px] text-slate-400 truncate">
                                 {getSouthParkRangedDef(southParkRanged).episodeRef}
                               </span>
                             </div>
@@ -5320,7 +5145,7 @@ export default function App() {
                                 aria-label="South Park Ranged Weapon"
                                 value={southParkRanged}
                                 onChange={(e) => handleSelectSouthParkRanged(e.target.value as SouthParkRangedId)}
-                                className="w-full h-9 pl-3 pr-8 rounded-md bg-slate-950 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
+                                className="w-full h-10 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
                               >
                                 {SOUTH_PARK_RANGED_WEAPONS.map((w) => {
                                   const isBoysSignature =
@@ -5333,7 +5158,7 @@ export default function App() {
                                   );
                                 })}
                               </select>
-                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-3 pointer-events-none" />
                             </div>
                             <p className="text-[11px] text-slate-400 truncate">
                               {getSouthParkRangedDef(southParkRanged).tagline}
@@ -5342,7 +5167,7 @@ export default function App() {
                         </>
                       ) : (
                         <>
-                          <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="text-xs font-semibold text-slate-200">
                                 Melee Weapon ({MELEE_WEAPONS.length} Styles)
@@ -5358,7 +5183,7 @@ export default function App() {
                                 onChange={(e) =>
                                   handleSelectPlayerMelee(0, e.target.value as MeleeWeaponId)
                                 }
-                                className="w-full h-9 pl-3 pr-8 rounded-md bg-slate-950 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
+                                className="w-full h-10 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 hover:border-sky-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
                               >
                                 {MELEE_WEAPONS.map((w) => (
                                   <option key={w.id} value={w.id} className="bg-slate-950 text-slate-100">
@@ -5366,9 +5191,9 @@ export default function App() {
                                   </option>
                                 ))}
                               </select>
-                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-3 pointer-events-none" />
                             </div>
-                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded px-2.5 py-1.5 space-y-0.5">
+                            <div className="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2 space-y-0.5">
                               {getMeleeWeaponDef(playerMeleeWeapons[0]).comboSummary.map((line) => (
                                 <div key={line} className="truncate">
                                   {line}
@@ -5378,159 +5203,19 @@ export default function App() {
                           </div>
 
                           {menuTab === 'dark_souls' ? (
-                            <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
-                              <div className="rounded-md bg-rose-950/35 border border-rose-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                            <div className="border-t border-slate-800/80 pt-4">
+                              <div className="rounded-xl bg-rose-950/35 border border-rose-500/40 px-4 py-3 flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold text-rose-200 flex items-center gap-1.5">
-                                  <Shield className="w-3.5 h-3.5 text-rose-400" />
+                                  <Shield className="w-4 h-4 text-rose-400 shrink-0" />
                                   <span>Ranged Firearms Disabled in Dark Souls Mode</span>
                                 </span>
-                                <span className="text-[11px] text-rose-300/90">
+                                <span className="text-[11px] text-rose-300/90 whitespace-nowrap shrink-0">
                                   Melee · Parry · Riposte
                                 </span>
                               </div>
-
-                              <div className="rounded-md bg-slate-950/70 border border-slate-800 p-3 space-y-2.5">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-semibold text-slate-200">
-                                    Dark Souls Custom Controls
-                                  </span>
-                                  <span className="text-[11px] text-amber-300">
-                                    Dash = Jump Back
-                                  </span>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                  <div>
-                                    <span className="text-[11px] text-slate-400 block mb-1">
-                                      Gamepad / Attack Scheme
-                                    </span>
-                                    <div className="grid grid-cols-2 gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateDarkSoulsControls({
-                                            ...darkSoulsControls,
-                                            scheme: 'souls_shoulder',
-                                          })
-                                        }
-                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                          darkSoulsControls.scheme === 'souls_shoulder'
-                                            ? 'bg-slate-800 border-rose-400/70 text-white'
-                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                        }`}
-                                      >
-                                        Souls RB/RT
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateDarkSoulsControls({
-                                            ...darkSoulsControls,
-                                            scheme: 'classic_backstep',
-                                          })
-                                        }
-                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                          darkSoulsControls.scheme === 'classic_backstep'
-                                            ? 'bg-slate-800 border-rose-400/70 text-white'
-                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                        }`}
-                                      >
-                                        Classic X/Y
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <span className="text-[11px] text-slate-400 block mb-1">
-                                      Evade Input (Shift / B)
-                                    </span>
-                                    <div className="grid grid-cols-2 gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateDarkSoulsControls({
-                                            ...darkSoulsControls,
-                                            dodgeStyle: 'jump_back_only',
-                                          })
-                                        }
-                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                          darkSoulsControls.dodgeStyle === 'jump_back_only'
-                                            ? 'bg-slate-800 border-rose-400/70 text-white'
-                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                        }`}
-                                      >
-                                        Jump Back Only
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateDarkSoulsControls({
-                                            ...darkSoulsControls,
-                                            dodgeStyle: 'backstep_and_roll',
-                                          })
-                                        }
-                                        className={`py-1.5 px-2 rounded border text-[11px] font-semibold cursor-pointer ${
-                                          darkSoulsControls.dodgeStyle === 'backstep_and_roll'
-                                            ? 'bg-slate-800 border-rose-400/70 text-white'
-                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                        }`}
-                                      >
-                                        Backstep + Roll
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-slate-400">Estus Key:</span>
-                                    {(
-                                      [
-                                        { id: 'KeyQ', label: 'Q' },
-                                        { id: 'KeyR', label: 'R' },
-                                        { id: 'KeyU', label: 'U' },
-                                      ] as const
-                                    ).map((k) => (
-                                      <button
-                                        key={k.id}
-                                        type="button"
-                                        onClick={() =>
-                                          handleUpdateDarkSoulsControls({
-                                            ...darkSoulsControls,
-                                            flaskKey: k.id,
-                                          })
-                                        }
-                                        className={`px-2 py-1 rounded border font-mono-num font-bold cursor-pointer ${
-                                          darkSoulsControls.flaskKey === k.id
-                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                        }`}
-                                      >
-                                        {k.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleUpdateDarkSoulsControls({
-                                        ...darkSoulsControls,
-                                        autoFaceEnemy: !darkSoulsControls.autoFaceEnemy,
-                                      })
-                                    }
-                                    className={`px-2.5 py-1 rounded border font-semibold cursor-pointer ${
-                                      darkSoulsControls.autoFaceEnemy
-                                        ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    Auto-Face Lock: {darkSoulsControls.autoFaceEnemy ? 'ON' : 'OFF'}
-                                  </button>
-                                </div>
-                              </div>
                             </div>
                           ) : (
-                            <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                            <div className="border-t border-slate-800/80 pt-4 space-y-2.5">
                               <div className="flex items-baseline justify-between gap-2">
                                 <span className="text-xs font-semibold text-slate-200">
                                   Ranged Weapon ({RANGED_WEAPONS.length} Firearms · F / KP4 / RB)
@@ -5546,7 +5231,7 @@ export default function App() {
                                   onChange={(e) =>
                                     handleSelectPlayerRanged(0, e.target.value as RangedWeaponId)
                                   }
-                                  className="w-full h-9 pl-3 pr-8 rounded-md bg-slate-950 border border-slate-700 hover:border-amber-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
+                                  className="w-full h-10 pl-3 pr-8 rounded-lg bg-slate-950 border border-slate-700 hover:border-amber-400/70 text-xs font-semibold text-white appearance-none cursor-pointer transition-colors"
                                 >
                                   {RANGED_WEAPONS.map((w) => (
                                     <option key={w.id} value={w.id} className="bg-slate-950 text-slate-100">
@@ -5554,7 +5239,7 @@ export default function App() {
                                     </option>
                                   ))}
                                 </select>
-                                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-3 pointer-events-none" />
                               </div>
                               <p className="text-[11px] text-slate-400 truncate">
                                 {getRangedWeaponDef(playerRangedWeapons[0]).tagline}
@@ -5563,125 +5248,657 @@ export default function App() {
                           )}
                         </>
                       )}
+                    </div>
+                  );
+                }
 
-                      <div className="pt-2 border-t border-slate-800/80">
-                        <ControllerSlotSelector
-                          slotIndex={0}
-                          value={playerInputs[0]}
-                          colorHex={
-                            menuTab === 'mega_sonic'
-                              ? MEGA_SONIC_HEROES[megaSonicHero].primaryColor
-                              : selectedBossEntry
-                                ? selectedBossEntry.accentHex
-                                : selectedThemedHero
-                                  ? selectedThemedHero.accentHex
-                                  : menuTab === 'south_park'
-                                    ? SOUTH_PARK_BOYS[southParkBoy].accentHex
-                                    : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8')
-                          }
-                          colorName={
-                            menuTab === 'mega_sonic'
-                              ? MEGA_SONIC_HEROES[megaSonicHero].name
-                              : selectedBossEntry
-                                ? selectedBossEntry.name
-                                : selectedThemedHero
-                                  ? selectedThemedHero.name
-                                  : menuTab === 'south_park'
-                                    ? SOUTH_PARK_BOYS[southParkBoy].name
-                                    : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue')
-                          }
-                          connectedPads={connectedPads}
-                          detectingSlot={detectingSlot}
-                          onStartDetect={setDetectingSlot}
-                          onCancelDetect={() => setDetectingSlot(null)}
-                          onChange={(src) => handleSelectPlayerInput(0, src)}
-                          showKeyboardOptions={true}
-                          allowAuto={true}
-                        />
+                if (sectionId === 'rules') {
+                  return (
+                    <div className="space-y-5">
+                      {/* Mode Overview + Best Records */}
+                      <div className="border-b border-slate-800/80 pb-4 space-y-2">
+                        <h4 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                          {menuTab === 'dark_souls' && <Flame className="w-5 h-5 text-rose-400 shrink-0" />}
+                          <span>
+                            {menuTab === 'survival' && 'Survival Mode'}
+                            {menuTab === 'story' && 'Story Endless Stages'}
+                            {menuTab === 'roguelike' && 'Roguelike Ascent'}
+                            {menuTab === 'dark_souls' && 'Dark Souls Gauntlet (10 Bosses)'}
+                            {menuTab === 'south_park' && 'South Park Mode'}
+                            {menuTab === 'mega_sonic' && 'Mega & Sonic Boss Rush'}
+                            {menuTab === 'vectormon' && 'Vectormon · Full-Color Handheld RPG'}
+                            {activeMenuUniverse && activeMenuUniverse.menuStyle.titleText}
+                            {menuTab === 'coop' && `Local ${localPlayerCount}-Player Co-Op`}
+                            {menuTab === 'pvp' &&
+                              (localPlayerCount === 2
+                                ? 'Local 1v1 PvP'
+                                : `Local ${localPlayerCount}P Free-For-All`)}
+                          </span>
+                        </h4>
+                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                          {menuTab === 'survival' &&
+                            'Endless escalating waves in the Vector Colosseum. Collect stat cores and battle creator stage bosses every 5th wave.'}
+                          {menuTab === 'story' &&
+                            'Battle larger escalating waves across themed arenas with floor hazards and creator-inspired stage bosses every 3rd stage.'}
+                          {menuTab === 'roguelike' &&
+                            'Gather XP orbs to level up and draft Tomes, Relics, Techniques, and Cursed Perks. Unlock 10 glowing Vector Transformations as your power surges.'}
+                          {menuTab === 'dark_souls' &&
+                            'A brutal stick-fighter Souls gauntlet across 30 Diablo-style gothic floors organized into 10 Abyssal Chapters. Each chapter pits you against realm minions, a mini-boss (Floors 2, 5, 8...), and an iconic Abyssal Boss (Floors 3, 6, 9...30) leading to Lord Malakor.'}
+                          {menuTab === 'south_park' &&
+                            'Play as Stan, Kyle, Cartman, or Kenny in construction-paper style across 10 Colorado, Purgatory Plane & 200-Compound stages. Battle 58 named townsfolk & students, 24 Celebrity Mini-Bosses every stage, plus 42 Bosses (Townsfolk, Faculty, Monsters & Celebrities) every 2 stages!'}
+                          {menuTab === 'mega_sonic' &&
+                            `Side-scrolling platformer & boss-rush speedrun across all ${BOSS_CATALOG.length} themed Boss Stages! Choose Mega Striker (upgrading Arm Buster) or Sonic Dasher (bounce-stomp Power Spin-Shoes), hold Jump to hover/fly, defeat bouncing Slimes for drops, awaken 10 DBZ Ascension forms, and chase S+ stage splits.`}
+                          {menuTab === 'vectormon' &&
+                            `Classic Red/Blue-style RPG inside a full-color virtual handheld! Wake up in your bedroom, greet Mom downstairs, visit Prof. Mon’s Lab for your Blaze/Volt/Frost boss starter, battle Rival Kai, heal & shop at Vectormon-Centers, catch all ${BOSS_CATALOG.length} wild boss Vectormon across 9 routes, and conquer 10 themed Gyms for Badges!`}
+                          {activeMenuUniverse && activeMenuUniverse.menuStyle.description}
+                          {menuTab === 'coop' &&
+                            'Fight side-by-side locally using keyboard splits and XInput controllers with shared zoom, individual drafts, and ally revives.'}
+                          {menuTab === 'pvp' &&
+                            (localPlayerCount === 2
+                              ? 'Head-to-head local duel with keyboard or XInput gamepads. Land launchers, slams, and parries to win.'
+                              : `Free-for-all local arena brawl for ${localPlayerCount} players. Last standing fighter wins each round.`)}
+                        </p>
+
+                        {(menuTab === 'survival' ||
+                          menuTab === 'story' ||
+                          menuTab === 'roguelike' ||
+                          menuTab === 'dark_souls' ||
+                          menuTab === 'south_park' ||
+                          menuTab === 'mega_sonic' ||
+                          isThemedUniverseMode(menuTab)) && (
+                          <div className="pt-1 text-xs text-slate-400 font-mono-num flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            {menuTab === 'survival' && (
+                              <>
+                                <span>Best Wave: {records.survivalBestWave}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Time: {formatTime(records.survivalBestTime)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Kills: {records.survivalBestKills}</span>
+                              </>
+                            )}
+                            {menuTab === 'story' && (
+                              <>
+                                <span>Highest Stage: {records.storyBestStage}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Kills: {records.storyBestKills}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {records.storyBestScore.toLocaleString()}</span>
+                              </>
+                            )}
+                            {menuTab === 'roguelike' && (
+                              <>
+                                <span>Best Stage: {records.roguelikeBestStage}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Level: {records.roguelikeBestLevel}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {records.roguelikeBestScore.toLocaleString()}</span>
+                              </>
+                            )}
+                            {menuTab === 'dark_souls' && (
+                              <>
+                                <span>Best Floor: {records.darkSoulsBestFloor} / 30</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Clears: {records.darkSoulsClears}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {records.darkSoulsBestScore.toLocaleString()}</span>
+                              </>
+                            )}
+                            {menuTab === 'south_park' && (
+                              <>
+                                <span>Best Episode: {records.southParkBestStage}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Kills: {records.southParkBestKills}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {records.southParkBestScore.toLocaleString()}</span>
+                              </>
+                            )}
+                            {menuTab === 'mega_sonic' && (
+                              <>
+                                <span>Best Act: {records.megaSonicBestStage ?? 0} / {BOSS_CATALOG.length}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Highest Level: Lv.{records.megaSonicBestLevel ?? 0}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {(records.megaSonicBestScore ?? 0).toLocaleString()}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  Fastest Split:{' '}
+                                  {(records.megaSonicFastestClearSec ?? 0) > 0
+                                    ? formatSpeedrunTime(records.megaSonicFastestClearSec ?? 0)
+                                    : '--'}
+                                </span>
+                              </>
+                            )}
+                            {activeMenuUniverse && (
+                              <>
+                                <span>Best Stage: {records.themedBestStages?.[activeMenuUniverse.id] ?? 0}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Kills: {records.themedBestKills?.[activeMenuUniverse.id] ?? 0}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Best Score: {(records.themedBestScores?.[activeMenuUniverse.id] ?? 0).toLocaleString()}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </>
-                  )}
 
-                  {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'coop') && (
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-950/65 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                        <span className="text-slate-300">Ascension Mutators</span>
-                        <span className="font-mono-num text-amber-300">
-                          {activeMutators.length > 0
-                            ? `+${computeMutatorScoreBonusPct(activeMutators)}% Score`
-                            : 'Optional Heat'}
+                      {/* Ranged Ammo System Toggle (All Stickfighter arena modes except Dark Souls & PvP) */}
+                      {showAmmoToggle && (
+                        <CustomizeToggleRow
+                          title="Ranged Ammo System"
+                          description="All ranged weapons consume 20 ammo/sec equally while firing. Start scarce (40/100); minions, mini-bosses & bosses drop ammo crates."
+                          valueLabel={ammoSystemEnabled ? 'On · Scarce' : 'Off · Unlimited'}
+                          active={ammoSystemEnabled}
+                          accentTone="amber"
+                          icon={<Crosshair className="h-5 w-5" />}
+                          onClick={handleToggleAmmoSystem}
+                        />
+                      )}
+
+                      {menuTab !== 'pvp' && (
+                        <div className="space-y-2 border-b border-slate-800/80 pb-5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Difficulty Tier
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {getDifficultyConfig(difficulty).tagline}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {DIFFICULTY_CONFIGS.map((cfg) => {
+                              const selected = difficulty === cfg.id;
+                              return (
+                                <button
+                                  key={cfg.id}
+                                  type="button"
+                                  onClick={() => handleSelectDifficulty(cfg.id)}
+                                  className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                    selected
+                                      ? 'bg-slate-800 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                  style={{
+                                    borderColor: selected ? cfg.accentHex : undefined,
+                                    color: selected ? cfg.accentHex : undefined,
+                                  }}
+                                >
+                                  {cfg.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Every 5 &amp; 8 stages alternating: enemies gain +5% HP &amp; +7% DMG (no speed bump).
+                          </p>
+                        </div>
+                      )}
+
+                      {(menuTab === 'coop' || menuTab === 'pvp') && (
+                        <div className="space-y-2 border-b border-slate-800/80 pb-5">
+                          <span className="text-xs font-semibold text-slate-200 block">
+                            Local Players (2P Keyboard + XInput Gamepads for 3–4P)
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            {([2, 3, 4] as const).map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                onClick={() => setLocalPlayerCount(cnt)}
+                                className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  localPlayerCount === cnt
+                                    ? 'bg-slate-800 border-sky-500/70 text-white'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {cnt} Players
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {menuTab === 'coop' && (
+                        <div className="space-y-2 border-b border-slate-800/80 pb-5">
+                          <span className="text-xs font-semibold text-slate-200 block">
+                            Co-Op Format
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setCoopSubMode('coop_roguelike')}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                coopSubMode === 'coop_roguelike'
+                                  ? 'bg-slate-800 border-sky-500/70 text-white'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Roguelike
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCoopSubMode('coop_survival')}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                coopSubMode === 'coop_survival'
+                                  ? 'bg-slate-800 border-sky-500/70 text-white'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Survival
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCoopSubMode('coop_story')}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                coopSubMode === 'coop_story'
+                                  ? 'bg-slate-800 border-sky-500/70 text-white'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Story
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {menuTab === 'pvp' && (
+                        <div className="space-y-4 border-b border-slate-800/80 pb-5">
+                          <div className="space-y-2">
+                            <span className="text-xs font-semibold text-slate-200 block">
+                              Match Length
+                            </span>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPvpRoundsToWin(2)}
+                                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  pvpRoundsToWin === 2
+                                    ? 'bg-slate-800 border-sky-500/70 text-white'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                First to 2
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPvpRoundsToWin(3)}
+                                className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                  pvpRoundsToWin === 3
+                                    ? 'bg-slate-800 border-sky-500/70 text-white'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                First to 3
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <span className="text-xs font-semibold text-slate-200 block">
+                              Arena Theme
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {STAGE_THEMES.map((theme, idx) => (
+                                <button
+                                  key={theme.name}
+                                  type="button"
+                                  onClick={() => setPvpThemeIndex(idx)}
+                                  className={`py-1.5 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                    pvpThemeIndex === idx
+                                      ? 'bg-slate-800 border-white/60 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {theme.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {menuTab === 'mega_sonic' && (records.megaSonicBestStage ?? 1) > 1 && (
+                        <div className="space-y-2 border-b border-slate-800/80 pb-5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <label
+                              htmlFor="mega-sonic-start-stage"
+                              className="text-xs font-semibold text-slate-200"
+                            >
+                              Starting Boss Stage
+                            </label>
+                            <span className="text-[11px] text-sky-300 font-mono-num whitespace-nowrap">
+                              Unlocked Acts 1–{Math.min(BOSS_CATALOG.length, records.megaSonicBestStage ?? 1)}
+                            </span>
+                          </div>
+                          <select
+                            id="mega-sonic-start-stage"
+                            value={megaSonicStartStage}
+                            onChange={(e) => setMegaSonicStartStage(Number(e.target.value))}
+                            className="w-full h-10 px-3 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-white cursor-pointer"
+                          >
+                            {buildMegaSonicStages()
+                              .slice(0, Math.min(BOSS_CATALOG.length, records.megaSonicBestStage ?? 1))
+                              .map((st) => (
+                                <option key={st.stageNumber} value={st.stageNumber}>
+                                  Act {st.stageNumber} · {st.boss.name}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {menuTab === 'dark_souls' && (
+                        <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-200">
+                              Dark Souls Custom Controls
+                            </span>
+                            <span className="text-[11px] text-amber-300 whitespace-nowrap">
+                              Dash = Jump Back
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <span className="text-[11px] text-slate-400 block mb-1.5">
+                                Gamepad / Attack Scheme
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateDarkSoulsControls({
+                                      ...darkSoulsControls,
+                                      scheme: 'souls_shoulder',
+                                    })
+                                  }
+                                  className={`py-2 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                                    darkSoulsControls.scheme === 'souls_shoulder'
+                                      ? 'bg-slate-800 border-rose-400/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Souls RB/RT
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateDarkSoulsControls({
+                                      ...darkSoulsControls,
+                                      scheme: 'classic_backstep',
+                                    })
+                                  }
+                                  className={`py-2 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                                    darkSoulsControls.scheme === 'classic_backstep'
+                                      ? 'bg-slate-800 border-rose-400/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Classic X/Y
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <span className="text-[11px] text-slate-400 block mb-1.5">
+                                Evade Input (Shift / B)
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateDarkSoulsControls({
+                                      ...darkSoulsControls,
+                                      dodgeStyle: 'jump_back_only',
+                                    })
+                                  }
+                                  className={`py-2 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                                    darkSoulsControls.dodgeStyle === 'jump_back_only'
+                                      ? 'bg-slate-800 border-rose-400/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Jump Back Only
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateDarkSoulsControls({
+                                      ...darkSoulsControls,
+                                      dodgeStyle: 'backstep_and_roll',
+                                    })
+                                  }
+                                  className={`py-2 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                                    darkSoulsControls.dodgeStyle === 'backstep_and_roll'
+                                      ? 'bg-slate-800 border-rose-400/70 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  Backstep + Roll
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-slate-400">Estus Key:</span>
+                              {(
+                                [
+                                  { id: 'KeyQ', label: 'Q' },
+                                  { id: 'KeyR', label: 'R' },
+                                  { id: 'KeyU', label: 'U' },
+                                ] as const
+                              ).map((k) => (
+                                <button
+                                  key={k.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateDarkSoulsControls({
+                                      ...darkSoulsControls,
+                                      flaskKey: k.id,
+                                    })
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg border font-mono-num font-bold cursor-pointer ${
+                                    darkSoulsControls.flaskKey === k.id
+                                      ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {k.label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateDarkSoulsControls({
+                                  ...darkSoulsControls,
+                                  autoFaceEnemy: !darkSoulsControls.autoFaceEnemy,
+                                })
+                              }
+                              className={`px-3 py-1 rounded-lg border font-semibold cursor-pointer whitespace-nowrap ${
+                                darkSoulsControls.autoFaceEnemy
+                                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Auto-Face Lock: {darkSoulsControls.autoFaceEnemy ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {(menuTab === 'survival' || menuTab === 'story' || menuTab === 'roguelike' || menuTab === 'coop') && (
+                        <div className="space-y-2.5 pt-1">
+                          <div className="flex items-center justify-between text-xs font-semibold">
+                            <span className="text-slate-200">Ascension Mutators</span>
+                            <span className="font-mono-num text-amber-300">
+                              {activeMutators.length > 0
+                                ? `+${computeMutatorScoreBonusPct(activeMutators)}% Score`
+                                : 'Optional Heat'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {MUTATOR_DEFS.map((m) => {
+                              const on = activeMutators.includes(m.id);
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => toggleMutator(m.id)}
+                                  title={`${m.shortDesc} (+${m.scoreBonusPct}% score)`}
+                                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                                    on
+                                      ? 'text-white'
+                                      : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                  style={
+                                    on
+                                      ? {
+                                          backgroundColor: `${m.accentHex}28`,
+                                          borderColor: m.accentHex,
+                                          color: '#f8fafc',
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {m.label} +{m.scoreBonusPct}%
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                // sectionId === 'controls'
+                if (menuTab === 'coop' || menuTab === 'pvp') {
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80 text-xs">
+                        <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                          <Gamepad2 className="w-4 h-4 text-sky-400" />
+                          <span>
+                            XInput Gamepads Active:{' '}
+                            <strong className="font-mono-num text-white">
+                              {connectedPads.length}
+                            </strong>
+                          </span>
+                        </span>
+                        <span className="text-slate-400">
+                          Press any controller button to wake it, or click Detect
                         </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {MUTATOR_DEFS.map((m) => {
-                          const on = activeMutators.includes(m.id);
+
+                      <div className="space-y-3">
+                        {Array.from({ length: localPlayerCount }).map((_, idx) => {
+                          const colorId = playerColors[idx];
+                          const colorObj =
+                            FIGHTER_COLORS.find((c) => c.id === colorId) ?? FIGHTER_COLORS[0];
                           return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => toggleMutator(m.id)}
-                              title={`${m.shortDesc} (+${m.scoreBonusPct}% score)`}
-                              className={`px-2 py-1 rounded-md border text-[10px] font-bold cursor-pointer transition-colors ${
-                                on
-                                  ? 'text-white'
-                                  : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
-                              }`}
-                              style={
-                                on
-                                  ? {
-                                      backgroundColor: `${m.accentHex}28`,
-                                      borderColor: m.accentHex,
-                                      color: '#f8fafc',
-                                    }
-                                  : undefined
-                              }
+                            <div
+                              key={idx}
+                              className="p-3.5 rounded-xl bg-slate-900/55 border border-slate-800/90"
                             >
-                              {m.label} +{m.scoreBonusPct}%
-                            </button>
+                              <ControllerSlotSelector
+                                slotIndex={idx}
+                                value={playerInputs[idx]}
+                                colorHex={colorObj.hex}
+                                colorName={colorObj.name}
+                                connectedPads={connectedPads}
+                                detectingSlot={detectingSlot}
+                                onStartDetect={setDetectingSlot}
+                                onCancelDetect={() => setDetectingSlot(null)}
+                                onChange={(src) => handleSelectPlayerInput(idx, src)}
+                                showKeyboardOptions={true}
+                              />
+                            </div>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                  );
+                }
 
-                  <button
-                    type="button"
-                    data-start="true"
-                    onClick={() => {
-                      setCustomizeDrawerOpen(false);
-                      handleStartSelectedMode();
-                    }}
-                    className={`w-full py-3 px-4 rounded-lg font-semibold text-sm transition-all cursor-pointer whitespace-nowrap ${
-                      menuTab === 'dark_souls' ? 'sv-cta-secondary' : 'sv-cta-primary'
-                    }`}
-                  >
-                    {menuTab === 'survival' && 'Start Survival'}
-                    {menuTab === 'story' && 'Start Story Stages'}
-                    {menuTab === 'roguelike' && 'Start Roguelike Run'}
-                    {menuTab === 'dark_souls' && 'Enter the Abyss (30 Floors · 10 Bosses)'}
-                    {menuTab === 'south_park' && `Enter South Park (${SOUTH_PARK_BOYS[southParkBoy].shortName})`}
-                    {menuTab === 'mega_sonic' &&
-                      `Start ${MEGA_SONIC_HEROES[megaSonicHero].name} (Act ${megaSonicStartStage})`}
-                    {menuTab === 'vectormon' && 'Launch Vectormon Handheld'}
-                    {activeMenuUniverse &&
-                      `Enter ${activeMenuUniverse.shortLabel} (${selectedThemedHero?.name ?? activeMenuUniverse.heroes[0].name})`}
-                    {menuTab === 'coop' &&
-                      (coopSubMode === 'coop_roguelike'
-                        ? `Start ${localPlayerCount}P Co-Op Roguelike`
-                        : coopSubMode === 'coop_survival'
-                          ? `Start ${localPlayerCount}P Co-Op Survival`
-                          : `Start ${localPlayerCount}P Co-Op Story`)}
-                    {menuTab === 'pvp' &&
-                      (localPlayerCount === 2
-                        ? 'Start PvP Match'
-                        : `Start ${localPlayerCount}P PvP Brawl`)}
-                  </button>
-                </div>
-              </div>
-            ))}
-                </div>
-              </div>
-            )}
+                return (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80 text-xs">
+                      <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                        <Gamepad2 className="w-4 h-4 text-sky-400" />
+                        <span>
+                          XInput Gamepads Active:{' '}
+                          <strong className="font-mono-num text-white">
+                            {connectedPads.length}
+                          </strong>
+                        </span>
+                      </span>
+                      <span className="text-slate-400">
+                        Press any controller button to wake it, or click Detect
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-900/55 border border-slate-800/90">
+                      <ControllerSlotSelector
+                        slotIndex={0}
+                        value={playerInputs[0]}
+                        colorHex={
+                          menuTab === 'mega_sonic'
+                            ? MEGA_SONIC_HEROES[megaSonicHero].primaryColor
+                            : selectedBossEntry
+                              ? selectedBossEntry.accentHex
+                              : selectedThemedHero
+                                ? selectedThemedHero.accentHex
+                                : menuTab === 'south_park'
+                                  ? SOUTH_PARK_BOYS[southParkBoy].accentHex
+                                  : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.hex ?? '#38bdf8')
+                        }
+                        colorName={
+                          menuTab === 'mega_sonic'
+                            ? MEGA_SONIC_HEROES[megaSonicHero].name
+                            : selectedBossEntry
+                              ? selectedBossEntry.name
+                              : selectedThemedHero
+                                ? selectedThemedHero.name
+                                : menuTab === 'south_park'
+                                  ? SOUTH_PARK_BOYS[southParkBoy].name
+                                  : (FIGHTER_COLORS.find((c) => c.id === p1Color)?.name ?? 'Neon Blue')
+                        }
+                        connectedPads={connectedPads}
+                        detectingSlot={detectingSlot}
+                        onStartDetect={setDetectingSlot}
+                        onCancelDetect={() => setDetectingSlot(null)}
+                        onChange={(src) => handleSelectPlayerInput(0, src)}
+                        showKeyboardOptions={true}
+                        allowAuto={true}
+                      />
+                    </div>
+                  </div>
+                );
+              };
+
+              return (
+                <CustomizeModal
+                  open={true}
+                  modeKey={menuTab}
+                  title={`Customize · ${focusedMode.title}`}
+                  subtitle={focusedMode.meta}
+                  accentHex={customizeAccentHex}
+                  isSouthParkActive={menuTab === 'south_park'}
+                  sections={customizeSections}
+                  panelStyle={customizePanelStyle}
+                  primaryCtaLabel={menuTab === 'online' ? undefined : launchLabel}
+                  primaryCtaSecondaryStyle={menuTab === 'dark_souls'}
+                  onPrimaryCta={() => {
+                    setCustomizeDrawerOpen(false);
+                    handleStartSelectedMode();
+                  }}
+                  onClose={() => setCustomizeDrawerOpen(false)}
+                  renderSection={renderCustomizeSection}
+                />
+              );
+            })()}
           </>
         );
       })()}
@@ -6413,6 +6630,7 @@ export default function App() {
             seedNumber: spec.seedNumber,
             seedCode: spec.seedCode,
             mutators: activeMutators,
+            ammoEnabled: ammoSystemEnabled,
           });
         }}
       />

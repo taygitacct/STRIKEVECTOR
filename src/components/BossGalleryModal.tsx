@@ -368,7 +368,7 @@ export function BossGalleryModal({
           </div>
           <Suspense
             fallback={
-              <div className="flex aspect-[3/4] items-center justify-center border border-stone-800 bg-[#0c0c12] text-[11px] text-stone-400">
+              <div className="flex aspect-[3/4] items-center justify-center rounded-lg border border-slate-800/90 bg-[#0d1017] text-[11px] text-slate-400">
                 Loading 3D...
               </div>
             }
@@ -395,7 +395,7 @@ export function BossGalleryModal({
         >
           {getGalleryRepLabel(mode)}
         </div>
-        <div className="border border-stone-700/80 bg-black p-1">
+        <div className="overflow-hidden rounded-lg border border-slate-800/90 bg-black p-1">
           <BossGalleryPortrait
             entry={entry}
             enlarged
@@ -413,39 +413,45 @@ export function BossGalleryModal({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-5 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Boss Gallery"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !labOpen) onClose();
+      }}
     >
-      <div className="flex h-full max-h-[92vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-[#0c0c10] text-stone-100 shadow-2xl">
-        {/* Museum Header */}
+      <div className="flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
         {!labOpen && (
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800/90 bg-gradient-to-b from-[#171512] to-[#0e0e12] px-6 py-4">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
           <div className="flex min-w-0 items-center gap-3.5">
             {inspectedEntry ? (
               <button
                 type="button"
                 onClick={() => setInspectedId(null)}
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 text-xs font-medium text-stone-200 transition-colors hover:border-amber-200/50 hover:text-amber-100 whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex h-9 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Gallery
+                <span>Back to Gallery</span>
               </button>
             ) : (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-200/25 bg-amber-200/10 text-amber-200">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
                 <Frame className="h-5 w-5" />
               </div>
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-2xl sm:text-[28px] font-bold tracking-wide text-stone-50 leading-none truncate">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
                 {inspectedEntry ? inspectedEntry.name : 'Boss Gallery'}
               </h2>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-stone-400 tabular-nums">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400 font-mono-num tabular-nums">
                 {inspectedEntry ? (
                   <>
                     <span>{getBossAccessionNumber(inspectedEntry)}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{inspectedEntry.sourceLabel}</span>
+                    <span className="font-sans">{inspectedEntry.sourceLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span>
+                    <span className="font-sans">
                       {inspectedEntry.southParkSpec
                         ? 'Paper Cutout Asset'
                         : inspectMode === 'compare' && activeComparePair
@@ -462,18 +468,18 @@ export function BossGalleryModal({
                 ) : (
                   <>
                     <span>
-                      {exhibitedBossCount} of {totalCatalogCount} Works Exhibited
+                      {exhibitedBossCount} / {totalCatalogCount} Exhibited
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {counts.sprite} / {BESPOKE_BOSS_SPRITE_COUNT} Bespoke Sprites
+                      {counts.sprite} / {BESPOKE_BOSS_SPRITE_COUNT} Sprites
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {counts.oil} / {COMMISSIONED_PORTRAIT_COUNT} Oil Paintings
+                      {counts.oil} / {COMMISSIONED_PORTRAIT_COUNT} Oils
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{totalDefeats} Total Defeats</span>
+                    <span>{totalDefeats} Defeats</span>
                   </>
                 )}
               </div>
@@ -492,10 +498,10 @@ export function BossGalleryModal({
                   return next;
                 });
               }}
-              className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 labOpen
-                  ? 'border-amber-300/70 bg-amber-500/20 text-amber-100'
-                  : 'border-stone-700 bg-stone-900 text-stone-200 hover:border-amber-200/50 hover:text-amber-100'
+                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                  : 'border-slate-700/90 bg-slate-900 text-slate-200 hover:border-sky-400/50 hover:text-sky-200'
               }`}
             >
               <Swords className="h-3.5 w-3.5" />
@@ -506,7 +512,7 @@ export function BossGalleryModal({
                 type="button"
                 onClick={onStopBossTheme}
                 title={`Stop ${nowPlayingTitle}`}
-                className="flex h-9 max-w-[240px] items-center gap-2 rounded-lg border border-amber-200/40 bg-amber-200/10 px-3 text-xs font-medium text-amber-100 transition-colors hover:bg-amber-200/20 cursor-pointer"
+                className="flex h-9 max-w-[240px] items-center gap-2 rounded-full border border-amber-400/45 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 cursor-pointer"
               >
                 <Square className="h-3 w-3 shrink-0 fill-current" />
                 <span className="truncate">{playingEntry.name} Theme</span>
@@ -516,21 +522,22 @@ export function BossGalleryModal({
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 text-xs font-medium text-stone-200 transition-colors hover:border-stone-500 whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex h-9 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              {muted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-emerald-300" />}
               <span>{muted ? 'Muted' : 'Audio'}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Boss Gallery"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 text-stone-300 transition-colors hover:border-stone-500 hover:text-white cursor-pointer"
+              title="Close (Esc / B)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </header>
         )}
 
         {/* Training Lab View (Live DPS & Frame Data Sandbox) */}
@@ -559,20 +566,21 @@ export function BossGalleryModal({
             onExitToGallery={() => setLabOpen(false)}
           />
         ) : inspectedEntry ? (
-          <div className="flex-1 overflow-y-auto px-6 py-7">
+          <>
+          <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
             <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 md:grid-cols-12 md:items-start">
               {/* Left: Enlarged In-Game Asset, Commissioned Oil Painting, 3D Turntable, or Side-by-Side Compare */}
               <div className={inspectMode === 'compare' && activeComparePair ? 'md:col-span-6' : 'md:col-span-5'}>
                 {(inspectedHasSprite || inspectedPainting || inspected3DBossId) && (
-                  <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-stone-800 bg-stone-950 p-1">
+                  <div className="mb-3 flex flex-wrap items-center gap-1 rounded-full border border-slate-800 bg-[#090b10] p-1">
                     {inspectedHasSprite && (
                       <button
                         type="button"
                         onClick={() => setInspectMode('sprite')}
-                        className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === 'sprite'
-                            ? 'bg-emerald-500/20 text-emerald-100'
-                            : 'text-stone-400 hover:text-stone-200'
+                            ? 'bg-emerald-500/20 text-emerald-200'
+                            : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <Sparkles className="h-3.5 w-3.5" />
@@ -582,10 +590,10 @@ export function BossGalleryModal({
                     <button
                       type="button"
                       onClick={() => setInspectMode('asset')}
-                      className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`flex flex-1 min-w-[72px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                         inspectMode === 'asset'
-                          ? 'bg-amber-200/15 text-amber-100'
-                          : 'text-stone-400 hover:text-stone-200'
+                          ? 'bg-slate-800 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       <Frame className="h-3.5 w-3.5" />
@@ -595,10 +603,10 @@ export function BossGalleryModal({
                       <button
                         type="button"
                         onClick={() => setInspectMode('painting')}
-                        className={`flex flex-1 min-w-[56px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[56px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === 'painting'
-                            ? 'bg-amber-200/15 text-amber-100'
-                            : 'text-stone-400 hover:text-stone-200'
+                            ? 'bg-amber-500/20 text-amber-200'
+                            : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <Frame className="h-3.5 w-3.5" />
@@ -609,10 +617,10 @@ export function BossGalleryModal({
                       <button
                         type="button"
                         onClick={() => setInspectMode('3d')}
-                        className={`flex flex-1 min-w-[78px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[78px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === '3d'
-                            ? 'bg-sky-500/20 text-sky-100'
-                            : 'text-stone-400 hover:text-stone-200'
+                            ? 'bg-sky-500/20 text-sky-200'
+                            : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <Box className="h-3.5 w-3.5" />
@@ -628,10 +636,10 @@ export function BossGalleryModal({
                           }
                           setInspectMode('compare');
                         }}
-                        className={`flex flex-1 min-w-[82px] items-center justify-center gap-1.5 rounded py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`flex flex-1 min-w-[82px] items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           inspectMode === 'compare'
-                            ? 'bg-emerald-500/20 text-emerald-100'
-                            : 'text-stone-400 hover:text-stone-200'
+                            ? 'bg-emerald-500/20 text-emerald-200'
+                            : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <Columns2 className="h-3.5 w-3.5" />
@@ -648,10 +656,10 @@ export function BossGalleryModal({
                         key={pair.id}
                         type="button"
                         onClick={() => setComparePairId(pair.id)}
-                        className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                           activeComparePair.id === pair.id
-                            ? 'border-emerald-300/60 bg-emerald-500/15 text-emerald-100'
-                            : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                            ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                         }`}
                       >
                         {pair.label}
@@ -661,7 +669,7 @@ export function BossGalleryModal({
                 )}
 
                 {inspectMode === 'compare' && activeComparePair ? (
-                  <div className="rounded-lg border border-amber-200/30 bg-[#181614] p-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-3 shadow-2xl">
                     <div className="grid grid-cols-2 gap-2.5">
                       {renderCompareSlot(activeComparePair.left, inspectedEntry, true)}
                       {renderCompareSlot(activeComparePair.right, inspectedEntry, false)}
@@ -670,7 +678,7 @@ export function BossGalleryModal({
                 ) : inspected3DBossId && inspectMode === '3d' ? (
                   <Suspense
                     fallback={
-                      <div className="flex aspect-[4/5] items-center justify-center rounded-lg border border-stone-800 bg-[#0c0c12] text-xs text-stone-400">
+                      <div className="flex aspect-[4/5] items-center justify-center rounded-xl border border-slate-800/90 bg-[#0d1017] text-xs text-slate-400">
                         Loading 3D showcase...
                       </div>
                     }
@@ -681,8 +689,8 @@ export function BossGalleryModal({
                     />
                   </Suspense>
                 ) : (
-                  <div className="rounded-lg border border-amber-200/30 bg-[#181614] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
-                    <div className="border border-stone-700/80 bg-black p-1">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-3 shadow-2xl">
+                    <div className="overflow-hidden rounded-lg border border-slate-800/90 bg-black p-1">
                       <BossGalleryPortrait
                         entry={inspectedEntry}
                         enlarged
@@ -709,23 +717,23 @@ export function BossGalleryModal({
                       activeComparePair &&
                       (activeComparePair.left === 'sprite' ||
                         activeComparePair.right === 'sprite'))) && (
-                    <div className="mt-3 rounded-lg border border-stone-800/90 bg-stone-950/80 p-2">
-                      <div className="mb-1.5 flex items-center justify-between px-1">
-                        <span className="text-[10px] font-semibold tracking-[0.14em] text-emerald-300 uppercase">
+                    <div className="mt-3 rounded-xl border border-slate-800/90 bg-[#0d1017] p-2.5">
+                      <div className="mb-2 flex items-center justify-between px-1">
+                        <span className="text-[10px] font-bold tracking-[0.14em] text-emerald-300 uppercase">
                           Sprite View
                         </span>
-                        <span className="text-[10px] text-stone-500">
+                        <span className="text-[10px] text-slate-400">
                           {spriteBack ? 'Rear view' : 'Front view'} · {spriteShiny ? 'Shiny palette' : 'Standard palette'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1">
+                      <div className="grid grid-cols-4 gap-1.5">
                         <button
                           type="button"
                           onClick={() => setSpriteBack(false)}
-                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`rounded-full border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                             !spriteBack
-                              ? 'border-emerald-300/70 bg-emerald-500/15 text-emerald-100'
-                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                              ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                           }`}
                         >
                           Front
@@ -733,10 +741,10 @@ export function BossGalleryModal({
                         <button
                           type="button"
                           onClick={() => setSpriteBack(true)}
-                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`rounded-full border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                             spriteBack
-                              ? 'border-emerald-300/70 bg-emerald-500/15 text-emerald-100'
-                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                              ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                           }`}
                         >
                           Back
@@ -744,10 +752,10 @@ export function BossGalleryModal({
                         <button
                           type="button"
                           onClick={() => setSpriteShiny(false)}
-                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`rounded-full border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                             !spriteShiny
-                              ? 'border-amber-200/70 bg-amber-200/15 text-amber-100'
-                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                              ? 'border-sky-400/70 bg-sky-500/15 text-sky-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                           }`}
                         >
                           Normal
@@ -755,10 +763,10 @@ export function BossGalleryModal({
                         <button
                           type="button"
                           onClick={() => setSpriteShiny(true)}
-                          className={`rounded border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`rounded-full border px-2 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
                             spriteShiny
-                              ? 'border-yellow-300/70 bg-yellow-500/20 text-yellow-100'
-                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                              ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                           }`}
                         >
                           Shiny
@@ -775,12 +783,12 @@ export function BossGalleryModal({
                       activeComparePair.right === 'asset' ||
                       activeComparePair.left === '3d' ||
                       activeComparePair.right === '3d'))) && (
-                  <div className="mt-3 rounded-lg border border-stone-800/90 bg-stone-950/80 p-2">
-                    <div className="mb-1.5 flex items-center justify-between px-1">
-                      <span className="text-[10px] font-semibold tracking-[0.14em] text-stone-400 uppercase">
+                  <div className="mt-3 rounded-xl border border-slate-800/90 bg-[#0d1017] p-2.5">
+                    <div className="mb-2 flex items-center justify-between px-1">
+                      <span className="text-[10px] font-bold tracking-[0.14em] text-slate-400 uppercase">
                         Pose / Action
                       </span>
-                      <span className="text-[10px] text-stone-500">
+                      <span className="text-[10px] text-slate-400">
                         {GALLERY_POSES.find((p) => p.id === inspectPose)?.description}
                       </span>
                     </div>
@@ -790,10 +798,10 @@ export function BossGalleryModal({
                           key={pose.id}
                           type="button"
                           onClick={() => setInspectPose(pose.id)}
-                          className={`rounded border px-1.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`rounded-full border px-1.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             inspectPose === pose.id
-                              ? 'border-amber-200/70 bg-amber-200/15 text-amber-100'
-                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                              ? 'border-sky-400/70 bg-sky-500/20 text-sky-100'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                           }`}
                         >
                           {pose.label}
@@ -803,7 +811,7 @@ export function BossGalleryModal({
                   </div>
                 )}
 
-                <p className="mt-3 text-center text-xs italic text-stone-400">
+                <p className="mt-3 text-center text-xs italic text-slate-400">
                   {inspectMode === 'compare' && activeComparePair
                     ? `Side-by-side comparison: ${getGalleryRepLabel(activeComparePair.left)} vs ${getGalleryRepLabel(activeComparePair.right)}`
                     : inspectedHasSprite && inspectMode === 'sprite'
@@ -819,24 +827,24 @@ export function BossGalleryModal({
               {/* Right: Accession Plaque, Controls & Quotes Ledger */}
               <div className={inspectMode === 'compare' && activeComparePair ? 'space-y-6 md:col-span-6' : 'space-y-6 md:col-span-7'}>
                 <div>
-                  <div className="text-xs tracking-[0.16em] text-amber-200/80 uppercase">
+                  <div className="font-mono-num text-xs tracking-[0.14em] text-sky-300 uppercase">
                     {getBossAccessionNumber(inspectedEntry)}
                   </div>
-                  <h3 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-stone-50">
+                  <h3 className="mt-1 font-display text-3xl sm:text-4xl font-extrabold text-white">
                     {inspectedEntry.name}
                   </h3>
-                  <p className="mt-1 text-sm text-stone-400">{inspectedEntry.subtitle}</p>
+                  <p className="mt-1 text-sm text-slate-400">{inspectedEntry.subtitle}</p>
                 </div>
 
                 {/* Primary Controls */}
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {onLaunchRhythmDuel && (
                     <button
                       type="button"
                       onClick={() => onLaunchRhythmDuel(inspectedEntry.id, inspectedEntry.name)}
-                      className="flex h-11 items-center gap-2 rounded-lg border border-purple-400/55 bg-purple-950/55 px-4 text-sm font-semibold text-purple-100 transition-colors hover:bg-purple-900/70 cursor-pointer whitespace-nowrap shrink-0"
+                      className="flex h-10 items-center gap-2 rounded-full border border-purple-400/50 bg-purple-950/45 px-4 text-xs sm:text-sm font-semibold text-purple-100 transition-colors hover:bg-purple-900/60 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Play className="h-4 w-4 fill-current" />
+                      <Play className="h-3.5 w-3.5 fill-current" />
                       <span>Rhythm Duel</span>
                     </button>
                   )}
@@ -844,9 +852,9 @@ export function BossGalleryModal({
                     <button
                       type="button"
                       onClick={() => onLaunchBossPlay(inspectedEntry.id)}
-                      className="flex h-11 items-center gap-2 rounded-lg border border-rose-400/55 bg-rose-950/55 px-4 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-900/70 cursor-pointer whitespace-nowrap shrink-0"
+                      className="flex h-10 items-center gap-2 rounded-full border border-rose-400/50 bg-rose-950/45 px-4 text-xs sm:text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-900/60 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Skull className="h-4 w-4" />
+                      <Skull className="h-3.5 w-3.5" />
                       <span>Play as Boss</span>
                     </button>
                   )}
@@ -856,9 +864,9 @@ export function BossGalleryModal({
                       setLabBossId(inspectedEntry.id);
                       setLabOpen(true);
                     }}
-                    className="flex h-11 items-center gap-2 rounded-lg border border-sky-400/55 bg-sky-950/55 px-4 text-sm font-semibold text-sky-100 transition-colors hover:bg-sky-900/70 cursor-pointer whitespace-nowrap shrink-0"
+                    className="flex h-10 items-center gap-2 rounded-full border border-sky-400/55 bg-sky-500/15 px-4 text-xs sm:text-sm font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Swords className="h-4 w-4" />
+                    <Swords className="h-3.5 w-3.5" />
                     <span>Test in Lab</span>
                   </button>
                   <button
@@ -868,21 +876,21 @@ export function BossGalleryModal({
                         ? onStopBossTheme()
                         : onPlayBossTheme(inspectedEntry)
                     }
-                    className={`flex h-11 items-center gap-2 rounded-lg border px-5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex h-10 items-center gap-2 rounded-full border px-4 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       playingBossId === inspectedEntry.id
-                        ? 'border-amber-200/70 bg-amber-200/20 text-amber-100 hover:bg-amber-200/30'
-                        : 'border-amber-200/45 bg-stone-900 text-stone-100 hover:bg-amber-200/15'
+                        ? 'border-amber-400/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+                        : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-amber-400/60 hover:text-amber-200'
                     }`}
                   >
                     {playingBossId === inspectedEntry.id ? (
                       <>
-                        <Square className="h-3.5 w-3.5 fill-current" />
-                        Stop Boss Theme
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>Stop Theme</span>
                       </>
                     ) : (
                       <>
-                        <Play className="h-4 w-4 fill-current" />
-                        Play Boss Theme
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>Play Boss Theme</span>
                       </>
                     )}
                   </button>
@@ -890,39 +898,39 @@ export function BossGalleryModal({
                     type="button"
                     onClick={() => handleTriggerCatchphrase(inspectedEntry)}
                     disabled={inspectedLines.length === 0}
-                    className="flex h-11 items-center gap-2 rounded-lg border border-stone-600 bg-stone-900 px-5 text-sm font-semibold text-stone-100 transition-colors hover:border-amber-200/60 hover:text-amber-100 disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
+                    className="flex h-10 items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 text-xs sm:text-sm font-semibold text-slate-100 transition-colors hover:border-sky-400/60 hover:text-sky-200 disabled:opacity-45 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <span className="font-mono text-base font-bold leading-none text-amber-200">
+                    <span className="font-mono-num text-sm font-bold leading-none text-amber-300">
                       !
                     </span>
-                    Speak Catchphrase
+                    <span>Catchphrase</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleExportCard(inspectedEntry)}
                     title="Download framed 750×1050 PNG trading card"
-                    className={`flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex h-10 items-center gap-2 rounded-full border px-4 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       exportState === 'saved'
                         ? 'border-emerald-400/70 bg-emerald-950/60 text-emerald-100'
                         : exportState === 'error'
                           ? 'border-rose-400/70 bg-rose-950/60 text-rose-100'
-                          : 'border-amber-200/40 bg-stone-900 text-amber-100 hover:border-amber-200/70 hover:bg-amber-200/15'
+                          : 'border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800'
                     }`}
                   >
                     {exportState === 'saved' ? (
                       <>
-                        <Check className="h-4 w-4" />
-                        Card Saved
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Card Saved</span>
                       </>
                     ) : exportState === 'error' ? (
                       <>
-                        <Download className="h-4 w-4" />
-                        Export Failed
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Export Failed</span>
                       </>
                     ) : (
                       <>
-                        <Download className="h-4 w-4" />
-                        Export Card
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Export Card</span>
                       </>
                     )}
                   </button>
@@ -930,9 +938,9 @@ export function BossGalleryModal({
 
                 {/* Active Quote Display */}
                 {activeQuotes[inspectedEntry.id] && (
-                  <div className="border-y border-stone-700/80 py-4">
+                  <div className="border-y border-slate-800/90 py-4">
                     <p
-                      className="text-lg italic leading-relaxed text-stone-100"
+                      className="text-lg italic leading-relaxed text-slate-100"
                       style={{ color: activeQuotes[inspectedEntry.id].accentHex }}
                     >
                       {activeQuotes[inspectedEntry.id].text}
@@ -941,16 +949,16 @@ export function BossGalleryModal({
                 )}
 
                 {/* Accession Metadata List */}
-                <dl className="divide-y divide-stone-800/90 border-y border-stone-800/90 text-sm">
+                <dl className="divide-y divide-slate-800/80 border-y border-slate-800/80 text-sm">
                   <div className="flex items-center justify-between gap-4 py-2.5">
-                    <dt className="text-stone-500">Origin</dt>
-                    <dd className="text-right font-medium text-stone-200">
+                    <dt className="text-slate-400">Origin</dt>
+                    <dd className="text-right font-medium text-slate-100">
                       {inspectedEntry.sourceLabel}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5">
-                    <dt className="text-stone-500">Medium</dt>
-                    <dd className="text-right font-medium text-stone-200">
+                    <dt className="text-slate-400">Medium</dt>
+                    <dd className="text-right font-medium text-slate-100">
                       {inspectedEntry.southParkSpec
                         ? 'Paper Cutout Rig · Matte'
                         : inspectedHasSprite && inspectMode === 'sprite'
@@ -961,22 +969,22 @@ export function BossGalleryModal({
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5">
-                    <dt className="text-stone-500">Defeats Recorded</dt>
-                    <dd className="text-right font-mono-num font-medium text-stone-100">
+                    <dt className="text-slate-400">Defeats Recorded</dt>
+                    <dd className="text-right font-mono-num font-semibold text-white tabular-nums">
                       {inspectedRecord ? inspectedRecord.kills : 'Secret Unlock'}
                     </dd>
                   </div>
                   {inspectedTheme && (
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-stone-500">Theme Score</dt>
-                      <dd className="max-w-[65%] truncate text-right font-medium text-stone-200">
+                      <dt className="text-slate-400">Theme Score</dt>
+                      <dd className="max-w-[65%] truncate text-right font-medium text-slate-100">
                         {inspectedTheme.title}
                       </dd>
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-4 py-2.5">
-                    <dt className="text-stone-500">Catchphrases Archived</dt>
-                    <dd className="text-right font-mono-num font-medium text-stone-100">
+                    <dt className="text-slate-400">Catchphrases Archived</dt>
+                    <dd className="text-right font-mono-num font-semibold text-white tabular-nums">
                       {inspectedLines.length}
                     </dd>
                   </div>
@@ -985,10 +993,10 @@ export function BossGalleryModal({
                 {/* Complete Catchphrase Archive */}
                 {inspectedLines.length > 0 && (
                   <div className="space-y-2.5">
-                    <h4 className="text-xs font-semibold tracking-[0.14em] text-stone-400 uppercase">
+                    <h4 className="text-xs font-bold tracking-[0.12em] text-slate-400 uppercase">
                       Collected Catchphrases
                     </h4>
-                    <div className="max-h-56 space-y-2 overflow-y-auto pr-2">
+                    <div className="max-h-56 divide-y divide-slate-800/75 overflow-y-auto pr-2">
                       {inspectedLines.map((line, i) => (
                         <button
                           key={`${inspectedEntry.id}_line_${i}`}
@@ -998,9 +1006,9 @@ export function BossGalleryModal({
                             setActiveQuotes((prev) => ({ ...prev, [inspectedEntry.id]: line }));
                             onPlayShoutChime();
                           }}
-                          className="w-full rounded-lg border border-stone-800/80 bg-stone-950/60 px-3.5 py-2 text-left text-xs leading-relaxed text-stone-300 transition-colors hover:border-amber-200/40 hover:text-stone-100 cursor-pointer"
+                          className="flex w-full items-baseline gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-xs leading-relaxed text-slate-300 transition-colors hover:bg-slate-900/70 hover:text-white cursor-pointer"
                         >
-                          <span className="mr-2 font-mono-num text-stone-500">
+                          <span className="font-mono-num text-slate-500 tabular-nums shrink-0">
                             {String(i + 1).padStart(2, '0')}
                           </span>
                           <span>{line.text}</span>
@@ -1012,282 +1020,325 @@ export function BossGalleryModal({
               </div>
             </div>
           </div>
+
+          <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+            <div className="flex items-center gap-4 text-xs text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                  B
+                </span>
+                <span>Back to Gallery</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectedId(null)}
+              className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
+            >
+              Done
+            </button>
+          </footer>
+          </>
         ) : (
           <>
-            {/* Filter & Search Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 bg-[#101015] px-6 py-3">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* Split-pane Exhibition Wall */}
+            <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+              {/* Left Category Filter Rail */}
+              <nav
+                aria-label="Boss Gallery Filters"
+                className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+              >
                 {(
                   [
-                    { id: 'all', label: `All (${counts.all})` },
+                    { id: 'all', label: 'All Exhibits', count: counts.all },
                     ...(counts.sprite > 0
-                      ? [{ id: 'sprite' as GalleryFilterId, label: `Sprites (${counts.sprite})` }]
+                      ? [{ id: 'sprite' as GalleryFilterId, label: 'Sprites', count: counts.sprite }]
                       : []),
                     ...(counts.threeD > 0
-                      ? [{ id: '3d' as GalleryFilterId, label: `3D Models (${counts.threeD})` }]
+                      ? [{ id: '3d' as GalleryFilterId, label: '3D Models', count: counts.threeD }]
                       : []),
-                    { id: 'oil', label: `Oil Paintings (${counts.oil})` },
-                    { id: 'creator', label: `Creators (${counts.creator})` },
-                    { id: 'dark_souls', label: `Dark Souls (${counts.dark_souls})` },
-                    { id: 'south_park', label: `South Park (${counts.south_park})` },
-                    { id: 'themed', label: `Themed (${counts.themed})` },
+                    { id: 'oil', label: 'Oil Paintings', count: counts.oil },
+                    { id: 'creator', label: 'Creators', count: counts.creator },
+                    { id: 'dark_souls', label: 'Dark Souls', count: counts.dark_souls },
+                    { id: 'south_park', label: 'South Park', count: counts.south_park },
+                    { id: 'themed', label: 'Themed', count: counts.themed },
                     ...(counts.easter_egg > 0
-                      ? [{ id: 'easter_egg' as GalleryFilterId, label: `Secrets (${counts.easter_egg})` }]
+                      ? [{ id: 'easter_egg' as GalleryFilterId, label: 'Secrets', count: counts.easter_egg }]
                       : []),
-                  ] as { id: GalleryFilterId; label: string }[]
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setFilter(tab.id);
-                      setPage(1);
-                    }}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      filter === tab.id
-                        ? 'border-amber-200/60 bg-amber-200/15 text-amber-100'
-                        : 'border-stone-800 bg-stone-950/70 text-stone-400 hover:border-stone-600 hover:text-stone-200'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+                  ] as { id: GalleryFilterId; label: string; count: number }[]
+                ).map((tab) => {
+                  const isSelected = filter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-gamepad-initial={isSelected ? 'true' : undefined}
+                      onClick={() => {
+                        setFilter(tab.id);
+                        setPage(1);
+                      }}
+                      className={`relative flex shrink-0 md:w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-slate-900/95 text-white'
+                          : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                      }`}
+                    >
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#38bdf8]"
+                        />
+                      )}
+                      <span className="truncate md:pl-1">{tab.label}</span>
+                      <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
 
-              <div className="relative min-w-[200px] flex-1 max-w-xs">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search exhibited bosses..."
-                  className="h-9 w-full rounded-lg border border-stone-800 bg-stone-950 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-200/60 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Museum Exhibition Wall */}
-            <div ref={wallScrollRef} className="flex-1 overflow-y-auto px-6 py-6">
-              {unlockedEntries.length === 0 ? (
-                <div className="mx-auto max-w-4xl py-8 text-center">
-                  <h3 className="font-display text-3xl font-bold text-stone-100">
-                    The Hall Awaits Its First Exhibit
-                  </h3>
-                  <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-stone-400">
-                    Defeat any boss in Survival, Story, Roguelike, Dark Souls, South Park,
-                    Mega &amp; Sonic, Vampire Survivors, or any Themed Universe to unveil its
-                    framed portrait, theme soundtrack, and catchphrase plaque.
-                  </p>
-                  <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-                    {[1, 2, 3, 4].map((slot) => (
-                      <div
-                        key={slot}
-                        className="rounded-lg border border-stone-800/80 bg-[#141418] p-3"
-                      >
-                        <div className="flex aspect-[3/4] items-center justify-center border border-stone-800 bg-stone-950/90 text-stone-700">
-                          <span className="font-display text-3xl font-bold tracking-widest">
-                            ?
-                          </span>
-                        </div>
-                        <div className="mt-2.5 text-center text-xs text-stone-500 tabular-nums">
-                          Reserved Pedestal · {String(slot).padStart(3, '0')}
-                        </div>
-                      </div>
-                    ))}
+              {/* Right Content Pane: Search + Portrait Grid */}
+              <main className="flex-1 flex flex-col min-w-0 min-h-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3.5 shrink-0">
+                  <div className="relative flex-1 min-w-[200px] max-w-md">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        setPage(1);
+                      }}
+                      placeholder="Search exhibited bosses..."
+                      className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+                    />
                   </div>
+                  <span className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0">
+                    {filteredEntries.length} {filteredEntries.length === 1 ? 'exhibit' : 'exhibits'}
+                  </span>
                 </div>
-              ) : filteredEntries.length === 0 ? (
-                <div className="py-16 text-center text-sm text-stone-400">
-                  No exhibited bosses match the current filter.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {paginatedEntries.items.map((entry) => {
-                    const painting = getBossPortraitPainting(entry.id);
-                    const hasSprite = hasBespokeBossSprite(entry.id);
-                    const has3D = matchFinale3DBossId(entry.id, entry.name) !== null;
-                    const rec = compendium.defeated[entry.id];
-                    const isPlaying = playingBossId === entry.id;
-                    const quote = activeQuotes[entry.id];
-                    const linesCount = getBossAvatarShoutLines(entry.id).length;
 
-                    return (
-                      <article
-                        key={entry.id}
-                        className={`flex flex-col rounded-lg border bg-[#141316] p-3 transition-colors ${
-                          isPlaying
-                            ? 'border-amber-200/70'
-                            : has3D
-                              ? 'border-sky-400/35 hover:border-sky-300/65'
-                              : hasSprite
-                                ? 'border-emerald-400/30 hover:border-emerald-300/60'
-                                : painting
-                                  ? 'border-amber-200/25 hover:border-amber-200/50'
-                                  : 'border-stone-800/90 hover:border-stone-600'
-                        }`}
-                      >
-                        {/* Matted Picture Frame (click to inspect in full Detail View) */}
-                        <div className="group relative w-full">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectedId(entry.id);
-                              setInspectMode(hasSprite ? 'sprite' : 'asset');
-                              setInspectPose('idle');
-                              setSpriteBack(false);
-                              setSpriteShiny(false);
-                              setComparePairId('');
-                              setExportState('idle');
-                            }}
-                            title={`Inspect ${entry.name} ${hasSprite ? 'bespoke sprite' : 'in-game boss asset'}`}
-                            className="relative block w-full overflow-hidden border border-stone-700/80 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 cursor-pointer"
+                {/* Exhibition Wall */}
+                <div ref={wallScrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+                  {unlockedEntries.length === 0 ? (
+                    <div className="mx-auto max-w-4xl py-8 text-center">
+                      <h3 className="font-display text-3xl font-extrabold text-white">
+                        The Hall Awaits Its First Exhibit
+                      </h3>
+                      <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-400">
+                        Defeat any boss in Survival, Story, Roguelike, Dark Souls, South Park,
+                        Mega &amp; Sonic, Vampire Survivors, or any Themed Universe to unveil its
+                        framed portrait, theme soundtrack, and catchphrase plaque.
+                      </p>
+                      <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                        {[1, 2, 3, 4].map((slot) => (
+                          <div
+                            key={slot}
+                            className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-3"
                           >
-                            <BossGalleryPortrait
-                              entry={entry}
-                              displayMode={hasSprite ? 'sprite' : 'asset'}
-                            />
-                            {quote && (
-                              <div className="absolute inset-x-1 bottom-1 border-t border-amber-200/35 bg-black/88 px-3 py-2.5 backdrop-blur-xs">
-                                <p
-                                  className="line-clamp-3 text-xs italic leading-snug"
-                                  style={{ color: quote.accentHex }}
-                                >
-                                  {quote.text}
-                                </p>
-                              </div>
-                            )}
-                          </button>
-                          {(has3D || hasSprite) && (
-                            <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
-                              {hasSprite && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setInspectedId(entry.id);
-                                    setInspectMode('sprite');
-                                    setInspectPose('idle');
-                                    setSpriteBack(false);
-                                    setSpriteShiny(false);
-                                    setComparePairId('');
-                                    setExportState('idle');
-                                  }}
-                                  title={`Inspect ${entry.name} bespoke pixel sprite`}
-                                  className="flex items-center gap-1 rounded border border-emerald-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-200 uppercase hover:bg-emerald-900/80 cursor-pointer"
-                                >
-                                  <Sparkles className="h-3 w-3" />
-                                  Sprite
-                                </button>
-                              )}
-                              {has3D && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setInspectedId(entry.id);
-                                    setInspectMode('3d');
-                                    setInspectPose('idle');
-                                    setComparePairId('');
-                                    setExportState('idle');
-                                  }}
-                                  title={`Inspect ${entry.name} 3D / .GLB model`}
-                                  className="flex items-center gap-1 rounded border border-sky-300/50 bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"
-                                >
-                                  <Box className="h-3 w-3" />
-                                  3D
-                                </button>
+                            <div className="flex aspect-[3/4] items-center justify-center rounded-lg border border-slate-800 bg-black/80 text-slate-700">
+                              <span className="font-display text-3xl font-bold tracking-widest">
+                                ?
+                              </span>
+                            </div>
+                            <div className="mt-2.5 text-center font-mono-num text-xs text-slate-500 tabular-nums">
+                              Reserved · {String(slot).padStart(3, '0')}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : filteredEntries.length === 0 ? (
+                    <div className="py-16 text-center text-sm text-slate-400">
+                      No exhibited bosses match the current filter.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {paginatedEntries.items.map((entry) => {
+                        const painting = getBossPortraitPainting(entry.id);
+                        const hasSprite = hasBespokeBossSprite(entry.id);
+                        const has3D = matchFinale3DBossId(entry.id, entry.name) !== null;
+                        const rec = compendium.defeated[entry.id];
+                        const isPlaying = playingBossId === entry.id;
+                        const quote = activeQuotes[entry.id];
+                        const linesCount = getBossAvatarShoutLines(entry.id).length;
+
+                        return (
+                          <article
+                            key={entry.id}
+                            className={`flex flex-col rounded-xl border bg-[#0d1017] p-3 transition-colors ${
+                              isPlaying
+                                ? 'border-amber-400/70'
+                                : has3D
+                                  ? 'border-sky-400/40 hover:border-sky-300/70'
+                                  : hasSprite
+                                    ? 'border-emerald-400/35 hover:border-emerald-300/65'
+                                    : painting
+                                      ? 'border-amber-300/30 hover:border-amber-300/60'
+                                      : 'border-slate-800/90 hover:border-slate-600'
+                            }`}
+                          >
+                            {/* Framed Portrait (click to inspect in full Detail View) */}
+                            <div className="group relative w-full">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectedId(entry.id);
+                                  setInspectMode(hasSprite ? 'sprite' : 'asset');
+                                  setInspectPose('idle');
+                                  setSpriteBack(false);
+                                  setSpriteShiny(false);
+                                  setComparePairId('');
+                                  setExportState('idle');
+                                }}
+                                title={`Inspect ${entry.name} ${hasSprite ? 'bespoke sprite' : 'in-game boss asset'}`}
+                                className="relative block w-full overflow-hidden rounded-lg border border-slate-800/90 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 cursor-pointer"
+                              >
+                                <BossGalleryPortrait
+                                  entry={entry}
+                                  displayMode={hasSprite ? 'sprite' : 'asset'}
+                                />
+                                {quote && (
+                                  <div className="absolute inset-x-1 bottom-1 rounded-b border-t border-slate-700/80 bg-black/88 px-3 py-2.5 backdrop-blur-xs">
+                                    <p
+                                      className="line-clamp-3 text-xs italic leading-snug"
+                                      style={{ color: quote.accentHex }}
+                                    >
+                                      {quote.text}
+                                    </p>
+                                  </div>
+                                )}
+                              </button>
+                              {(has3D || hasSprite) && (
+                                <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
+                                  {hasSprite && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInspectedId(entry.id);
+                                        setInspectMode('sprite');
+                                        setInspectPose('idle');
+                                        setSpriteBack(false);
+                                        setSpriteShiny(false);
+                                        setComparePairId('');
+                                        setExportState('idle');
+                                      }}
+                                      title={`Inspect ${entry.name} bespoke pixel sprite`}
+                                      className="flex items-center gap-1 rounded-full border border-emerald-400/50 bg-black/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-200 uppercase hover:bg-emerald-900/80 cursor-pointer"
+                                    >
+                                      <Sparkles className="h-2.5 w-2.5" />
+                                      <span>Sprite</span>
+                                    </button>
+                                  )}
+                                  {has3D && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInspectedId(entry.id);
+                                        setInspectMode('3d');
+                                        setInspectPose('idle');
+                                        setComparePairId('');
+                                        setExportState('idle');
+                                      }}
+                                      title={`Inspect ${entry.name} 3D / .GLB model`}
+                                      className="flex items-center gap-1 rounded-full border border-sky-400/50 bg-black/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"
+                                    >
+                                      <Box className="h-2.5 w-2.5" />
+                                      <span>3D</span>
+                                    </button>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          )}
-                        </div>
 
-                        {/* Curatorial Brass Plaque Caption */}
-                        <div className="mt-3 flex flex-1 flex-col">
-                          <div className="flex items-center gap-1.5 text-[11px] tracking-wide text-stone-400 tabular-nums">
-                            <span>{getBossAccessionNumber(entry)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {hasSprite
-                                ? painting
-                                  ? 'Sprite + Oil'
-                                  : 'Bespoke Sprite'
-                                : painting
-                                  ? 'Rig + Oil'
-                                  : 'In-Game Asset'}
-                            </span>
-                            {rec && (
-                              <>
+                            {/* Metadata & Controls */}
+                            <div className="mt-3 flex flex-1 flex-col">
+                              <div className="flex items-center gap-1.5 text-[11px] tracking-wide text-slate-400 font-mono-num tabular-nums truncate">
+                                <span>{getBossAccessionNumber(entry)}</span>
                                 <span aria-hidden="true">·</span>
-                                <span>
-                                  {rec.kills} {rec.kills === 1 ? 'Defeat' : 'Defeats'}
+                                <span className="font-sans">
+                                  {hasSprite
+                                    ? painting
+                                      ? 'Sprite + Oil'
+                                      : 'Bespoke Sprite'
+                                    : painting
+                                      ? 'Rig + Oil'
+                                      : 'In-Game Asset'}
                                 </span>
-                              </>
-                            )}
-                          </div>
+                                {rec && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-sans">
+                                      {rec.kills} {rec.kills === 1 ? 'Defeat' : 'Defeats'}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
 
-                          <h3 className="mt-1 font-display text-xl font-bold leading-tight text-stone-50 truncate">
-                            {entry.name}
-                          </h3>
-                          <p className="mt-0.5 text-xs text-stone-400 truncate">
-                            {entry.subtitle}
-                          </p>
+                              <h3 className="mt-1 font-display text-lg sm:text-xl font-bold leading-tight text-white truncate">
+                                {entry.name}
+                              </h3>
+                              <p className="mt-0.5 text-xs text-slate-400 truncate">
+                                {entry.subtitle}
+                              </p>
 
-                          {/* Plaque Controls: Play Boss Theme & Exclamation Catchphrase Button */}
-                          <div className="mt-3.5 flex items-center gap-2 pt-3 border-t border-stone-800/80">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isPlaying ? onStopBossTheme() : onPlayBossTheme(entry)
-                              }
-                              aria-label={
-                                isPlaying
-                                  ? `Stop theme music for ${entry.name}`
-                                  : `Play theme music for ${entry.name}`
-                              }
-                              className={`flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                isPlaying
-                                  ? 'border-amber-200/70 bg-amber-200/20 text-amber-100 hover:bg-amber-200/30'
-                                  : 'border-stone-700 bg-stone-900 text-stone-200 hover:border-amber-200/50 hover:text-amber-100'
-                              }`}
-                            >
-                              {isPlaying ? (
-                                <>
-                                  <Square className="h-3 w-3 shrink-0 fill-current" />
-                                  <span>Stop</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                                  <span>Theme</span>
-                                </>
-                              )}
-                            </button>
+                              <div className="mt-3.5 flex items-center gap-2 border-t border-slate-800/80 pt-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    isPlaying ? onStopBossTheme() : onPlayBossTheme(entry)
+                                  }
+                                  aria-label={
+                                    isPlaying
+                                      ? `Stop theme music for ${entry.name}`
+                                      : `Play theme music for ${entry.name}`
+                                  }
+                                  className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                    isPlaying
+                                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                                      : 'border-slate-700/90 bg-slate-900 text-slate-200 hover:border-sky-400/60 hover:text-sky-200'
+                                  }`}
+                                >
+                                  {isPlaying ? (
+                                    <>
+                                      <Square className="h-3 w-3 shrink-0 fill-current" />
+                                      <span>Stop</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
+                                      <span>Theme</span>
+                                    </>
+                                  )}
+                                </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleTriggerCatchphrase(entry)}
-                              disabled={linesCount === 0}
-                              title={
-                                linesCount > 0
-                                  ? `Play catchphrase (${linesCount} available)`
-                                  : 'No catchphrases recorded'
-                              }
-                              aria-label={`Trigger catchphrase for ${entry.name}`}
-                              className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 font-mono text-base font-bold text-amber-200 transition-colors hover:border-amber-200/70 hover:bg-amber-200/15 disabled:opacity-40 cursor-pointer"
-                            >
-                              !
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
+                                <button
+                                  type="button"
+                                  onClick={() => handleTriggerCatchphrase(entry)}
+                                  disabled={linesCount === 0}
+                                  title={
+                                    linesCount > 0
+                                      ? `Play catchphrase (${linesCount} available)`
+                                      : 'No catchphrases recorded'
+                                  }
+                                  aria-label={`Trigger catchphrase for ${entry.name}`}
+                                  className="flex h-9 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 font-mono-num text-sm font-bold text-amber-300 transition-colors hover:border-amber-400/70 hover:bg-amber-500/15 disabled:opacity-40 cursor-pointer"
+                                >
+                                  !
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
+              </main>
             </div>
 
-            {unlockedEntries.length > 0 && (
+            {unlockedEntries.length > 0 ? (
               <BossPaginationBar
                 page={paginatedEntries.page}
                 totalPages={paginatedEntries.totalPages}
@@ -1295,9 +1346,43 @@ export function BossGalleryModal({
                 startIndex={paginatedEntries.startIndex}
                 endIndex={paginatedEntries.endIndex}
                 onPageChange={handlePageChange}
-                tone="museum"
+                tone="switch"
                 itemLabel="exhibits"
+                footerLeft={
+                  <div className="hidden lg:flex items-center gap-3.5 text-xs text-slate-400 shrink-0">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                        A
+                      </span>
+                      <span>Inspect</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                        B
+                      </span>
+                      <span>Back</span>
+                    </span>
+                  </div>
+                }
               />
+            ) : (
+              <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+                <div className="flex items-center gap-4 text-xs text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      B
+                    </span>
+                    <span>Back</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
+                >
+                  Done
+                </button>
+              </footer>
             )}
           </>
         )}

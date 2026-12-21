@@ -187,7 +187,7 @@ function ModeRecordCard({
   actionLabel?: string;
 }) {
   return (
-    <div className="sv-surface-card relative rounded-xl border border-slate-700/70 bg-slate-900/75 overflow-hidden flex flex-col">
+    <div className="relative rounded-xl border border-slate-800/90 bg-[#0d1017] overflow-hidden flex flex-col">
       <div className={`h-0.5 w-full ${accentBarClass}`} aria-hidden="true" />
       <div className="p-4 flex-1 flex flex-col gap-3">
         <div className="flex items-start justify-between gap-2">
@@ -201,7 +201,7 @@ function ModeRecordCard({
             <button
               type="button"
               onClick={onOpen}
-              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-sky-200 transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>{actionLabel ?? 'Runs'}</span>
               <ArrowRight className="w-3 h-3" />
@@ -209,17 +209,17 @@ function ModeRecordCard({
           )}
         </div>
 
-        <div className="sv-surface-inset rounded-lg bg-slate-950/65 border border-slate-800/80 px-3 py-2 flex items-baseline justify-between gap-2">
+        <div className="border-y border-slate-800/80 py-2 flex items-baseline justify-between gap-2">
           <span className="text-[11px] font-medium text-slate-400">{primaryLabel}</span>
-          <span className={`font-mono-num text-xl font-extrabold leading-none ${accentClass}`}>
+          <span className={`font-mono-num text-xl font-extrabold leading-none tabular-nums ${accentClass}`}>
             {primaryValue}
           </span>
         </div>
 
         {typeof progressPct === 'number' && (
-          <div className="sv-bar-track h-1.5 w-full rounded-full bg-slate-950 border border-slate-800/90 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
             <div
-              className={`sv-bar-fill h-full transition-[width] duration-200 ${accentBarClass}`}
+              className={`h-full transition-[width] duration-200 ${accentBarClass}`}
               style={{ width: `${Math.max(0, Math.min(100, progressPct))}%` }}
             />
           </div>
@@ -230,7 +230,7 @@ function ModeRecordCard({
             <div key={row.label} className="flex items-baseline justify-between gap-2 min-w-0">
               <span className="text-slate-400 truncate">{row.label}</span>
               <span
-                className={`font-mono-num font-semibold shrink-0 ${row.accent ?? 'text-slate-100'}`}
+                className={`font-mono-num font-semibold shrink-0 tabular-nums ${row.accent ?? 'text-slate-100'}`}
               >
                 {row.value}
               </span>
@@ -254,11 +254,11 @@ function FocusedStatTile({
   valueClass?: string;
 }) {
   return (
-    <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/75 px-4 py-3 flex flex-col gap-1">
+    <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] px-4 py-3 flex flex-col gap-1">
       <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
         {label}
       </span>
-      <span className={`font-mono-num text-xl font-extrabold leading-tight ${valueClass}`}>
+      <span className={`font-mono-num text-xl font-extrabold leading-tight tabular-nums ${valueClass}`}>
         {value}
       </span>
       {sublabel && <span className="text-[11px] text-slate-400 truncate">{sublabel}</span>}
@@ -611,37 +611,43 @@ export function LeaderboardModal({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/78 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Leaderboards and Records"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="sv-surface-glass sv-panel-enter w-full max-w-5xl max-h-[92vh] flex flex-col bg-[#0b0f18]/96 border border-slate-700/85 rounded-2xl shadow-2xl overflow-hidden text-slate-100">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-800/90 bg-slate-950/65">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="sv-surface-card w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-amber-300 shrink-0">
-              <Trophy className="w-5 h-5" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-amber-300">
+              <Trophy className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-none">
-                Leaderboards &amp; Local Records
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
+                Leaderboards &amp; Records
               </h2>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="mt-1 text-xs text-slate-400 truncate">
                 Personal bests across every mode · Global rankings &amp; local run archive
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="sv-surface-inset flex items-center p-1 bg-slate-950/85 border border-slate-800 rounded-xl">
+            <div className="flex items-center rounded-full border border-slate-800 bg-[#090b10] p-1">
               <button
                 type="button"
                 onClick={() => setSourceTab('local')}
-                className={`sv-btn-bevel px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   sourceTab === 'local'
-                    ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    ? 'bg-slate-800 text-sky-200'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <HardDrive className="w-3.5 h-3.5" />
+                <HardDrive className="h-3.5 w-3.5" />
                 <span>Local ({localRuns.length})</span>
               </button>
               <button
@@ -652,13 +658,13 @@ export function LeaderboardModal({
                   }
                   setSourceTab('global');
                 }}
-                className={`sv-btn-bevel px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   sourceTab === 'global'
-                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    ? 'bg-slate-800 text-amber-200'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Trophy className="w-3.5 h-3.5" />
+                <Trophy className="h-3.5 w-3.5" />
                 <span>Global</span>
               </button>
             </div>
@@ -666,216 +672,236 @@ export function LeaderboardModal({
               type="button"
               onClick={onClose}
               aria-label="Close Leaderboards"
-              className="sv-btn-bevel h-10 w-10 flex items-center justify-center rounded-xl bg-slate-900 border border-slate-700/80 hover:border-slate-500 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              title="Close (Esc / B)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Account & Sync Bar */}
-        <div className="px-6 py-3 bg-slate-950/45 border-b border-slate-800/80 space-y-2.5">
-          {isSignedIn && profile ? (
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                {editingName ? (
-                  <form onSubmit={handleSaveNickname} className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={nicknameInput}
-                      onChange={(e) => setNicknameInput(e.target.value)}
-                      maxLength={20}
-                      placeholder="Callsign (2–20 chars)"
-                      className="sv-surface-inset h-8 px-3 rounded-lg bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs font-medium text-white w-44"
-                    />
-                    <button
-                      type="submit"
-                      disabled={savingName}
-                      className="sv-btn-bevel h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Save</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingName(false);
-                        setNicknameInput(profile.nickname);
-                        setNameError(null);
-                      }}
-                      className="sv-btn-bevel h-8 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Callsign</span>
-                    <span className="text-sm font-bold text-white">{profile.nickname}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNameError(null);
-                        setEditingName(true);
-                      }}
-                      className="sv-btn-bevel h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-700/80 hover:border-slate-500 text-xs text-slate-300 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      <span>Edit</span>
-                    </button>
-                  </div>
-                )}
-
-                {nameError && <span className="text-xs text-rose-400">{nameError}</span>}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-num text-slate-300">
-                <span>Kills {profile.lifetimeKills.toLocaleString()}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span>Combo {profile.bestCombo}x</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span>Survival {formatTime(profile.survivalBestTime)}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span>Story {profile.storyBestStage}</span>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <span>Rogue {profile.roguelikeBestStage}</span>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="sv-btn-bevel ml-1 h-7 px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-sans text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
-                >
-                  <LogOut className="w-3 h-3" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {globalDbOnline
-                  ? 'Sign in with Google to sync your callsign and submit pending local runs to global leaderboards.'
-                  : 'All runs and mode milestones are saved locally on this device. Sign in whenever online leaderboards are configured to upload eligible scores.'}
-              </p>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={onSignIn}
-                className="sv-btn-bevel h-9 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{authBusy ? 'Signing In...' : 'Sign In with Google'}</span>
-              </button>
-            </div>
-          )}
-
-          {(pendingRuns.length > 0 || !globalDbOnline || syncError) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/75 text-xs">
-              <div className="flex items-center gap-2 text-slate-300">
-                {!globalDbOnline ? (
-                  <>
-                    <CloudOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      Global leaderboard offline — browsing local device records.
-                      {pendingRuns.length > 0 && (
-                        <strong className="ml-1.5 text-amber-300 font-mono-num">
-                          {pendingRuns.length} run{pendingRuns.length === 1 ? '' : 's'} queued.
-                        </strong>
-                      )}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <HardDrive className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <span className="font-mono-num text-amber-300 font-semibold">
-                      {pendingRuns.length} local run{pendingRuns.length === 1 ? '' : 's'} pending upload
-                    </span>
-                  </>
-                )}
-                {syncError && <span className="text-rose-400 ml-1">· {syncError}</span>}
-              </div>
-
-              <div className="flex items-center gap-2">
-                {!globalDbOnline && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSourceTab('global');
-                      setRefreshNonce((n) => n + 1);
-                    }}
-                    className="sv-btn-bevel h-7 px-3 rounded-lg bg-slate-900 border border-slate-700/80 hover:border-slate-500 text-slate-200 font-medium flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Check Online</span>
-                  </button>
-                )}
-                {pendingRuns.length > 0 && isSignedIn && globalDbOnline && (
-                  <button
-                    type="button"
-                    disabled={submittingAll || Boolean(submittingRunId)}
-                    onClick={() => {
-                      onSubmitAllPending();
-                      setTimeout(() => setRefreshNonce((n) => n + 1), 600);
-                    }}
-                    className="sv-btn-bevel h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Upload className="w-3 h-3" />
-                    <span>{submittingAll ? 'Submitting...' : `Submit All (${pendingRuns.length})`}</span>
-                  </button>
-                )}
-                {hasSyncedRuns && (
-                  <button
-                    type="button"
-                    onClick={onClearSyncedRuns}
-                    className="sv-btn-bevel h-7 px-3 rounded-lg bg-slate-900 border border-slate-700/80 hover:border-slate-500 text-slate-300 hover:text-white cursor-pointer"
-                  >
-                    Clear Synced
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Category Segmented Bar (Roomy, Wrapping / Clean) */}
-        <div className="px-6 py-3 border-b border-slate-800/80 bg-slate-950/25">
-          <div className="sv-surface-inset flex flex-wrap gap-1.5 p-1.5 bg-slate-950/75 border border-slate-800/90 rounded-xl">
+        {/* Main Split Pane */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Left Category Rail */}
+          <nav
+            aria-label="Leaderboard Categories"
+            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+          >
             {visibleCategories.map((tab) => {
               const active = category === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
+                  data-gamepad-initial={active ? 'true' : undefined}
                   onClick={() => setCategory(tab.id)}
-                  className={`sv-btn-bevel px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                  className={`relative flex shrink-0 md:w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-slate-800 text-white border border-sky-400/65'
-                      : 'text-slate-400 hover:text-slate-100 border border-transparent hover:bg-slate-900/70'
+                      ? 'bg-slate-900/95 text-white'
+                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                   }`}
                 >
-                  {tab.id === 'overview' && <LayoutGrid className="w-3.5 h-3.5 text-sky-300" />}
-                  {tab.id === 'trophies' && <Trophy className="w-3.5 h-3.5 text-amber-300" />}
-                  <span>{tab.label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full"
+                      style={{ backgroundColor: sourceTab === 'global' ? '#fbbf24' : '#38bdf8' }}
+                    />
+                  )}
+                  <span className="flex items-center gap-2.5 md:pl-1 min-w-0">
+                    {tab.id === 'overview' && (
+                      <LayoutGrid className={`h-4 w-4 shrink-0 ${active ? 'text-sky-300' : 'text-slate-500'}`} />
+                    )}
+                    {tab.id === 'trophies' && (
+                      <Trophy className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-500'}`} />
+                    )}
+                    <span className="truncate">{tab.label}</span>
+                  </span>
                 </button>
               );
             })}
-          </div>
-        </div>
+          </nav>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-          {sourceTab === 'global' ? (
+          {/* Right Content Stage */}
+          <main className="flex-1 flex flex-col min-w-0 min-h-0">
+            {/* Compact Hairline Account & Sync Strip */}
+            <div className="border-b border-slate-800/80 bg-[#0d1017]/55 px-5 sm:px-7 py-3 space-y-2.5 shrink-0">
+              {isSignedIn && profile ? (
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {editingName ? (
+                      <form onSubmit={handleSaveNickname} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={nicknameInput}
+                          onChange={(e) => setNicknameInput(e.target.value)}
+                          maxLength={20}
+                          placeholder="Callsign (2–20 chars)"
+                          className="h-8 w-44 rounded-full border border-slate-700 bg-[#090b10] px-3 text-xs font-medium text-white focus:border-sky-400 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingName}
+                          className="inline-flex h-8 items-center gap-1 rounded-full bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer disabled:opacity-60"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Save</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingName(false);
+                            setNicknameInput(profile.nickname);
+                            setNameError(null);
+                          }}
+                          className="h-8 rounded-full border border-slate-700 bg-slate-900 px-3 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-400">Callsign</span>
+                        <span className="text-sm font-bold text-white">{profile.nickname}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNameError(null);
+                            setEditingName(true);
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-full border border-slate-700/90 bg-slate-900 px-2.5 text-[11px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {nameError && <span className="text-xs text-rose-400">{nameError}</span>}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono-num text-[11px] text-slate-300 tabular-nums">
+                    <span>Kills {profile.lifetimeKills.toLocaleString()}</span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span>Combo {profile.bestCombo}x</span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span>Survival {formatTime(profile.survivalBestTime)}</span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span>Story {profile.storyBestStage}</span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span>Rogue {profile.roguelikeBestStage}</span>
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="ml-1 inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3 font-sans text-[11px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white cursor-pointer"
+                    >
+                      <LogOut className="h-3 w-3" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {globalDbOnline
+                      ? 'Sign in with Google to sync your callsign and submit pending local runs to global leaderboards.'
+                      : 'All runs and mode milestones are saved locally on this device.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={onSignIn}
+                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-sky-500 px-4 text-xs font-bold text-slate-950 transition-colors hover:bg-sky-400 shrink-0 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>{authBusy ? 'Signing In...' : 'Sign In with Google'}</span>
+                  </button>
+                </div>
+              )}
+
+              {(pendingRuns.length > 0 || !globalDbOnline || syncError) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/75 pt-2 text-xs">
+                  <div className="flex items-center gap-2 text-slate-400">
+                    {!globalDbOnline ? (
+                      <>
+                        <CloudOff className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          Global leaderboard offline — browsing local records.
+                          {pendingRuns.length > 0 && (
+                            <span className="ml-1.5 font-mono-num font-semibold text-amber-300 tabular-nums">
+                              {pendingRuns.length} queued
+                            </span>
+                          )}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <HardDrive className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+                        <span className="font-mono-num font-semibold text-amber-300 tabular-nums">
+                          {pendingRuns.length} local {pendingRuns.length === 1 ? 'run' : 'runs'} pending upload
+                        </span>
+                      </>
+                    )}
+                    {syncError && <span className="ml-1 text-rose-400">· {syncError}</span>}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!globalDbOnline && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSourceTab('global');
+                          setRefreshNonce((n) => n + 1);
+                        }}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3 text-[11px] font-semibold text-slate-200 hover:border-slate-500 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>Check Online</span>
+                      </button>
+                    )}
+                    {pendingRuns.length > 0 && isSignedIn && globalDbOnline && (
+                      <button
+                        type="button"
+                        disabled={submittingAll || Boolean(submittingRunId)}
+                        onClick={() => {
+                          onSubmitAllPending();
+                          setTimeout(() => setRefreshNonce((n) => n + 1), 600);
+                        }}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-full bg-emerald-400 px-3 text-[11px] font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-60 cursor-pointer"
+                      >
+                        <Upload className="h-3 w-3" />
+                        <span>{submittingAll ? 'Submitting...' : `Submit All (${pendingRuns.length})`}</span>
+                      </button>
+                    )}
+                    {hasSyncedRuns && (
+                      <button
+                        type="button"
+                        onClick={onClearSyncedRuns}
+                        className="h-7 rounded-full border border-slate-700/90 bg-slate-900 px-3 text-[11px] font-semibold text-slate-300 hover:border-slate-500 hover:text-white cursor-pointer"
+                      >
+                        Clear Synced
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable Content */}
+            <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
+              {sourceTab === 'global' ? (
             loading ? (
               <div className="py-16 text-center text-sm text-slate-400">
                 Loading global leaderboard rankings...
               </div>
             ) : error ? (
-              <div className="sv-surface-card rounded-xl border border-rose-500/30 bg-slate-900/60 py-12 px-6 text-center space-y-3">
+              <div className="rounded-xl border border-rose-500/35 bg-[#0d1017] py-12 px-6 text-center space-y-3">
                 <p className="text-sm text-rose-300">{error}</p>
                 <div className="flex items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setRefreshNonce((n) => n + 1)}
-                    className="sv-btn-bevel px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white cursor-pointer"
+                    className="h-9 rounded-full border border-slate-700 bg-slate-900 px-5 text-xs font-semibold text-white hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
                   >
                     Retry Online
                   </button>
@@ -885,14 +911,14 @@ export function LeaderboardModal({
                       setCategory('overview');
                       setSourceTab('local');
                     }}
-                    className="sv-btn-bevel px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 cursor-pointer"
+                    className="h-9 rounded-full bg-sky-500 px-5 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer"
                   >
                     View Local Records
                   </button>
                 </div>
               </div>
             ) : !globalDbOnline ? (
-              <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/60 py-12 px-6 text-center space-y-3">
+              <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] py-12 px-6 text-center space-y-3">
                 <p className="text-sm text-slate-300">
                   Online leaderboard database is not configured on this server yet.
                 </p>
@@ -902,17 +928,17 @@ export function LeaderboardModal({
                     setCategory('overview');
                     setSourceTab('local');
                   }}
-                  className="sv-btn-bevel px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 cursor-pointer"
+                  className="h-9 rounded-full bg-sky-500 px-5 text-xs font-bold text-slate-950 hover:bg-sky-400 cursor-pointer"
                 >
                   Open Local Device Records ({localRuns.length})
                 </button>
               </div>
             ) : entries.length === 0 ? (
-              <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/50 py-14 text-center text-sm text-slate-400">
+              <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] py-14 text-center text-sm text-slate-400">
                 No verified entries yet in this category. Finish a run while signed in to claim Rank #1.
               </div>
             ) : (
-              <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/60 overflow-x-auto">
+              <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[600px]">
                   <thead>
                     <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -976,9 +1002,9 @@ export function LeaderboardModal({
                               {entry.cheatsEnabled && (
                                 <span
                                   title="Cheats were enabled during this run"
-                                  className="font-mono-num text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300"
+                                  className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-amber-300"
                                 >
-                                  Cheat
+                                  · Cheat
                                 </span>
                               )}
                             </span>
@@ -1073,60 +1099,60 @@ export function LeaderboardModal({
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/75 p-4 flex flex-col justify-between gap-2">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
                       <span>Lifetime Kills</span>
                       <Swords className="w-4 h-4 text-sky-300" />
                     </div>
-                    <div className="font-mono-num text-2xl font-extrabold text-white">
+                    <div className="font-mono-num text-2xl font-extrabold text-white tabular-nums">
                       {localRecords.lifetimeKills.toLocaleString()}
                     </div>
                     <div className="text-xs text-slate-400">
                       Best Combo{' '}
-                      <span className="font-mono-num font-semibold text-amber-300">
+                      <span className="font-mono-num font-semibold text-amber-300 tabular-nums">
                         {localRecords.bestCombo}x
                       </span>
                     </div>
                   </div>
 
-                  <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/75 p-4 flex flex-col justify-between gap-2">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
                       <span>Boss Vault</span>
                       <Skull className="w-4 h-4 text-rose-300" />
                     </div>
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-mono-num text-2xl font-extrabold text-white">
+                      <span className="font-mono-num text-2xl font-extrabold text-white tabular-nums">
                         {crossModeSnapshots.unlockedBosses}
                         <span className="text-sm font-semibold text-slate-400">
                           /{crossModeSnapshots.totalBosses}
                         </span>
                       </span>
-                      <span className="font-mono-num text-xs font-bold text-rose-300">
+                      <span className="font-mono-num text-xs font-bold text-rose-300 tabular-nums">
                         {bossVaultPct}%
                       </span>
                     </div>
                     <div className="space-y-1.5">
-                      <div className="sv-bar-track h-1.5 w-full rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
                         <div
-                          className="sv-bar-fill h-full bg-rose-400"
+                          className="h-full bg-rose-400"
                           style={{ width: `${bossVaultPct}%` }}
                         />
                       </div>
                       <div className="text-xs text-slate-400">
                         Total Boss Kills{' '}
-                        <span className="font-mono-num font-semibold text-slate-200">
+                        <span className="font-mono-num font-semibold text-slate-200 tabular-nums">
                           {crossModeSnapshots.totalBossKills.toLocaleString()}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/75 p-4 flex flex-col justify-between gap-2">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
                       <span>Daily Point Bank</span>
                       <Sparkles className="w-4 h-4 text-amber-300" />
                     </div>
-                    <div className="font-mono-num text-2xl font-extrabold text-amber-300">
+                    <div className="font-mono-num text-2xl font-extrabold text-amber-300 tabular-nums">
                       {crossModeSnapshots.dailyPoints.toLocaleString()}
                       <span className="text-xs font-sans font-semibold text-slate-400 ml-1">
                         PTS
@@ -1134,18 +1160,18 @@ export function LeaderboardModal({
                     </div>
                     <div className="text-xs text-slate-400">
                       Today{' '}
-                      <span className="font-mono-num font-semibold text-emerald-300">
+                      <span className="font-mono-num font-semibold text-emerald-300 tabular-nums">
                         {crossModeSnapshots.dailyDoneToday}/{crossModeSnapshots.dailyTotalToday}
                       </span>
                       <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
                       Total{' '}
-                      <span className="font-mono-num text-slate-200">
+                      <span className="font-mono-num text-slate-200 tabular-nums">
                         {crossModeSnapshots.dailyLifetimePoints.toLocaleString()}
                       </span>
                     </div>
                   </div>
 
-                  <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/75 p-4 flex flex-col justify-between gap-2">
+                  <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 flex flex-col justify-between gap-2">
                     <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
                       <span>Saved Local Runs</span>
                       <Crown className="w-4 h-4 text-emerald-300" />
@@ -1381,10 +1407,10 @@ export function LeaderboardModal({
                       <button
                         type="button"
                         onClick={() => setMegaSonicDiffFilter('all')}
-                        className={`sv-btn-bevel px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                        className={`rounded-full border px-3.5 py-1 text-xs font-semibold cursor-pointer transition-colors ${
                           megaSonicDiffFilter === 'all'
-                            ? 'bg-slate-800 text-white border-sky-400'
-                            : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                            ? 'border-sky-400/70 bg-sky-500/15 text-sky-100'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                         }`}
                       >
                         All ({megaSonicAllRuns.length})
@@ -1396,10 +1422,10 @@ export function LeaderboardModal({
                             key={stat.diff.id}
                             type="button"
                             onClick={() => setMegaSonicDiffFilter(stat.diff.id)}
-                            className={`sv-btn-bevel px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                            className={`rounded-full border px-3.5 py-1 text-xs font-semibold cursor-pointer transition-colors ${
                               active
                                 ? 'bg-slate-800 text-white'
-                                : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                                : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                             }`}
                             style={
                               active
@@ -1422,10 +1448,10 @@ export function LeaderboardModal({
                           key={stat.diff.id}
                           type="button"
                           onClick={() => setMegaSonicDiffFilter(active ? 'all' : stat.diff.id)}
-                          className={`sv-surface-card text-left rounded-xl border p-3.5 transition-colors cursor-pointer overflow-hidden relative ${
+                          className={`relative overflow-hidden rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                             active
-                              ? 'bg-slate-800/85'
-                              : 'bg-slate-900/70 border-slate-700/70 hover:border-slate-500'
+                              ? 'bg-slate-900/95'
+                              : 'border-slate-800/90 bg-[#0d1017] hover:border-slate-600'
                           }`}
                           style={active ? { borderColor: stat.diff.accentHex } : undefined}
                         >
@@ -1627,10 +1653,10 @@ export function LeaderboardModal({
                       <button
                         type="button"
                         onClick={() => setThemedFilter('all')}
-                        className={`sv-btn-bevel px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        className={`rounded-full border px-3.5 py-1 text-xs font-semibold cursor-pointer transition-colors ${
                           themedFilter === 'all'
-                            ? 'bg-slate-800 text-white border-fuchsia-400/70'
-                            : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                            ? 'border-fuchsia-400/70 bg-fuchsia-500/15 text-fuchsia-100'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                         }`}
                       >
                         All ({themedStats.totalCount})
@@ -1638,10 +1664,10 @@ export function LeaderboardModal({
                       <button
                         type="button"
                         onClick={() => setThemedFilter('played')}
-                        className={`sv-btn-bevel px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        className={`rounded-full border px-3.5 py-1 text-xs font-semibold cursor-pointer transition-colors ${
                           themedFilter === 'played'
-                            ? 'bg-slate-800 text-white border-fuchsia-400/70'
-                            : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                            ? 'border-fuchsia-400/70 bg-fuchsia-500/15 text-fuchsia-100'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                         }`}
                       >
                         Played ({themedStats.playedCount})
@@ -1650,7 +1676,7 @@ export function LeaderboardModal({
                   </div>
 
                   {visibleThemedItems.length === 0 ? (
-                    <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/50 py-10 text-center text-sm text-slate-400">
+                    <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] py-10 text-center text-sm text-slate-400">
                       No themed universe runs recorded yet. Launch any fandom mode to log your first record!
                     </div>
                   ) : (
@@ -1658,10 +1684,10 @@ export function LeaderboardModal({
                       {visibleThemedItems.map((item) => (
                         <div
                           key={item.universe.id}
-                          className={`sv-surface-card relative rounded-xl border p-3.5 overflow-hidden ${
+                          className={`relative rounded-xl border p-3.5 overflow-hidden ${
                             item.played
-                              ? 'bg-slate-900/80 border-slate-600/80'
-                              : 'bg-slate-950/55 border-slate-800/80 opacity-75'
+                              ? 'border-slate-700/90 bg-[#0d1017]'
+                              : 'border-slate-800/80 bg-[#090b10] opacity-75'
                           }`}
                         >
                           <div
@@ -1704,7 +1730,7 @@ export function LeaderboardModal({
 
               {/* Saved Runs Table */}
               {filteredLocalRuns.length === 0 ? (
-                <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/50 py-12 px-4 text-center space-y-1.5">
+                <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] py-12 px-4 text-center space-y-1.5">
                   <Flame className="w-5 h-5 text-slate-500 mx-auto" />
                   <p className="text-sm text-slate-300">
                     No local runs recorded yet in this category.
@@ -1714,7 +1740,7 @@ export function LeaderboardModal({
                   </p>
                 </div>
               ) : (
-                <div className="sv-surface-card rounded-xl border border-slate-700/70 bg-slate-900/60 overflow-x-auto">
+                <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] overflow-x-auto">
                   <table className="w-full text-left border-collapse min-w-[640px]">
                     <thead>
                       <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1806,9 +1832,9 @@ export function LeaderboardModal({
                                 {entry.cheatsEnabled && (
                                   <span
                                     title="Cheats were enabled during this run"
-                                    className="font-mono-num text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300"
+                                    className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-amber-300"
                                   >
-                                    Cheat
+                                    · Cheat
                                   </span>
                                 )}
                               </span>
@@ -1930,7 +1956,7 @@ export function LeaderboardModal({
                                       onSubmitLocalRun(entry.id);
                                       setTimeout(() => setRefreshNonce((n) => n + 1), 600);
                                     }}
-                                    className="sv-btn-bevel px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/50 hover:bg-sky-500 hover:text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed text-sky-300 text-xs font-semibold transition-colors cursor-pointer"
+                                    className="rounded-full border border-sky-400/55 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                                   >
                                     {isSubmittingThis ? 'Sending...' : 'Submit'}
                                   </button>
@@ -1955,7 +1981,35 @@ export function LeaderboardModal({
               )}
             </div>
           )}
+            </div>
+          </main>
         </div>
+
+        {/* Switch-style Bottom Console Legend Bar */}
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                A
+              </span>
+              <span>Select</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                B
+              </span>
+              <span>Back</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
+          >
+            Done
+          </button>
+        </footer>
       </div>
     </div>
   );

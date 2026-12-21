@@ -35,12 +35,13 @@ interface ControlsModalProps {
 const TAB_ITEMS: readonly {
   id: KeyBindGroup;
   label: string;
-  shortLabel: string;
+  subtitle: string;
+  icon: typeof Gamepad2;
 }[] = [
-  { id: 'p1', label: 'P1 / Solo', shortLabel: 'P1' },
-  { id: 'p2', label: 'P2 Local', shortLabel: 'P2' },
-  { id: 'function', label: 'Function Keys', shortLabel: 'F-Keys' },
-  { id: 'vectormon', label: 'Vectormon', shortLabel: 'VM' },
+  { id: 'p1', label: 'P1 / Solo', subtitle: 'Primary controls & gamepad profile', icon: Gamepad2 },
+  { id: 'p2', label: 'P2 Local', subtitle: 'Shared keyboard & couch co-op', icon: Users },
+  { id: 'function', label: 'Function Keys', subtitle: 'Quick toggles & system shortcuts', icon: SlidersHorizontal },
+  { id: 'vectormon', label: 'Vectormon', subtitle: 'Overworld & battle actions', icon: Keyboard },
 ];
 
 export function ControlsModal({
@@ -137,6 +138,8 @@ export function ControlsModal({
 
   if (!open) return null;
 
+  const activeMeta = TAB_ITEMS.find((t) => t.id === activeTab) ?? TAB_ITEMS[0];
+
   const handleResetSingle = (id: KeyActionId) => {
     const meta = KEY_ACTION_META.find((m) => m.id === id);
     if (!meta) return;
@@ -158,329 +161,396 @@ export function ControlsModal({
     setStatusMessage({ tone: 'info', text: 'All keybinds restored to defaults.' });
   };
 
+  const handleClose = () => {
+    setCapturingId(null);
+    onClose();
+  };
+
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Controls and Keybinds"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !capturingId) onClose();
+        if (e.target === e.currentTarget && !capturingId) handleClose();
       }}
     >
-      <div className="sv-surface-glass sv-panel-enter w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#0e1118]/95 border border-slate-700/85 p-5 sm:p-6 text-slate-100">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800/90 pb-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/45 flex items-center justify-center text-cyan-300 shrink-0">
-              <Keyboard className="w-5 h-5" />
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
+        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
+              <Keyboard className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="font-display text-2xl font-extrabold text-white leading-tight">
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
                 Controls &amp; Keybinds
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="mt-1 text-xs text-slate-400 truncate font-mono-num">
                 {customCount === 0
-                  ? 'Default layout · Click any keycap below to remap'
+                  ? 'Default layout · Click any keycap to remap'
                   : `${customCount} custom ${customCount === 1 ? 'key' : 'keys'} saved · Click any keycap to remap`}
               </p>
             </div>
           </div>
+
           <button
             type="button"
-            onClick={() => {
-              setCapturingId(null);
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label="Close Controls Menu"
-            className="sv-btn-bevel w-9 h-9 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+            title="Close (Esc / B)"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Category Tabs */}
-        <div className="mt-4 grid grid-cols-4 gap-1.5 shrink-0">
-          {TAB_ITEMS.map((tab) => {
-            const isSelected = activeTab === tab.id;
-            const tabCustomCount = KEY_ACTION_META.filter(
-              (m) => m.group === tab.id && bindings[m.id] !== DEFAULT_KEY_BINDINGS[m.id],
-            ).length;
-            const TabIcon =
-              tab.id === 'p1'
-                ? Gamepad2
-                : tab.id === 'p2'
-                  ? Users
-                  : tab.id === 'function'
-                    ? SlidersHorizontal
-                    : Keyboard;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setCapturingId(null);
-                }}
-                className={`sv-btn-bevel h-10 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                  isSelected
-                    ? 'bg-cyan-500/20 border-cyan-400/80 text-cyan-200'
-                    : 'bg-slate-900/90 border-slate-800 hover:border-slate-600 text-slate-300'
-                }`}
-              >
-                <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline truncate">{tab.label}</span>
-                <span className="sm:hidden truncate">{tab.shortLabel}</span>
-                {tabCustomCount > 0 && (
-                  <span className="font-mono-num text-[10px] px-1 rounded bg-amber-500/25 border border-amber-400/50 text-amber-200">
-                    {tabCustomCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {/* Main Split Pane */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Left Category Rail */}
+          <nav
+            aria-label="Control Categories"
+            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+          >
+            {TAB_ITEMS.map((tab) => {
+              const TabIcon = tab.icon;
+              const isSelected = activeTab === tab.id;
+              const tabCustomCount = KEY_ACTION_META.filter(
+                (m) => m.group === tab.id && bindings[m.id] !== DEFAULT_KEY_BINDINGS[m.id],
+              ).length;
 
-        {/* Scrollable Keybind List */}
-        <div className="mt-4 flex-1 min-h-0 overflow-y-auto pr-1 space-y-2">
-          {tabActions.map((meta) => {
-            const currentCode = bindings[meta.id];
-            const isCustom = currentCode !== meta.defaultCode;
-            const isCapturing = capturingId === meta.id;
-            const altLabels = (meta.defaultAlts ?? [])
-              .filter((alt) => alt !== currentCode)
-              .map(formatKeyCode);
-
-            return (
-              <div
-                key={meta.id}
-                className={`sv-surface-inset rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                  isCapturing
-                    ? 'bg-cyan-950/35 border-cyan-400/75'
-                    : 'bg-slate-950/75 border-slate-800/90'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-white">{meta.label}</span>
-                    {meta.gamepadHint && (
-                      <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 text-slate-300">
-                        Pad: {meta.gamepadHint}
-                      </span>
-                    )}
-                    {isCustom && (
-                      <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-amber-200">
-                        default: {formatKeyCode(meta.defaultCode)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5 leading-snug">{meta.description}</p>
-                  {altLabels.length > 0 && (
-                    <p className="text-[10px] text-slate-500 mt-0.5 font-mono-num">
-                      Secondary: {altLabels.join(' · ')}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {isCustom && !isCapturing && (
-                    <button
-                      type="button"
-                      onClick={() => handleResetSingle(meta.id)}
-                      title={`Reset ${meta.label} to ${formatKeyCode(meta.defaultCode)}`}
-                      className="sv-btn-bevel w-8 h-9 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400/70 text-slate-400 hover:text-amber-200 flex items-center justify-center cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isCapturing) {
-                        setCapturingId(null);
-                        setStatusMessage(null);
-                      } else {
-                        setCapturingId(meta.id);
-                        setStatusMessage({
-                          tone: 'info',
-                          text: `Press a new key for ${meta.label} (Esc to cancel).`,
-                        });
-                      }
-                    }}
-                    className={`sv-btn-bevel min-w-[96px] h-9 px-3 rounded-lg border font-mono-num text-xs font-bold tracking-wide cursor-pointer ${
-                      isCapturing
-                        ? 'bg-cyan-500/25 border-cyan-300 text-cyan-100 animate-pulse'
-                        : isCustom
-                          ? 'bg-amber-500/15 border-amber-400/75 text-amber-100 hover:bg-amber-500/25'
-                          : 'bg-slate-900 border-slate-600/90 text-slate-100 hover:border-cyan-400/80 hover:text-cyan-200'
-                    }`}
-                  >
-                    {isCapturing ? 'Press key…' : formatKeyCode(currentCode)}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-
-          {activeTab === 'function' && (
-            <div className="pt-2 space-y-2">
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-800/80">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  System &amp; Fixed Shortcuts
-                </span>
-              </div>
-              {SYSTEM_SHORTCUT_REFERENCE.map((item) => (
-                <div
-                  key={item.keys}
-                  className="sv-surface-inset rounded-xl bg-slate-950/55 border border-slate-800/75 px-3.5 py-2.5 flex items-center justify-between gap-3"
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-gamepad-initial={isSelected ? 'true' : undefined}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setCapturingId(null);
+                  }}
+                  className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-slate-900/95 text-white'
+                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-200">{item.label}</div>
-                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                      {item.description}
-                    </p>
-                  </div>
-                  <span className="font-mono-num text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 shrink-0 whitespace-nowrap">
-                    {item.keys}
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-[#38bdf8]"
+                    />
+                  )}
+                  <span className="flex items-center gap-3 min-w-0 md:pl-1">
+                    <TabIcon
+                      className={`h-4 w-4 md:h-5 md:w-5 shrink-0 ${
+                        isSelected ? 'text-sky-300' : 'text-slate-500'
+                      }`}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                        {tab.label}
+                      </span>
+                      <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                        {tab.subtitle}
+                      </span>
+                    </span>
                   </span>
-                </div>
-              ))}
-            </div>
-          )}
+                  {tabCustomCount > 0 && (
+                    <span className="font-mono-num text-[11px] font-semibold text-amber-300 shrink-0 tabular-nums">
+                      {tabCustomCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-          {activeTab === 'p1' && (
-            <div className="pt-2 space-y-2.5">
-              <div className="sv-surface-inset rounded-xl bg-slate-950/55 border border-slate-800/75 px-3.5 py-2.5 text-[11px] text-slate-400 leading-relaxed">
-                <strong className="text-slate-200">Tip:</strong> In Solo play, Arrow keys mirror
-                movement automatically and Left/Right Mouse trigger Light/Heavy attacks. XInput
-                gamepads work plug-and-play alongside keyboard.
+          {/* Right Content Stage */}
+          <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5 sm:py-6">
+            <div className="mx-auto max-w-3xl space-y-5">
+              {/* Section Header */}
+              <div className="border-b border-slate-800/90 pb-3.5">
+                <h3 className="font-display text-2xl sm:text-3xl font-bold leading-none text-white">
+                  {activeMeta.label}
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-slate-400">
+                  {activeMeta.subtitle}
+                </p>
               </div>
 
-              <div className="sv-surface-inset rounded-xl bg-slate-950/65 border border-slate-800/80 p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                    <Gamepad2 className="w-3.5 h-3.5 text-cyan-300" />
-                    Saved Controller Profile
-                  </div>
-                  <select
-                    value={padState.activeProfileId}
-                    onChange={(e) => {
-                      updatePadState({ ...padState, activeProfileId: e.target.value });
-                      setStatusMessage({ tone: 'info', text: 'Controller profile switched and saved.' });
-                    }}
-                    className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-[11px] font-semibold text-slate-100"
-                  >
-                    {padState.profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {/* Hairline Keybind Rows */}
+              <div className="divide-y divide-slate-800/80">
+                {tabActions.map((meta) => {
+                  const currentCode = bindings[meta.id];
+                  const isCustom = currentCode !== meta.defaultCode;
+                  const isCapturing = capturingId === meta.id;
+                  const altLabels = (meta.defaultAlts ?? [])
+                    .filter((alt) => alt !== currentCode)
+                    .map(formatKeyCode);
 
-                <div className="flex items-center justify-between gap-3 text-[11px] text-slate-400">
-                  <span>Stick Deadzone</span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="range"
-                      min={0.08}
-                      max={0.42}
-                      step={0.02}
-                      value={activePadProfile.deadzone}
-                      onChange={(e) => {
-                        const dz = Number(e.target.value);
-                        updatePadState({
-                          ...padState,
-                          profiles: padState.profiles.map((p) =>
-                            p.id === activePadProfile.id ? { ...p, deadzone: dz } : p,
-                          ),
-                        });
-                      }}
-                      className="w-28 accent-cyan-400"
-                    />
-                    <span className="font-mono text-slate-200 w-9 text-right">
-                      {Math.round(activePadProfile.deadzone * 100)}%
-                    </span>
-                  </div>
-                </div>
+                  return (
+                    <div
+                      key={meta.id}
+                      className={`flex items-center justify-between gap-4 px-2 py-3.5 transition-colors rounded-lg ${
+                        isCapturing ? 'bg-sky-950/35' : 'hover:bg-slate-900/55'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="text-sm sm:text-[15px] font-semibold text-white leading-tight">
+                            {meta.label}
+                          </span>
+                          {meta.gamepadHint && (
+                            <span className="font-mono-num text-[11px] text-slate-400">
+                              · Pad: {meta.gamepadHint}
+                            </span>
+                          )}
+                          {isCustom && (
+                            <span className="font-mono-num text-[11px] text-amber-300">
+                              · Default: {formatKeyCode(meta.defaultCode)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400 leading-snug">
+                          {meta.description}
+                          {altLabels.length > 0 && (
+                            <span className="font-mono-num text-slate-500">
+                              {' '}· Secondary: {altLabels.join(', ')}
+                            </span>
+                          )}
+                        </p>
+                      </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {(Object.keys(GAMEPAD_ACTION_LABELS) as GamepadRemapAction[]).map((action) => (
-                    <label key={action} className="text-[10px] text-slate-400 flex flex-col gap-1">
-                      <span>{GAMEPAD_ACTION_LABELS[action]}</span>
-                      <select
-                        value={activePadProfile.buttons[action]}
-                        onChange={(e) => {
-                          const btn = Number(e.target.value);
-                          updatePadState({
-                            ...padState,
-                            profiles: padState.profiles.map((p) =>
-                              p.id === activePadProfile.id
-                                ? { ...p, buttons: { ...p.buttons, [action]: btn } }
-                                : p,
-                            ),
-                          });
-                        }}
-                        className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-semibold text-cyan-200"
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isCustom && !isCapturing && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetSingle(meta.id)}
+                            aria-label={`Reset ${meta.label} to ${formatKeyCode(meta.defaultCode)}`}
+                            title={`Reset ${meta.label} to ${formatKeyCode(meta.defaultCode)}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-400 transition-colors hover:border-amber-400/70 hover:text-amber-200 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isCapturing) {
+                              setCapturingId(null);
+                              setStatusMessage(null);
+                            } else {
+                              setCapturingId(meta.id);
+                              setStatusMessage({
+                                tone: 'info',
+                                text: `Press a new key for ${meta.label} (Esc to cancel).`,
+                              });
+                            }
+                          }}
+                          className={`min-w-[104px] h-9 rounded-full border px-4 font-mono-num text-xs font-bold tracking-wide transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            isCapturing
+                              ? 'border-sky-300 bg-sky-500/20 text-sky-100'
+                              : isCustom
+                                ? 'border-amber-400/70 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                                : 'border-slate-700/90 bg-slate-900 text-slate-100 hover:border-sky-400/70 hover:text-sky-200'
+                          }`}
+                        >
+                          {isCapturing ? 'Press key…' : formatKeyCode(currentCode)}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Function Keys: System & Fixed Shortcuts */}
+              {activeTab === 'function' && (
+                <div className="pt-3 space-y-2">
+                  <h4 className="border-b border-slate-800/90 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                    System &amp; Fixed Shortcuts
+                  </h4>
+                  <div className="divide-y divide-slate-800/75">
+                    {SYSTEM_SHORTCUT_REFERENCE.map((item) => (
+                      <div
+                        key={item.keys}
+                        className="flex items-center justify-between gap-4 px-2 py-3"
                       >
-                        {Object.entries(GAMEPAD_BUTTON_LABELS).map(([idx, lbl]) => (
-                          <option key={idx} value={idx}>
-                            {lbl}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-200">{item.label}</div>
+                          <p className="mt-0.5 text-xs text-slate-400 leading-snug">
+                            {item.description}
+                          </p>
+                        </div>
+                        <span className="font-mono-num text-xs font-bold text-slate-200 shrink-0 whitespace-nowrap">
+                          {item.keys}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* P1: Tip & Saved Controller Profile */}
+              {activeTab === 'p1' && (
+                <div className="pt-3 space-y-5">
+                  <p className="border-t border-slate-800/80 pt-4 text-xs text-slate-400 leading-relaxed">
+                    <span className="font-semibold text-slate-200">Solo tip:</span> Arrow keys mirror
+                    movement automatically and Left/Right Mouse trigger Light/Heavy attacks. XInput
+                    gamepads work plug-and-play alongside keyboard.
+                  </p>
+
+                  <section className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-sky-300">
+                          <Gamepad2 className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-white leading-tight">
+                            Saved Controller Profile
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Analog deadzone and button mapping saved locally
+                          </div>
+                        </div>
+                      </div>
+                      <select
+                        value={padState.activeProfileId}
+                        onChange={(e) => {
+                          updatePadState({ ...padState, activeProfileId: e.target.value });
+                          setStatusMessage({ tone: 'info', text: 'Controller profile switched and saved.' });
+                        }}
+                        className="h-9 rounded-full border border-slate-700 bg-slate-900 px-3.5 text-xs font-semibold text-slate-100 focus:border-sky-400 focus:outline-none"
+                      >
+                        {padState.profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
                           </option>
                         ))}
                       </select>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+                    </div>
 
-          {activeTab === 'p2' && (
-            <div className="pt-2">
-              <div className="sv-surface-inset rounded-xl bg-slate-950/55 border border-slate-800/75 px-3.5 py-2.5 text-[11px] text-slate-400 leading-relaxed">
-                <strong className="text-slate-200">Local 2–4P:</strong> Assign{' '}
-                <span className="font-mono-num text-slate-300">KB Arrows</span> to any player slot
-                in Co-op or PvP. Controllers can share alongside both keyboard layouts simultaneously.
-              </div>
+                    <div className="flex items-center justify-between gap-4 text-xs text-slate-300">
+                      <span className="font-medium">Stick Deadzone</span>
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={0.08}
+                          max={0.42}
+                          step={0.02}
+                          value={activePadProfile.deadzone}
+                          onChange={(e) => {
+                            const dz = Number(e.target.value);
+                            updatePadState({
+                              ...padState,
+                              profiles: padState.profiles.map((p) =>
+                                p.id === activePadProfile.id ? { ...p, deadzone: dz } : p,
+                              ),
+                            });
+                          }}
+                          className="w-36 accent-sky-400 cursor-pointer"
+                        />
+                        <span className="font-mono-num w-10 text-right font-semibold text-slate-100 tabular-nums">
+                          {Math.round(activePadProfile.deadzone * 100)}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+                      {(Object.keys(GAMEPAD_ACTION_LABELS) as GamepadRemapAction[]).map((action) => (
+                        <label key={action} className="flex flex-col gap-1.5 text-[11px] text-slate-400">
+                          <span className="truncate">{GAMEPAD_ACTION_LABELS[action]}</span>
+                          <select
+                            value={activePadProfile.buttons[action]}
+                            onChange={(e) => {
+                              const btn = Number(e.target.value);
+                              updatePadState({
+                                ...padState,
+                                profiles: padState.profiles.map((p) =>
+                                  p.id === activePadProfile.id
+                                    ? { ...p, buttons: { ...p.buttons, [action]: btn } }
+                                    : p,
+                                ),
+                              });
+                            }}
+                            className="h-9 rounded-lg border border-slate-700/90 bg-slate-900 px-2.5 text-xs font-semibold text-sky-200 focus:border-sky-400 focus:outline-none"
+                          >
+                            {Object.entries(GAMEPAD_BUTTON_LABELS).map(([idx, lbl]) => (
+                              <option key={idx} value={idx}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {/* P2 Tip */}
+              {activeTab === 'p2' && (
+                <p className="border-t border-slate-800/80 pt-4 text-xs text-slate-400 leading-relaxed">
+                  <span className="font-semibold text-slate-200">Local 2–4P:</span> Assign{' '}
+                  <span className="font-mono-num text-slate-200">KB Arrows</span> to any player slot
+                  in Co-op or PvP. Controllers can share alongside both keyboard layouts simultaneously.
+                </p>
+              )}
             </div>
-          )}
+          </main>
         </div>
 
-        {/* Status Bar + Footer Actions */}
-        <div className="mt-4 pt-3.5 border-t border-slate-800/90 shrink-0 space-y-2.5">
-          {statusMessage && (
-            <div
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium border ${
-                statusMessage.tone === 'warn'
-                  ? 'bg-amber-950/45 border-amber-500/45 text-amber-200'
-                  : 'bg-cyan-950/40 border-cyan-500/40 text-cyan-200'
-              }`}
-            >
-              {statusMessage.text}
-            </div>
-          )}
+        {/* Inline Status Notice (when active) */}
+        {statusMessage && (
+          <div
+            className={`border-t px-5 sm:px-7 py-2 text-xs font-medium shrink-0 ${
+              statusMessage.tone === 'warn'
+                ? 'border-amber-500/35 bg-amber-950/35 text-amber-200'
+                : 'border-sky-500/30 bg-sky-950/30 text-sky-200'
+            }`}
+          >
+            {statusMessage.text}
+          </div>
+        )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Switch-style Bottom Console Legend Bar */}
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                A
+              </span>
+              <span>Select</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                B
+              </span>
+              <span>Back</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={handleResetAll}
               disabled={customCount === 0}
-              className="sv-btn-bevel h-10 px-3.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400/70 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 text-xs font-semibold text-slate-200 transition-colors hover:border-amber-400/70 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset All Defaults</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                setCapturingId(null);
-                onClose();
-              }}
-              className="sv-btn-bevel h-10 px-5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer"
+              onClick={handleClose}
+              className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
             >
               Done
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

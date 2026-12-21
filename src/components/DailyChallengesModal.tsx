@@ -26,6 +26,8 @@ interface DailyChallengesModalProps {
 
 const REEL_SYMBOLS = ['7', '⚡', '★', '💎', '🔥', '👑'] as const;
 
+type DailyTabId = 'today' | 'seeded' | 'history';
+
 export function DailyChallengesModal({
   open,
   audio,
@@ -35,7 +37,7 @@ export function DailyChallengesModal({
   onLaunchSeededRun,
 }: DailyChallengesModalProps) {
   const [state, setState] = useState<DailyChallengesState>(() => loadDailyChallengesState());
-  const [tab, setTab] = useState<'today' | 'seeded' | 'history'>('today');
+  const [tab, setTab] = useState<DailyTabId>('today');
   const [copiedSeedId, setCopiedSeedId] = useState<string | null>(null);
   const [seededState, setSeededState] = useState(() => loadSeededRecords());
   const activeSeeds = getActiveSeededChallenges();
@@ -124,427 +126,546 @@ export function DailyChallengesModal({
     runSlotAnimation(outcome);
   };
 
+  const completedTodayCount = state.todayChallenges.filter((c) => c.completed).length;
   const allTodayComplete =
-    state.todayChallenges.length > 0 && state.todayChallenges.every((c) => c.completed);
+    state.todayChallenges.length > 0 && completedTodayCount === state.todayChallenges.length;
   const fullHouseAvailable = allTodayComplete && !state.todayFullHouseClaimed;
   const unclaimedHistoryCount = state.history.reduce(
     (sum, day) => sum + day.challenges.filter((c) => c.completed && !c.claimed).length,
     0,
   );
 
+  const navItems: ReadonlyArray<{
+    id: DailyTabId;
+    label: string;
+    subtitle: string;
+    icon: typeof Calendar;
+    accent: string;
+    countLabel?: string;
+    countTone?: string;
+  }> = [
+    {
+      id: 'today',
+      label: "Today's Challenges",
+      subtitle: 'Complete goals to roll multipliers',
+      icon: Calendar,
+      accent: '#fbbf24',
+      countLabel: `${completedTodayCount}/${state.todayChallenges.length}`,
+      countTone: allTodayComplete ? 'text-emerald-300' : 'text-slate-400',
+    },
+    {
+      id: 'seeded',
+      label: 'Seeded Runs',
+      subtitle: `Shared seeds · ${activeSeeds.weekKey}`,
+      icon: Timer,
+      accent: '#34d399',
+      countLabel: String(activeSeeds.daily.length + activeSeeds.weekly.length),
+      countTone: 'text-slate-400',
+    },
+    {
+      id: 'history',
+      label: 'History Archive',
+      subtitle: 'Claim past completed days',
+      icon: History,
+      accent: '#38bdf8',
+      countLabel:
+        unclaimedHistoryCount > 0 ? `${unclaimedHistoryCount} new` : String(state.history.length),
+      countTone: unclaimedHistoryCount > 0 ? 'text-amber-300' : 'text-slate-400',
+    },
+  ];
+
+  const activeMeta = navItems.find((n) => n.id === tab) ?? navItems[0];
+
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Daily Challenges and Point Bank"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#0e1118] border border-amber-500/40 rounded-xl shadow-2xl overflow-hidden text-slate-100">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4 bg-gradient-to-r from-amber-950/35 via-slate-900 to-slate-900">
-          <div>
-            <p className="text-xs font-semibold text-amber-300 tracking-wide uppercase flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Daily Gacha Vault · {state.currentDate}</span>
-            </p>
-            <h2 className="font-display text-3xl font-extrabold text-white mt-0.5 leading-none">
-              Daily Challenges &amp; Point Bank
-            </h2>
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
+        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-amber-300">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
+                Daily Challenges
+              </h2>
+              <p className="mt-1 text-xs text-slate-400 truncate font-mono-num">
+                Daily Gacha Vault · {state.currentDate} · Lifetime {state.lifetimePointsEarned.toLocaleString()} PTS
+              </p>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Daily Challenges"
-            className="h-9 w-9 flex items-center justify-center rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            title="Close (Esc / B)"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Casino Point Bank + 3-Reel Gacha Multiplier Strip */}
-        <div className="px-6 py-4 bg-slate-950/80 border-b border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-5 flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
-              <Coins className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
-                Daily Point Bank
-              </div>
-              <div className="font-display text-4xl font-black font-mono-num text-amber-300 leading-none mt-0.5">
-                {displayPoints.toLocaleString()} <span className="text-base text-amber-200">PTS</span>
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1">
-                Saved for the upcoming Unlock Shop · Lifetime: {state.lifetimePointsEarned.toLocaleString()}
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={`md:col-span-7 rounded-xl border-2 bg-[#090c14] px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-3 ${
-              lastOutcome && lastOutcome.multiplier >= 2 && !reducedFlashing
-                ? 'border-amber-400 shadow-[0_0_24px_rgba(250,204,21,0.35)]'
-                : 'border-slate-800'
-            }`}
+        {/* Main Split Pane */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Left Category Rail */}
+          <nav
+            aria-label="Daily Sections"
+            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
           >
-            <div className="flex items-center gap-2">
-              {[0, 1, 2].map((idx) => {
-                const locked = idx < lockedReels;
-                const symbol =
-                  locked && lastOutcome ? lastOutcome.reels[idx] : liveReels[idx];
-                return (
-                  <div
-                    key={idx}
-                    className={`w-12 h-11 rounded-lg border-2 bg-slate-950 flex items-center justify-center font-display text-2xl font-black ${
-                      locked
-                        ? 'border-amber-400 text-amber-300'
-                        : 'border-slate-700 text-sky-300'
-                    }`}
-                  >
-                    {symbol}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="text-center sm:text-right flex-1 min-w-0">
-              {lastOutcome ? (
-                <>
-                  <div className="text-xs font-bold text-amber-300 truncate">
-                    {lastOutcome.tierLabel}
-                  </div>
-                  <div className="font-mono-num text-sm font-black text-emerald-300 mt-0.5">
-                    +{lastOutcome.awardedPoints.toLocaleString()} PTS BANKED
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="text-xs font-semibold text-slate-200">
-                    Gacha Multiplier Machine
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Claim any completed challenge to roll 1x · 1.5x · 2x · 3x 777!
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <div className="px-6 pt-3 pb-2 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('today')}
-              className={`h-9 px-3.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                tab === 'today'
-                  ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Today&apos;s Challenges</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('seeded')}
-              className={`h-9 px-3.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                tab === 'seeded'
-                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Timer className="w-3.5 h-3.5" />
-              <span>Seeded Runs ({activeSeeds.weekKey})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('history')}
-              className={`h-9 px-3.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                tab === 'history'
-                  ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>
-                History Archive ({state.history.length})
-                {unclaimedHistoryCount > 0 ? ` · ${unclaimedHistoryCount} Unclaimed` : ''}
-              </span>
-            </button>
-          </div>
-
-          {fullHouseAvailable && (
-            <button
-              type="button"
-              disabled={spinning}
-              onClick={handleFullHouseSpin}
-              className="h-9 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Spin Full-House Jackpot!</span>
-            </button>
-          )}
-        </div>
-
-        {/* Content Scroll Area */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-3">
-          {tab === 'today' ? (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {state.todayChallenges.map((ch) => {
-                  const pct = Math.max(0, Math.min(100, (ch.progress / Math.max(1, ch.target)) * 100));
-                  return (
-                    <div
-                      key={ch.id}
-                      className={`rounded-xl border p-4 flex flex-col justify-between transition-colors ${
-                        ch.claimed
-                          ? 'bg-slate-900/45 border-slate-800/80'
-                          : ch.completed
-                            ? 'bg-amber-950/25 border-amber-400/60'
-                            : 'bg-slate-900/70 border-slate-800'
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isSelected = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-gamepad-initial={isSelected ? 'true' : undefined}
+                  onClick={() => setTab(item.id)}
+                  className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-slate-900/95 text-white'
+                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                  }`}
+                >
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full"
+                      style={{ backgroundColor: item.accent }}
+                    />
+                  )}
+                  <span className="flex items-center gap-3 min-w-0 md:pl-1">
+                    <Icon
+                      className="h-4 w-4 md:h-5 md:w-5 shrink-0"
+                      style={isSelected ? { color: item.accent } : undefined}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                        {item.label}
+                      </span>
+                      <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                        {item.subtitle}
+                      </span>
+                    </span>
+                  </span>
+                  {item.countLabel && (
+                    <span
+                      className={`font-mono-num text-[11px] font-semibold tabular-nums shrink-0 ${
+                        item.countTone ?? 'text-slate-400'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-display text-xl font-bold text-white leading-tight">
-                            {ch.title}
-                          </h3>
-                          <span className="font-mono-num text-xs font-bold text-amber-300 shrink-0">
-                            {ch.basePoints} BASE PTS
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                          {ch.description}
-                        </p>
-                      </div>
+                      {item.countLabel}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-                      <div className="mt-4 space-y-2.5">
-                        <div>
-                          <div className="flex items-center justify-between text-xs font-mono-num mb-1">
-                            <span className="text-slate-400">Progress</span>
-                            <span className={ch.completed ? 'text-emerald-300 font-bold' : 'text-slate-200'}>
-                              {ch.progress.toLocaleString()} / {ch.target.toLocaleString()}
-                            </span>
-                          </div>
-                          <div className="h-2 w-full bg-slate-950 rounded-sm overflow-hidden border border-slate-800">
-                            <div
-                              className={`h-full transition-[width] duration-200 ${
-                                ch.completed ? 'bg-emerald-400' : 'bg-sky-400'
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
+          {/* Right Content Stage */}
+          <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5 sm:py-6">
+            <div className="mx-auto max-w-4xl space-y-5">
+              {/* Section Header + Full-House Jackpot trigger */}
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-800/90 pb-3.5">
+                <div>
+                  <h3 className="font-display text-2xl sm:text-3xl font-bold leading-none text-white">
+                    {activeMeta.label}
+                  </h3>
+                  <p className="mt-1.5 text-xs sm:text-sm text-slate-400">
+                    {activeMeta.subtitle}
+                  </p>
+                </div>
+                {fullHouseAvailable && (
+                  <button
+                    type="button"
+                    disabled={spinning}
+                    onClick={handleFullHouseSpin}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-amber-400 px-4 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Spin Full-House Jackpot!</span>
+                  </button>
+                )}
+              </div>
 
-                        <div className="flex items-center justify-end">
-                          {ch.claimed ? (
-                            <span className="text-xs font-mono-num font-semibold text-emerald-400 flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>
-                                Claimed +{(ch.claimedPoints ?? ch.basePoints).toLocaleString()} PTS (
-                                {ch.claimedMultiplier ?? 1}x)
-                              </span>
-                            </span>
-                          ) : ch.completed ? (
-                            <button
-                              type="button"
-                              disabled={spinning}
-                              onClick={() => handleClaim(state.currentDate, ch.id)}
-                              className="h-8 px-3.5 rounded-md bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              Spin &amp; Collect Points
-                            </button>
-                          ) : (
-                            <span className="text-[11px] font-medium text-slate-500">
-                              Complete in any match to spin
-                            </span>
-                          )}
-                        </div>
-                      </div>
+              {/* Clean Point Bank + 3-Reel Gacha Multiplier Strip */}
+              <section
+                className={`flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-xl border bg-[#0d1017] p-4 sm:p-5 transition-colors ${
+                  lastOutcome && lastOutcome.multiplier >= 2 && !reducedFlashing
+                    ? 'border-amber-400/70'
+                    : 'border-slate-800/90'
+                }`}
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/12 text-amber-300">
+                    <Coins className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Daily Point Bank
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="font-display text-3xl font-black font-mono-num leading-none text-amber-300 mt-1 tabular-nums">
+                      {displayPoints.toLocaleString()}{' '}
+                      <span className="text-sm font-bold text-amber-200">PTS</span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-400 truncate">
+                      Saved for the upcoming Unlock Shop
+                    </div>
+                  </div>
+                </div>
 
-              <div className="rounded-lg bg-slate-900/60 border border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-300">
-                  Complete all 4 challenges today to unlock the <strong className="text-amber-300">Full-House Daily Jackpot Spin</strong> (+350 × up to 3x)!
-                </span>
-                <span className="font-mono-num font-bold text-slate-200">
-                  {state.todayChallenges.filter((c) => c.completed).length} / 4 Complete
-                  {state.todayFullHouseClaimed ? ' · Jackpot Claimed' : ''}
-                </span>
-              </div>
-            </>
-          ) : tab === 'seeded' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/20 px-4 py-2.5 text-xs">
-                <span className="text-emerald-200 font-semibold">
-                  Shared daily &amp; weekly seeds — identical layout for every challenger.
-                </span>
-                <span className="font-mono text-emerald-300 font-bold">
-                  Weekly Reset in {formatResetCountdown(activeSeeds.resetInMs)}
-                </span>
-              </div>
+                <div className="flex flex-col sm:flex-row items-center gap-3.5 shrink-0">
+                  <div className="flex items-center gap-2">
+                    {[0, 1, 2].map((idx) => {
+                      const locked = idx < lockedReels;
+                      const symbol =
+                        locked && lastOutcome ? lastOutcome.reels[idx] : liveReels[idx];
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex h-11 w-12 items-center justify-center rounded-lg border bg-[#090b10] font-display text-2xl font-black ${
+                            locked
+                              ? 'border-amber-400/75 text-amber-300'
+                              : 'border-slate-700 text-sky-300'
+                          }`}
+                        >
+                          {symbol}
+                        </div>
+                      );
+                    })}
+                  </div>
 
-              {(['daily', 'weekly'] as const).map((period) => {
-                const list = period === 'daily' ? activeSeeds.daily : activeSeeds.weekly;
-                return (
-                  <div key={period} className="space-y-2">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
-                      {period === 'daily'
-                        ? `Daily Seeds · ${activeSeeds.dailyKey}`
-                        : `Weekly Seeds · ${activeSeeds.weekKey}`}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {list.map((spec) => {
-                        const rec = seededState.entries[spec.id];
-                        return (
-                          <div
-                            key={spec.id}
-                            className="rounded-xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col justify-between gap-3"
-                          >
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-bold text-white">{spec.title}</span>
-                              </div>
-                              <div className="text-[11px] font-mono text-sky-300 font-bold">
-                                {spec.seedCode}
-                              </div>
-                              <div className="text-[11px] text-amber-300/90 font-medium">
-                                {spec.modifierTag}
-                              </div>
-                              <p className="text-[11px] text-slate-400 leading-relaxed">
-                                {spec.description}
-                              </p>
+                  <div className="text-center sm:text-right min-w-[160px]">
+                    {lastOutcome ? (
+                      <>
+                        <div className="text-xs font-bold text-amber-300">
+                          {lastOutcome.tierLabel}
+                        </div>
+                        <div className="mt-0.5 font-mono-num text-xs font-bold text-emerald-300 tabular-nums">
+                          +{lastOutcome.awardedPoints.toLocaleString()} PTS banked
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs font-semibold text-slate-200">
+                          Gacha Multiplier
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-400 font-mono-num">
+                          1x · 1.5x · 2x · 3x 777
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Active Tab Content */}
+              {tab === 'today' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {state.todayChallenges.map((ch) => {
+                      const pct = Math.max(
+                        0,
+                        Math.min(100, (ch.progress / Math.max(1, ch.target)) * 100),
+                      );
+                      return (
+                        <div
+                          key={ch.id}
+                          className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
+                            ch.claimed
+                              ? 'border-slate-800/80 bg-[#0d1017]/60'
+                              : ch.completed
+                                ? 'border-amber-400/55 bg-amber-950/20'
+                                : 'border-slate-800/90 bg-[#0d1017]'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-display text-xl font-bold leading-tight text-white">
+                                {ch.title}
+                              </h4>
+                              <span className="font-mono-num text-xs font-bold text-amber-300 shrink-0 tabular-nums">
+                                {ch.basePoints} PTS
+                              </span>
                             </div>
-                            <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                              <div className="flex items-center justify-between text-[11px] font-mono">
-                                <span className="text-slate-400">Best {spec.scoreLabel}</span>
-                                <span className="text-emerald-300 font-bold">
-                                  {rec ? rec.bestScore.toLocaleString() : '—'}
+                            <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
+                              {ch.description}
+                            </p>
+                          </div>
+
+                          <div className="mt-4 space-y-2.5">
+                            <div>
+                              <div className="mb-1 flex items-center justify-between text-xs font-mono-num tabular-nums">
+                                <span className="text-slate-400">Progress</span>
+                                <span
+                                  className={
+                                    ch.completed ? 'font-bold text-emerald-300' : 'text-slate-200'
+                                  }
+                                >
+                                  {ch.progress.toLocaleString()} / {ch.target.toLocaleString()}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(spec.seedCode).catch(() => {});
-                                    setCopiedSeedId(spec.id);
-                                    window.setTimeout(() => setCopiedSeedId(null), 1500);
-                                  }}
-                                  className="flex-1 h-8 px-2.5 rounded-md border border-slate-700 bg-slate-950 hover:border-slate-500 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  {copiedSeedId === spec.id ? 'Copied' : 'Copy Seed'}
-                                </button>
-                                {onLaunchSeededRun && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      audio?.unlock();
-                                      onLaunchSeededRun(spec);
-                                      onClose();
-                                    }}
-                                    className="flex-1 h-8 px-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                  >
-                                    <Play className="w-3 h-3" />
-                                    Play
-                                  </button>
-                                )}
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                                <div
+                                  className={`h-full transition-[width] duration-200 ${
+                                    ch.completed ? 'bg-emerald-400' : 'bg-sky-400'
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
                               </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
 
-              {seededState.weeklyHistory.length > 0 && (
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-400 uppercase">
-                    Archived Weekly Totals
+                            <div className="flex items-center justify-end">
+                              {ch.claimed ? (
+                                <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-semibold text-emerald-300 tabular-nums">
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>
+                                    Claimed +{(ch.claimedPoints ?? ch.basePoints).toLocaleString()} PTS (
+                                    {ch.claimedMultiplier ?? 1}x)
+                                  </span>
+                                </span>
+                              ) : ch.completed ? (
+                                <button
+                                  type="button"
+                                  disabled={spinning}
+                                  onClick={() => handleClaim(state.currentDate, ch.id)}
+                                  className="h-8 rounded-full bg-amber-400 px-4 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                >
+                                  Spin &amp; Collect
+                                </button>
+                              ) : (
+                                <span className="text-[11px] font-medium text-slate-500">
+                                  Complete in any match to spin
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="flex flex-wrap gap-3 text-xs font-mono text-slate-300">
-                    {seededState.weeklyHistory.map((h) => (
-                      <span key={h.weekKey}>
-                        {h.weekKey}: <strong className="text-amber-300">{h.totalBestScore.toLocaleString()}</strong> ({h.completedCount}/3)
-                      </span>
-                    ))}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3.5 text-xs text-slate-400">
+                    <span>
+                      Complete all 4 challenges today to unlock the{' '}
+                      <span className="font-semibold text-amber-300">Full-House Jackpot Spin</span>{' '}
+                      (+350 × up to 3x).
+                    </span>
+                    <span className="font-mono-num font-semibold text-slate-200 tabular-nums">
+                      {completedTodayCount} / {state.todayChallenges.length} complete
+                      {state.todayFullHouseClaimed ? ' · Jackpot claimed' : ''}
+                    </span>
                   </div>
+                </div>
+              ) : tab === 'seeded' ? (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3 text-xs">
+                    <span className="text-slate-300">
+                      Shared daily and weekly seeds — identical layout for every challenger.
+                    </span>
+                    <span className="font-mono-num font-semibold text-emerald-300 tabular-nums">
+                      Weekly reset in {formatResetCountdown(activeSeeds.resetInMs)}
+                    </span>
+                  </div>
+
+                  {(['daily', 'weekly'] as const).map((period) => {
+                    const list = period === 'daily' ? activeSeeds.daily : activeSeeds.weekly;
+                    return (
+                      <div key={period} className="space-y-2.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                          {period === 'daily'
+                            ? `Daily Seeds · ${activeSeeds.dailyKey}`
+                            : `Weekly Seeds · ${activeSeeds.weekKey}`}
+                        </h4>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {list.map((spec) => {
+                            const rec = seededState.entries[spec.id];
+                            return (
+                              <div
+                                key={spec.id}
+                                className="flex flex-col justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0d1017] p-4"
+                              >
+                                <div className="space-y-1">
+                                  <div className="text-sm font-bold text-white">{spec.title}</div>
+                                  <div className="font-mono-num text-[11px] font-semibold text-sky-300">
+                                    {spec.seedCode} · <span className="text-amber-300">{spec.modifierTag}</span>
+                                  </div>
+                                  <p className="text-xs text-slate-400 leading-relaxed">
+                                    {spec.description}
+                                  </p>
+                                </div>
+                                <div className="space-y-2.5 border-t border-slate-800/80 pt-2.5">
+                                  <div className="flex items-center justify-between font-mono-num text-[11px] tabular-nums">
+                                    <span className="text-slate-400">Best {spec.scoreLabel}</span>
+                                    <span className="font-bold text-emerald-300">
+                                      {rec ? rec.bestScore.toLocaleString() : '—'}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(spec.seedCode).catch(() => {});
+                                        setCopiedSeedId(spec.id);
+                                        window.setTimeout(() => setCopiedSeedId(null), 1500);
+                                      }}
+                                      className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-3 text-[11px] font-semibold text-slate-200 transition-colors hover:border-slate-500 cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Copy className="h-3 w-3" />
+                                      <span>{copiedSeedId === spec.id ? 'Copied' : 'Copy Seed'}</span>
+                                    </button>
+                                    {onLaunchSeededRun && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          audio?.unlock();
+                                          onLaunchSeededRun(spec);
+                                          onClose();
+                                        }}
+                                        className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-full bg-emerald-400 px-3 text-[11px] font-bold text-slate-950 transition-colors hover:bg-emerald-300 cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Play className="h-3 w-3 fill-current" />
+                                        <span>Play</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {seededState.weeklyHistory.length > 0 && (
+                    <div className="border-t border-slate-800/80 pt-3.5 space-y-1.5">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        Archived Weekly Totals
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-num text-xs text-slate-300 tabular-nums">
+                        {seededState.weeklyHistory.map((h) => (
+                          <span key={h.weekKey}>
+                            {h.weekKey}:{' '}
+                            <strong className="text-amber-300">
+                              {h.totalBestScore.toLocaleString()}
+                            </strong>{' '}
+                            ({h.completedCount}/3)
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : state.history.length === 0 ? (
+                <div className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-10 text-center">
+                  <p className="text-sm font-semibold text-slate-200">
+                    No past challenge days archived yet.
+                  </p>
+                  <p className="mt-1.5 text-xs text-slate-400">
+                    Previous days automatically roll into History when the calendar advances so you can still collect any completed points later.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {state.history.map((day) => {
+                    const completedCount = day.challenges.filter((c) => c.completed).length;
+                    return (
+                      <div
+                        key={day.date}
+                        className="rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                          <div className="font-mono-num text-sm font-bold text-white">
+                            {day.date}
+                          </div>
+                          <div className="flex items-center gap-3 font-mono-num text-xs text-slate-300 tabular-nums">
+                            <span>
+                              {completedCount} / {day.challenges.length} completed
+                            </span>
+                            <span className="font-bold text-amber-300">
+                              +{day.totalPointsEarned.toLocaleString()} PTS
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="divide-y divide-slate-800/75">
+                          {day.challenges.map((ch) => (
+                            <div
+                              key={ch.id}
+                              className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-200 truncate">
+                                  {ch.title}
+                                </div>
+                                <div className="mt-0.5 font-mono-num text-[11px] text-slate-400 tabular-nums">
+                                  {ch.progress.toLocaleString()} / {ch.target.toLocaleString()}
+                                </div>
+                              </div>
+                              {ch.claimed ? (
+                                <span className="font-mono-num font-semibold text-emerald-300 shrink-0 tabular-nums">
+                                  +{ch.claimedPoints ?? ch.basePoints} PTS
+                                </span>
+                              ) : ch.completed ? (
+                                <button
+                                  type="button"
+                                  disabled={spinning}
+                                  onClick={() => handleClaim(day.date, ch.id)}
+                                  className="h-7 rounded-full bg-amber-400 px-3 text-[11px] font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer shrink-0 whitespace-nowrap"
+                                >
+                                  Collect
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-slate-500 shrink-0">Missed</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
-          ) : state.history.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-8 text-center">
-              <p className="text-sm font-semibold text-slate-200">
-                No past challenge days archived yet.
-              </p>
-              <p className="text-xs text-slate-400 mt-1">
-                Previous days automatically roll into History when the calendar advances so you can still collect any completed points later.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {state.history.map((day) => {
-                const completedCount = day.challenges.filter((c) => c.completed).length;
-                return (
-                  <div
-                    key={day.date}
-                    className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
-                      <div className="font-mono-num text-sm font-bold text-white">
-                        {day.date}
-                      </div>
-                      <div className="text-xs font-mono-num text-slate-300 flex items-center gap-3">
-                        <span>{completedCount} / {day.challenges.length} Completed</span>
-                        <span className="text-amber-300 font-bold">
-                          +{day.totalPointsEarned.toLocaleString()} PTS Earned
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {day.challenges.map((ch) => (
-                        <div
-                          key={ch.id}
-                          className="rounded-lg bg-slate-950/75 border border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-200 truncate">{ch.title}</div>
-                            <div className="text-[11px] font-mono-num text-slate-400">
-                              {ch.progress.toLocaleString()} / {ch.target.toLocaleString()}
-                            </div>
-                          </div>
-                          {ch.claimed ? (
-                            <span className="font-mono-num text-emerald-400 font-semibold shrink-0">
-                              +{ch.claimedPoints ?? ch.basePoints} PTS
-                            </span>
-                          ) : ch.completed ? (
-                            <button
-                              type="button"
-                              disabled={spinning}
-                              onClick={() => handleClaim(day.date, ch.id)}
-                              className="h-7 px-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                              Collect
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-500 shrink-0">Missed</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          </main>
         </div>
+
+        {/* Switch-style Bottom Console Legend Bar */}
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                A
+              </span>
+              <span>Select</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                B
+              </span>
+              <span>Back</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
+          >
+            Done
+          </button>
+        </footer>
       </div>
     </div>
   );

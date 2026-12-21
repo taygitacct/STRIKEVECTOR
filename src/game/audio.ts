@@ -2403,6 +2403,7 @@ export class AudioEngine {
       dmg: [587.33, 739.99, 987.77],
       armor: [392, 523.25, 659.25],
       xp: [783.99, 987.77],
+      ammo: [330, 440, 659.25],
     };
     const notes = seqMap[type];
     const peakGain = Math.max(0.04, 0.18 * decision.gainMultiplier);
@@ -2422,6 +2423,33 @@ export class AudioEngine {
       osc.start(t);
       osc.stop(t + 0.17);
     });
+  }
+
+  public playDryFireClick(): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const decision = this.pickupThrottle.tryTrigger(now * 1000, 260);
+    if (!decision.allowed) return;
+    const dest = this.sfxBus ?? this.master;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1450, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.032);
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(900, now);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.06 * decision.gainMultiplier, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+
+    osc.connect(hp);
+    hp.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.042);
   }
 
   public playStageClear(): void {

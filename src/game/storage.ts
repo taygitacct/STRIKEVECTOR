@@ -89,6 +89,7 @@ const DEFAULT_RECORDS: LocalRecords = {
   playerInputs: [...DEFAULT_PLAYER_INPUTS],
   playerMeleeWeapons: [...DEFAULT_MELEE_WEAPONS],
   playerRangedWeapons: [...DEFAULT_RANGED_WEAPONS],
+  ammoSystemEnabled: true,
 };
 
 function sanitizeLocalRecords(payload: unknown): LocalRecords {
@@ -143,6 +144,7 @@ function sanitizeLocalRecords(payload: unknown): LocalRecords {
     playerInputs,
     playerMeleeWeapons,
     playerRangedWeapons,
+    ammoSystemEnabled: parsed.ammoSystemEnabled !== false,
   };
 }
 
@@ -580,3 +582,12 @@ export function clearSyncedLocalRuns(): LocalRunEntry[] {
   return next;
 }
 
+export function setAmmoSystemPreference(enabled: boolean): LocalRecords {
+  const prev = loadRecords();
+  const next: LocalRecords = {
+    ...prev,
+    ammoSystemEnabled: Boolean(enabled),
+  };
+  saveRecords(next);
+  return next;
+}

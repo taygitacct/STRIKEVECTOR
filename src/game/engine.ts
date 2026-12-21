@@ -21,6 +21,13 @@ import { RenderLayers } from '../rendering/RenderLayers';
 import { StageRenderer } from '../rendering/StageRenderer';
 import type { RigChannelSink } from '../rendering/vector25d';
 import { AudioEngine } from './audio';
+import {
+  AMMO_MAX,
+  AMMO_START,
+  consumeAmmoForShot,
+  isAmmoSystemSupportedMode,
+  rollEnemyAmmoDrops,
+} from './ammo';
 import { computeStemState } from './audioDynamic';
 import {
   formatKeyCode,
@@ -436,6 +443,9 @@ interface PlayerEntity {
   dashCooldown: number;
   shootCooldown: number;
   gunFlashTimer: number;
+  ammo: number;
+  maxAmmo: number;
+  dryFireFeedbackTimer: number;
   lowGravityTimer: number;
   overdriveTimer: number;
   shotCounter: number;
@@ -600,6 +610,7 @@ export class StickFighterEngine {
   private southParkMelee: SouthParkMeleeId = 'sp_sword_truths';
   private southParkRanged: SouthParkRangedId = 'sp_boomstick';
   private themedHeroId = '';
+  private ammoSystemEnabled = true;
   private musicPreference: MusicPreference = 'arcade';
   private musicTrackIndex = 0;
   private menuJukeboxActive = false;
@@ -686,6 +697,7 @@ export class StickFighterEngine {
     southParkMelee: 'sp_sword_truths',
     southParkRanged: 'sp_boomstick',
     musicPreference: 'arcade',
+    ammoEnabled: true,
   };
   private stage: StageConfig = buildSurvivalStage();
   private elapsedSeconds = 0;
@@ -1815,6 +1827,7 @@ export class StickFighterEngine {
     if (options.musicPreference) {
       this.musicPreference = options.musicPreference;
     }
+    this.ammoSystemEnabled = options.ammoEnabled !== false;
 
     this.lastRunOptions = {
       ...options,
@@ -1825,6 +1838,7 @@ export class StickFighterEngine {
       southParkRanged: this.southParkRanged,
       bossAvatarId: this.bossAvatarId,
       musicPreference: this.musicPreference,
+      ammoEnabled: this.ammoSystemEnabled,
       playerCount,
       playerColors: colors,
       playerInputs: inputs,
@@ -2658,6 +2672,9 @@ export class StickFighterEngine {
       dashCooldown: 0,
       shootCooldown: 0,
       gunFlashTimer: 0,
+      ammo: AMMO_START,
+      maxAmmo: AMMO_MAX,
+      dryFireFeedbackTimer: 0,
       lowGravityTimer: 0,
       overdriveTimer: 0,
       shotCounter: 0,
@@ -2715,6 +2732,8 @@ export class StickFighterEngine {
     p.dashCooldown = 0;
     p.shootCooldown = 0;
     p.gunFlashTimer = 0;
+    p.ammo = AMMO_START;
+    p.dryFireFeedbackTimer = 0;
     p.lowGravityTimer = 0;
     p.invulnTimer = 0.5;
     p.parryWindowTimer = 0;
@@ -5288,7 +5307,13 @@ export class StickFighterEngine {
       }
 
       // Lively combat combos, ranged bursts, and specials
-      if (this.mode !== 'dark_souls' && !this.isBroomOnlyAvatar(p) && dist > 150 && dist < 560) {
+      if (
+        this.mode !== 'dark_souls' &&
+        !this.isBroomOnlyAvatar(p) &&
+        (!this.isAmmoActiveForRun() || p.ammo > 0) &&
+        dist > 150 &&
+        dist < 560
+      ) {
         shoot = Math.sin(t * 4.2) > -0.2;
       }
       if (dist <= 150 && nextCd <= 0) {
@@ -5355,6 +5380,7 @@ export class StickFighterEngine {
     if (p.staminaRegenDelay > 0) p.staminaRegenDelay -= dt;
     if (p.shootCooldown > 0) p.shootCooldown -= dt;
     if (p.gunFlashTimer > 0) p.gunFlashTimer -= dt;
+    if (p.dryFireFeedbackTimer > 0) p.dryFireFeedbackTimer -= dt;
     if (p.lowGravityTimer > 0) p.lowGravityTimer -= dt;
     if (p.overdriveTimer > 0) p.overdriveTimer -= dt;
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
@@ -5396,6 +5422,7 @@ export class StickFighterEngine {
     if (cheatsLive && this.cheatFlags.infiniteEnergy) {
       p.energy = p.maxEnergy;
       p.stamina = p.maxStamina;
+      p.ammo = p.maxAmmo;
     } else if (this.mode === 'dark_souls' && p.staminaRegenDelay <= 0 && !isAttackAction(p.action) && p.action !== 'backstep' && p.action !== 'roll') {
       const regenRate = p.blockHeld ? 16 : 38;
       p.stamina = Math.min(p.maxStamina, p.stamina + regenRate * dt);
@@ -5444,10 +5471,25 @@ export class StickFighterEngine {
       (this.isPlayerShootHeld(p) || p.input.shootBuffer > 0);
     if (wantShoot && p.shootCooldown <= 0 && p.action !== 'dash' && p.action !== 'special') {
       p.input.shootBuffer = 0;
-      if (moveDir !== 0 && !isAttackAction(p.action)) {
-        p.facing = moveDir as 1 | -1;
+      if (this.isAmmoActiveForRun() && p.ammo <= 0) {
+        p.shootCooldown = 0.22;
+        this.audio.playDryFireClick();
+        if (p.dryFireFeedbackTimer <= 0) {
+          p.dryFireFeedbackTimer = 0.9;
+          this.spawnFloatingText(
+            p.x,
+            p.y - 78,
+            'NO AMMO',
+            this.mode === 'south_park' ? 0xdc2626 : 0xf43f5e,
+            16,
+          );
+        }
+      } else {
+        if (moveDir !== 0 && !isAttackAction(p.action)) {
+          p.facing = moveDir as 1 | -1;
+        }
+        this.fireRangedWeapon(p);
       }
-      this.fireRangedWeapon(p);
     }
 
     // Crimson Estus Flask (Dark Souls healing charge)
@@ -6147,6 +6189,15 @@ export class StickFighterEngine {
     });
   }
 
+  public setAmmoSystemEnabled(enabled: boolean): void {
+    this.ammoSystemEnabled = Boolean(enabled);
+    this.lastRunOptions.ammoEnabled = this.ammoSystemEnabled;
+  }
+
+  private isAmmoActiveForRun(): boolean {
+    return this.ammoSystemEnabled && isAmmoSystemSupportedMode(this.mode);
+  }
+
   private fireRangedWeapon(p: PlayerEntity): void {
     if (this.mode === 'south_park') {
       const spDef = getSouthParkRangedDef(p.southParkRanged ?? 'sp_boomstick');
@@ -6154,7 +6205,13 @@ export class StickFighterEngine {
         0.45,
         p.stats.getStat('fireRate') * (p.overdriveTimer > 0 ? 1.42 : 1.0),
       );
-      p.shootCooldown = spDef.fireCooldown / fireRateMult;
+      const effectiveCooldown = spDef.fireCooldown / fireRateMult;
+      if (this.isAmmoActiveForRun()) {
+        const ammoResult = consumeAmmoForShot(p.ammo, effectiveCooldown);
+        if (!ammoResult.fired) return;
+        p.ammo = ammoResult.nextAmmo;
+      }
+      p.shootCooldown = effectiveCooldown;
       p.gunFlashTimer = 0.095;
       p.shotCounter += 1;
 
@@ -6230,7 +6287,13 @@ export class StickFighterEngine {
       0.45,
       p.stats.getStat('fireRate') * (p.overdriveTimer > 0 ? 1.42 : 1.0),
     );
-    p.shootCooldown = def.fireCooldown / fireRateMult;
+    const effectiveCooldown = def.fireCooldown / fireRateMult;
+    if (this.isAmmoActiveForRun()) {
+      const ammoResult = consumeAmmoForShot(p.ammo, effectiveCooldown);
+      if (!ammoResult.fired) return;
+      p.ammo = ammoResult.nextAmmo;
+    }
+    p.shootCooldown = effectiveCooldown;
     p.gunFlashTimer = 0.095;
     p.shotCounter += 1;
 
@@ -7247,6 +7310,15 @@ export class StickFighterEngine {
       }
     }
 
+    // Additive scarce ammo drops off minions, mini-bosses, and bosses
+    if (this.isAmmoActiveForRun()) {
+      const ammoDrops = rollEnemyAmmoDrops(e.archetype, this.players.length);
+      for (let i = 0; i < ammoDrops.length; i++) {
+        const spreadX = ammoDrops.length > 1 ? (i - (ammoDrops.length - 1) / 2) * 28 : 0;
+        this.spawnPickup('ammo', e.x + spreadX, e.y - 30 - (i % 2) * 10, ammoDrops[i]);
+      }
+    }
+
     if (e.archetype === 'boss') {
       this.spawnPickup('maxhp', e.x - 24, e.y - 26, 15);
       this.spawnPickup('dmg', e.x + 24, e.y - 26, 3);
@@ -8145,6 +8217,13 @@ export class StickFighterEngine {
       if (perk) p.stats.addModifiers(perk.modifiers, 'common');
       label = '+ARMOR';
       color = 0x38bdf8;
+    } else if (pk.type === 'ammo') {
+      const grant = Math.max(1, Math.round(pk.value || 10));
+      const before = p.ammo;
+      p.ammo = Math.min(p.maxAmmo, p.ammo + grant);
+      const gained = Math.round(p.ammo - before);
+      label = gained > 0 ? `+${gained} AMMO` : 'AMMO FULL';
+      color = 0xf59e0b;
     }
 
     this.score += 75;
@@ -9056,7 +9135,7 @@ export class StickFighterEngine {
             ? 0x10b981
             : pk.type === 'maxhp'
               ? 0xf43f5e
-              : pk.type === 'dmg'
+              : pk.type === 'dmg' || pk.type === 'ammo'
                 ? 0xf59e0b
                 : 0x38bdf8;
 
@@ -9071,6 +9150,17 @@ export class StickFighterEngine {
       if (!isSp) {
         glow.circle(pk.x, py, 16).fill({ color: col, alpha: 0.45 });
       }
+      if (pk.type === 'ammo') {
+        pkG
+          .roundRect(pk.x - 10, py - 8, 20, 16, 3)
+          .fill({ color: isSp ? 0xd97706 : 0x1e293b })
+          .stroke({ width: 2, color: isSp ? 0x451a03 : col });
+        pkG.rect(pk.x - 5.5, py - 4, 2.5, 8).fill({ color: isSp ? 0xfef3c7 : 0xfcd34d });
+        pkG.rect(pk.x - 1.25, py - 4, 2.5, 8).fill({ color: isSp ? 0xfef3c7 : 0xfcd34d });
+        pkG.rect(pk.x + 3, py - 4, 2.5, 8).fill({ color: isSp ? 0xfef3c7 : 0xfcd34d });
+        continue;
+      }
+
       pkG.circle(pk.x, py, 11).stroke({ width: 2, color: col, alpha: 0.95 });
 
       if (pk.type === 'heal') {
@@ -9832,6 +9922,9 @@ export class StickFighterEngine {
           bossAvatarName: p.bossAvatarName,
           bossAvatarAccentHex: p.bossAvatarAccentHex,
           isBroomOnly: this.isBroomOnlyAvatar(p),
+          ammo: Math.ceil(p.ammo),
+          maxAmmo: Math.round(p.maxAmmo),
+          ammoEnabled: this.isAmmoActiveForRun() && !this.isBroomOnlyAvatar(p),
         };
       }),
       combo: this.combo,
@@ -10066,7 +10159,7 @@ export class StickFighterEngine {
               ? 0x10b981
               : pk.type === 'maxhp'
                 ? 0xf43f5e
-                : pk.type === 'dmg'
+                : pk.type === 'dmg' || pk.type === 'ammo'
                   ? 0xf59e0b
                   : 0x38bdf8;
 
@@ -10077,6 +10170,16 @@ export class StickFighterEngine {
         }
 
         glow.circle(pk.x, py, 16).fill({ color: col, alpha: 0.45 });
+        if (pk.type === 'ammo') {
+          pkG
+            .roundRect(pk.x - 10, py - 8, 20, 16, 3)
+            .fill({ color: 0x1e293b })
+            .stroke({ width: 2, color: col });
+          pkG.rect(pk.x - 5.5, py - 4, 2.5, 8).fill({ color: 0xfcd34d });
+          pkG.rect(pk.x - 1.25, py - 4, 2.5, 8).fill({ color: 0xfcd34d });
+          pkG.rect(pk.x + 3, py - 4, 2.5, 8).fill({ color: 0xfcd34d });
+          continue;
+        }
         pkG.circle(pk.x, py, 11).stroke({ width: 2, color: col, alpha: 0.95 });
 
         if (pk.type === 'heal') {
