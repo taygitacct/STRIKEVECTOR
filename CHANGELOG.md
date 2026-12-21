@@ -2,6 +2,13 @@
 
 All notable changes implemented across sessions (**2026-12-16 – 2026-12-19**) are documented in this file.
 
+## [2026-12-20]
+
+### Added
+- **Bespoke Vectormon 1:1 Sprite Expansion — Batch 7 (`152 → 157`) (`src/game/vectormonSpritesBatch7.ts`, `src/game/vectormonSprites.ts`, `src/game/vectormonSprites.test.ts`)**:
+  - Added 5 hand-crafted bespoke 1:1 pixel sprites upgrading standout previously-procedural species: *Kashimo* (Jujutsu Kaisen — jagged lightning hair, hollow dark eyes, scarred bare torso, flanking phase-flickering cyan arcs), *Neff* (Altered Beast / Sega Genesis — hunched digitigrade werewolf, spiked steel pauldron, green furnace eyes, purple soul-fire wisps with green theme trim), *White Defender* (Hollow Knight: Silksong — squat pale carapace dome with gold band, twin curved horns, stubby rounded dung fists), *Weather Report* (JoJo Stone Ocean — billowing storm-cloud hair, floating cross-legged coat pose, twin domed/tapering water pillars with rain streaks), and *Dorio* (Cyberpunk: Edgerunners — oversized chrome gorilla piston arms dwarfing a small undercut-mohawk head, open red jacket over plated chest), each preserving the `68×66` bounding box, bottom-center anchor, and shiny-palette variants.
+  - Registered `BESPOKE_SPRITES_BATCH7` in `vectormonSprites.ts` and updated `vectormonSprites.test.ts` to assert `>= 157`, an exact `5`-sprite Batch 7 count, zero overlap across all expansion packs, and zero dead keys against `VECTORMON_DEX`.
+
 ## [2026-12-19]
 
 ### Added

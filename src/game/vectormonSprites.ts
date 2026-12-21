@@ -4,6 +4,8 @@ import { BESPOKE_SPRITES_EXPANSION } from './vectormonSpritesExpansion';
 import { BESPOKE_SPRITES_BATCH4 } from './vectormonSpritesBatch4';
 import { BESPOKE_SPRITES_BATCH5 } from './vectormonSpritesBatch5';
 import { BESPOKE_SPRITES_BATCH6 } from './vectormonSpritesBatch6';
+import { BESPOKE_SPRITES_BATCH7 } from './vectormonSpritesBatch7';
+import { BESPOKE_SPRITES_BATCH8 } from './vectormonSpritesBatch8';
 import type { FacingDir, VectormonSpecies } from './vectormonTypes';
 
 const BOSS_BY_ID: Record<string, BossCatalogEntry> = Object.fromEntries(
@@ -1616,6 +1618,10 @@ const BESPOKE_SPRITES: Record<
   ...BESPOKE_SPRITES_BATCH5,
   // Expansion Pack V (Batch 6: +25 -> 152 total bespoke 1:1 sprites!)
   ...BESPOKE_SPRITES_BATCH6,
+  // Expansion Pack VI (Batch 7: +5 -> 157 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH7,
+  // Expansion Pack VII (Batch 8: +10 -> 167 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH8,
 };
 
 export function getBespokeSpriteIds(): string[] {

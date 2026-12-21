@@ -22,14 +22,14 @@
 
 ## Content Expansion Backlog
 
-### 1. Upgraded Bespoke Vectormon 1:1 Pixel Sprites (`152 → 324`)
-**Status:** `[~]` In Progress (`152 / 324` done; `172` remaining — Batch 7 ready) · **Impact:** Very High · **Effort:** Medium per 25-sprite pack  
-**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesBatch6.ts` (and onward), `src/game/vectormonSprites.test.ts`  
-**Why it matters:** Both Classic 2D and the new live HD-2D renderer (`vectormonSpriteAtlasCache.ts`) pull directly from the bespoke sprite registry, so every 25-sprite pack upgrades both render editions automatically.
+### 1. Upgraded Bespoke Vectormon 1:1 Pixel Sprites (`157 → 324`)
+**Status:** `[~]` In Progress (`157 / 324` done; `167` remaining — Batch 8 ready) · **Impact:** Very High · **Effort:** Medium per 25-sprite pack  
+**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesBatch7.ts` (and onward), `src/game/vectormonSprites.test.ts`  
+**Why it matters:** Both Classic 2D and the new live HD-2D renderer (`vectormonSpriteAtlasCache.ts`) pull directly from the bespoke sprite registry, so every pack upgrades both render editions automatically.
 - [x] **Batch 6 (`127 → 152`):** Completed in `src/game/vectormonSpritesBatch6.ts` (logged in `docs/completed/done.md`).
-- [ ] **Batch 7 (`152 → 177`):** Remaining heavy hitters from Dragon Ball (*Piccolo Jr.*, *Moro*, *Super 17*, *Cumber*, *Hearts*, *General Rilldo*), Hellaverse (*Valentino*, *Velvette*, *Lute*, *Mammon*, *Asmodeus*, *Striker*), Sega Genesis (*Death Adder*, *Neff*, *Shadow Master*, *Seven Force*), The Matrix (*Seraph*, *Merovingian*, *Deus Ex Machina*), PlayStation/Xbox (*Baron Praxis*, *Nebulax*, *Gravemind*, *Gargos*, *Prophet of Regret*), and Homestar Runner (*Dangeresque*).
-- [ ] **Batch 8+ (`177 → 324`):** Remaining Cyberpunk 2077, Arcane, Hollow Knight, Hades, JJK, Demon Slayer, Chainsaw Man, JoJo, Bleach, DOOM, and Homestar Runner roster members until `324 / 324` bespoke coverage is achieved.
-- [ ] Keep every pack strictly `25` unique entries (zero overlap, zero dead keys) enforced by `src/game/vectormonSprites.test.ts`, with matte styling on all South Park entries and shiny variants verified.
+- [x] **Batch 7 (`152 → 157`):** Completed in `src/game/vectormonSpritesBatch7.ts` — a mixed focus pack upgrading 5 standout procedural species: *Kashimo* (Jujutsu Kaisen), *Neff* (Sega Genesis / Altered Beast), *White Defender* (Hollow Knight: Silksong), *Weather Report* (JoJo Stone Ocean), and *Dorio* (Cyberpunk: Edgerunners).
+- [ ] **Batch 8+ (`157 → 324`):** Remaining heavy hitters from Dragon Ball (*Piccolo Jr.*, *Moro*, *Super 17*, *Cumber*, *Hearts*, *General Rilldo*), Hellaverse (*Valentino*, *Velvette*, *Lute*, *Mammon*, *Asmodeus*, *Striker*), Sega Genesis (*Death Adder*, *Shadow Master*, *Seven Force*), The Matrix (*Seraph*, *Merovingian*, *Deus Ex Machina*), PlayStation/Xbox (*Baron Praxis*, *Nebulax*, *Gravemind*, *Gargos*, *Prophet of Regret*), Homestar Runner (*Dangeresque*), and remaining Cyberpunk 2077, Arcane, Hollow Knight, Hades, JJK, Demon Slayer, Chainsaw Man, JoJo, Bleach, DOOM roster members until `324 / 324` bespoke coverage is achieved.
+- [ ] Keep every pack's entries unique (zero overlap, zero dead keys) enforced by `src/game/vectormonSprites.test.ts`, with matte styling on all South Park entries and shiny variants verified.
 
 ---
 
