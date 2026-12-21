@@ -185,6 +185,14 @@ export function BossPlayShell({
     return () => window.clearTimeout(id);
   }, [demoMode, phase, roster, startRun]);
 
+  // Restore neutral music stem and clear boss theme override on unmount
+  useEffect(() => {
+    return () => {
+      audioRef.current?.setBossThemeOverride(null);
+      audioRef.current?.setAudioStemState('calm');
+    };
+  }, []);
+
   // Capture-phase keyboard controls
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {

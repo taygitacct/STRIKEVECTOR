@@ -21,15 +21,15 @@ A cinematic, self-skipping startup splash screen displayed on **cold launch** of
 
 - **Full-Viewport Stage**: High-DPI `<canvas>` fills `100vw × 100vh` with subtle cinematic letterbox bars (`clamp(28px, 6vh, 64px)`) so action reads cleanly at 16:9, ultrawide, and laptop aspect ratios.
 - **Main Title (Front & Center)**:
-  - Randomly selected from the **7 Favorites** in `/docs/TITLES.md`.
-  - Oversized geometric display typography for the acronym (`W.T.F.`, `O.M.G.`, `F.M.L.`, `S.L.O.P.`, `J.A.N.K.`, `S.T.F.U.`, `G.T.F.O.`) with crisp subtitle expansion directly beneath.
+  - Randomly selected from the **12 Favorites** in `/docs/TITLES.md`.
+  - Oversized geometric display typography for the acronym (`W.T.F.`, `O.M.G.`, `F.M.L.`, `S.L.O.P.`, `J.A.N.K.`, `S.T.F.U.`, `G.T.F.O.`, `T.M.G.`, `B.O.S.S.`, `N.S.F.W.`, `R.P.G.`, `C.A.O.S.`) with crisp subtitle expansion directly beneath.
   - Backed by a soft radial dark contrast scrim so the title stays 100% legible over bright scenes (e.g., *Couch Gag*, *Office Printer Rage*) and high-glow scenes (e.g., *Beam Struggle Crater*).
 - **Bottom Tagline (Bottom Center, Smaller Font)**:
-  - Randomly selected from **all 4 categories (27 entries)** in `/docs/TITLES.md`:
-    1. *Mildly Sarcastic / Dev Humor* (11)
-    2. *Playfully Rude / Toilet Humor* (6)
-    3. *Blue / Slightly Vulgar (Surprisingly Accurate)* (8)
-    4. *Sneaky Backronyms for the Current Name* (2)
+  - Randomly selected from **all 4 categories (42 entries)** in `/docs/TITLES.md`:
+    1. *Mildly Sarcastic / Dev Humor* (17)
+    2. *Playfully Rude / Toilet Humor* (9)
+    3. *Blue / Slightly Vulgar (Surprisingly Accurate)* (11)
+    4. *Sneaky Backronyms for the Current Name* (5)
   - Selection always enforces `bottomTagline.acronym !== mainTitle.acronym` so the screen never repeats itself.
   - Subtle category micro-label sits just above or beside the skip hint (`Press any key or click to skip`).
 - **Progress Hairline**: A slim `2px` bottom progress bar tinted with the active scene's `accentHex` fills smoothly from `0%` to `100%` over the scene's runtime (`24.0s–30.0s`).
@@ -38,7 +38,7 @@ A cinematic, self-skipping startup splash screen displayed on **cold launch** of
 
 ## 3. Title & Tagline Pools (Synced with `/docs/TITLES.md`)
 
-### Main Title Pool (7 Favorites)
+### Main Title Pool (12 Favorites)
 - **W.T.F.** — *We Tried Focusing*
 - **O.M.G.** — *One More Genre*
 - **F.M.L.** — *Fifty Modes Later*
@@ -46,8 +46,13 @@ A cinematic, self-skipping startup splash screen displayed on **cold launch** of
 - **J.A.N.K.** — *Jukebox, Arena, Nonsense, Keys*
 - **S.T.F.U.** — *Stickfigures? That’s Fundamentally Unrelated*
 - **G.T.F.O.** — *Genres Totally Fused Outright*
+- **T.M.G.** — *Too Many Genres*
+- **B.O.S.S.** — *Bloated Overkill Scope Syndrome*
+- **N.S.F.W.** — *Not Stick-Fighting Whatsoever*
+- **R.P.G.** — *Relentlessly Pivoting Genres*
+- **C.A.O.S.** — *Chess, Arena, Opera, Slaps*
 
-### Bottom Tagline Pool (27 Entries Across 4 Categories)
+### Bottom Tagline Pool (42 Entries Across 4 Categories)
 Exact entries drawn verbatim from `/docs/TITLES.md` across *Mildly Sarcastic / Dev Humor*, *Playfully Rude / Toilet Humor*, *Blue / Slightly Vulgar (Surprisingly Accurate)*, and *Sneaky Backronyms for the Current Name*.
 
 ---
@@ -200,22 +205,22 @@ Implemented in `src/rendering/splashScenesHd.ts` paired with the **lazy-loaded T
 
 | File | Responsibility |
 | --- | --- |
-| `docs/TITLES.md` | Canonical source for the 7 favorite main titles and 27 categorized taglines. |
+| `docs/TITLES.md` | Canonical source for the 12 favorite main titles and 42 categorized taglines. |
 | `docs/SPLASHSCREEN.md` | This design specification, storyboard catalog, and boot-flow contract. |
-| `src/game/splashScreenData.ts` | Pure, unit-testable data pools (`SPLASH_MAIN_TITLES`, `SPLASH_TAGLINES`, `SPLASH_SCENES` — **38 scenes**), `pickRandomSplashSelection()`, and zero-spoiler `castSplashActors()`. |
+| `src/game/splashScreenData.ts` | Pure, unit-testable data pools (`SPLASH_MAIN_TITLES`, `SPLASH_TAGLINES`, `SPLASH_SCENES` — **38 scenes**), `pickRandomSplashSelection()`, `createSplashSessionForScene()`, `createRandomSplashSession()`, and zero-spoiler `castSplashActors()`. |
 | `src/rendering/splashSceneShared.ts` | Shared Canvas 2D drawing helpers (`drawSkyGradient`, `drawComicBubble`, `drawGroundShadow`, `drawSplashActor`) and math utilities. |
 | `src/rendering/splashSceneRenderer.ts` | Core 8 parody scenes plus dispatcher routing all 38 scene IDs, vignette scrim, and letterbox bars. |
 | `src/rendering/splashScenesExtraA.ts` | 13 movie and TV parody scenes (Batch A). |
 | `src/rendering/splashScenesExtraB.ts` | 12 anime, sci-fi, and gaming cinema parody scenes (Batch B). |
 | `src/rendering/splashScenesHd.ts` | 5 atmospheric backdrops paired with the lazy-loaded Three.js `Finale3DBossLayer` HD 3D PBR overlay. |
-| `src/components/SplashScreenOverlay.tsx` | Full-viewport `z-[120]` React overlay managing `requestAnimationFrame`, high-DPI canvas sizing, lazy Three.js 3D layer mounting/teardown, title/tagline scrim typography, capture-phase skip listeners, gamepad polling, and fades. |
-| `src/game/splashScreenData.test.ts` | Unit tests locking title/tagline counts, 38 scene uniqueness & durations (including 5 HD 3D scenes), non-repeating tagline selection, and zero-spoiler casting guarantees. |
-| `src/App.tsx` | Mounts `<SplashScreenOverlay />` on cold boot unless `?bongoPet=1` or `?autostart=1` is present. |
+| `src/components/SplashScreenOverlay.tsx` | Full-viewport `z-[120]` React overlay managing `requestAnimationFrame`, high-DPI canvas sizing, lazy Three.js 3D layer mounting/teardown, title/tagline scrim typography, capture-phase skip listeners, gamepad polling, fades, and optional `sessionOverride` replay mode. |
+| `src/components/MusicJukeboxModal.tsx` | Houses the **Splash Scenes (38)** replay tab with `All` / `2D Parodies` / `HD 3D PBR` filters, search input, and **Random Splash** launcher. |
+| `src/game/splashScreenData.test.ts` | Unit tests locking 12 main titles, 42 categorized taglines, 38 scene uniqueness & durations (including 5 HD 3D scenes), non-repeating tagline selection, replay session helpers, and zero-spoiler casting guarantees. |
+| `src/App.tsx` | Mounts `<SplashScreenOverlay />` on cold boot unless `?bongoPet=1` or `?autostart=1` is present, and mounts on-demand Jukebox replays via `sessionOverride`. |
 
 ---
 
 ## 8. Future Enhancements (Backlog)
 
 - **Optional Splash Audio Sting**: Subtle per-scene Web Audio foley sting (rain wash, lightsaber hum, bonfire crackle, printer crunch) gated behind the user's global Mute preference and browser autoplay unlock.
-- **Splash Replay Button**: Optional *"Replay Intro"* button inside the **About** modal or **Visuals & Audio** hub for players who want to watch another random scene on demand.
 - **Unlocked Scene Gallery**: Track which parody scenes the player has seen in `localStorage`.

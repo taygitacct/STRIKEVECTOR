@@ -31,6 +31,7 @@ import {
 } from '../game/bongoBossLogic';
 import { pickRandomBossShoutLine } from '../game/bossCatalog';
 import type { FighterAction } from '../game/types';
+import { resolveScaledSfxGain } from '../game/audioDynamic';
 import {
   type BongoPetParticle,
   drawBongoDesk,
@@ -48,6 +49,9 @@ interface BongoBossPetProps {
   reducedFlashing?: boolean;
   electronOverlay?: boolean;
   milestoneToast?: string | null;
+  globalMasterVolume?: number;
+  globalSfxVolume?: number;
+  globalMuted?: boolean;
   onRegisterClick: (triggeredShout: boolean, count?: number) => boolean;
   onUpdateSettings: (patch: Partial<BongoBossSettings>) => void;
   onOpenWardrobe: () => void;
@@ -231,6 +235,9 @@ export function BongoBossPet({
   reducedFlashing = false,
   electronOverlay = false,
   milestoneToast = null,
+  globalMasterVolume = 1,
+  globalSfxVolume = 1,
+  globalMuted = false,
   onRegisterClick,
   onUpdateSettings,
   onOpenWardrobe,
@@ -289,6 +296,16 @@ export function BongoBossPet({
   entryRef.current = entry;
   const reducedRef = useRef(reducedFlashing);
   reducedRef.current = reducedFlashing;
+  const globalAudioRef = useRef({
+    masterVolume: globalMasterVolume,
+    sfxVolume: globalSfxVolume,
+    muted: globalMuted,
+  });
+  globalAudioRef.current = {
+    masterVolume: globalMasterVolume,
+    sfxVolume: globalSfxVolume,
+    muted: globalMuted,
+  };
 
   // Dragging state — works smoothly in BOTH Electron (OS window position IPC) and Web (fixed CSS)
   const dragRef = useRef<{
@@ -446,7 +463,15 @@ export function BongoBossPet({
     a.actionTimer = 0.38;
 
     pulseHudActivity();
-    playBongoSfx(audioCtxRef, s.soundPack, s.volume, s.muted, hand);
+    const gAudio = globalAudioRef.current;
+    const effectiveMuted = gAudio.muted || s.muted;
+    const effectiveVolume = resolveScaledSfxGain({
+      masterVolume: gAudio.masterVolume,
+      sfxVolume: gAudio.sfxVolume,
+      localVolume: s.volume,
+      muted: effectiveMuted,
+    });
+    playBongoSfx(audioCtxRef, s.soundPack, effectiveVolume, effectiveMuted, hand);
     spawnEffectParticles(s.effectId, hand);
 
     // Choose shout line if enabled

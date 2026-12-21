@@ -9,10 +9,11 @@ import { BESPOKE_SPRITES_BATCH5 } from './vectormonSpritesBatch5';
 import { BESPOKE_SPRITES_BATCH6 } from './vectormonSpritesBatch6';
 import { BESPOKE_SPRITES_BATCH7 } from './vectormonSpritesBatch7';
 import { BESPOKE_SPRITES_BATCH8 } from './vectormonSpritesBatch8';
+import { BESPOKE_SPRITES_BATCH9 } from './vectormonSpritesBatch9';
 
-test('bespoke Vectormon sprite registry reaches 167+ iconic 1:1 sprites', () => {
+test('bespoke Vectormon sprite registry reaches 193+ iconic 1:1 sprites', () => {
   const count = getBespokeSpriteCount();
-  assert.ok(count >= 167, `expected >= 167 bespoke sprites, got ${count}`);
+  assert.ok(count >= 193, `expected >= 193 bespoke sprites, got ${count}`);
   const extraIds = Object.keys(BESPOKE_SPRITES_EXTRA);
   const expansionIds = Object.keys(BESPOKE_SPRITES_EXPANSION);
   const batch4Ids = Object.keys(BESPOKE_SPRITES_BATCH4);
@@ -20,13 +21,18 @@ test('bespoke Vectormon sprite registry reaches 167+ iconic 1:1 sprites', () => 
   const batch6Ids = Object.keys(BESPOKE_SPRITES_BATCH6);
   const batch7Ids = Object.keys(BESPOKE_SPRITES_BATCH7);
   const batch8Ids = Object.keys(BESPOKE_SPRITES_BATCH8);
+  const batch9Ids = Object.keys(BESPOKE_SPRITES_BATCH9);
   assert.equal(extraIds.length, 25);
   assert.equal(expansionIds.length, 25);
   assert.equal(batch4Ids.length, 25);
   assert.equal(batch5Ids.length, 25);
   assert.equal(batch6Ids.length, 25);
   assert.equal(batch7Ids.length, 5);
-  assert.equal(batch8Ids.length, 10);
+  assert.equal(batch8Ids.length, 11);
+  assert.equal(batch9Ids.length, 25);
+  assert.ok(batch8Ids.includes('sodapoppin'), 'expected sodapoppin in BESPOKE_SPRITES_BATCH8');
+  assert.ok(batch9Ids.includes('db_boss_piccolo_jr'), 'expected db_boss_piccolo_jr in BESPOKE_SPRITES_BATCH9');
+  assert.ok(batch9Ids.includes('sg_boss_seven_force'), 'expected sg_boss_seven_force in BESPOKE_SPRITES_BATCH9');
   const combined = [
     ...extraIds,
     ...expansionIds,
@@ -35,6 +41,7 @@ test('bespoke Vectormon sprite registry reaches 167+ iconic 1:1 sprites', () => 
     ...batch6Ids,
     ...batch7Ids,
     ...batch8Ids,
+    ...batch9Ids,
   ];
   assert.equal(new Set(combined).size, combined.length, 'overlapping sprite IDs across expansion packs');
 });

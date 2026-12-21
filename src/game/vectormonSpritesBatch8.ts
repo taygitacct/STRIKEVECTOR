@@ -1,30 +1,17 @@
 /**
- * Bespoke 1:1 Vectormon Pixel Sprites — Expansion Pack VII (Batch 8: +10 Species)
+ * Bespoke 1:1 Vectormon Pixel Sprites — Expansion Pack VII (Batch 8: +11 Species)
  * Promoted from the reviewed .preview/batch8-candidates/ drafts:
  * Buddha (jade mecha bodhisattva), VideoGameDunkey (big-O boss gremlin),
  * Jynxzi (rainbow rage streamer mech), Mr. Checkbook (cyan/blue panther
  * arcade knight with magenta lightning crest), Sheila Broflovski (winged
  * desert matriarch boss), X-Elixir (arcane glass elixir golem), Lirik
- * (cursed lich-king), Shroud (chrome sniper mech), Valkyrae (cozy V-tuber
- * arcana), and Northernlion (bearded cozy scholar).
+ * (cursed lich-king), Shroud (chrome sniper mech), Sodapoppin (purple/cyan
+ * beanie variety pioneer with feral-druid claw gauntlets), Valkyrae (crimson
+ * valkyrie arcana), and Northernlion (bearded lion king strategist).
  * Each design preserves the 68x66 bounding box, bottom-center (0,26) anchor,
  * and 1x-silhouette readability invariants shared with all bespoke sprites.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
-
-/**
- * Batch 8 shared bespoke-drawer toolkit — mirrors the crisp voxel-bevel +
- * `#0d111b` outline style of Bowser / Metal Sonic / Hollow Knight / Batch 7,
- * and adds the material-shading layers the Batch 8 species showcase:
- * metallic specular strips (env mapping), glass transparency + refraction
- * glints, emissive glow gradients, phase-animated FX, and double-outline rims.
- *
- * Invariants: 68x66 bbox, bottom-center anchor (0,26), symmetric around x=0,
- * frozen preview pose at t=0.13, palette-driven with shiny-aware colors.
- */
-
-
-
 
 function clampByte(n: number): number {
   return Math.max(0, Math.min(255, Math.round(n)));
@@ -315,16 +302,6 @@ function glow(
   ctx.restore();
 }
 
-/**
- * Batch 8 draft — BUDDHA (SPIRIT / cyber) — Jade Mecha Bodhisattva.
- * Material showcase: GOLD-CHROME env-mapped halo ring & crown (metal env
- * bands), jade organic gradient skin, glass mandorla aura panel, emissive
- * third-eye + lotus core, and slow phase-animated prayer-orb orbit.
- * Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
-
 // ---- drawBuddha ----
 function drawBuddha(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const float = Math.sin(t * 2.6) * 1.4;
@@ -448,16 +425,6 @@ function drawBuddha(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBa
     poly(ctx, [[-2, -31 + float], [0, -37 + float], [2, -31 + float]], gold);
   }
 };
-
-/**
- * Batch 8 draft — VIDEOGAMEDUNKE (STRIKE / horned) — Big 'Ol Boss Gremlin.
- * Material showcase: MASSIVE organic-gradient belly with wet specular sheen,
- * gold-CHROME env-mapped shoulder pauldrons & cigar band, glass soda-jar
- * chest tank with fizz bubbles, ivory horn nubs, and emissive ember breath.
- * Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
 
 // ---- drawDunkey ----
 function drawDunkey(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -669,16 +636,6 @@ function drawDunkey(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBa
   }
 };
 
-/**
- * Batch 8 draft — JYNXZI (SPIRIT / cyber) — Rainbow Rampage Storm Rager.
- * Material showcase: RAINBOW-CYBER env-mapped headset & visor rig (multi-band
- * chrome gradient), red-energy storm aura, emissive RGB LED strip with
- * phase-animated chase lights, glass streaming-desk monitor, and chrome
- * mic boom arm. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
-
 // ---- drawJynxzi ----
 function drawJynxzi(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const shout = Math.sin(t * 5.4); // rage-shout pose
@@ -804,16 +761,6 @@ function drawJynxzi(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBa
   glow(ctx, 22, -30, 6, cyber, 0.25);
 };
 
-/**
- * Batch 8 draft — LIRIK (SHADOW / armored) — Cursed Lich-King of the Blue Flame.
- * Material showcase: INDIGO-CHROME env-mapped cursed plate armor (metal env
- * bands + specular streaks), shadow-ember cloak with gradient falloff, glass
- * soul-lantern with refraction glints, emissive gold soul-flames with phase
- * flicker, and horned bone crown. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
-
 // ---- drawLirik ----
 function drawLirik(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const breathe = Math.sin(t * 2.7) * 1.2;
@@ -926,20 +873,6 @@ function drawLirik(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBac
     px(ctx, -5, -17 + breathe, 10, 2, flame);
   }
 };
-
-/**
- * Batch 8 draft — MR. CHECKBOOK (STRIKE / armored) — Blue Panther Arcade Knight.
- * Head is a stylized ANGLED-EAR BLUE PANTHER matching the Mr_Checkbook logo:
- * sharp brow/snout geometry, crisp `#0d111b` outline, env-mapped blue metallic
- * sheen, rim highlights, and readable glowing eyes at 1x-3x.
- * Torso palette is committed: ONE dominant deep-slate base + ONE cyan accent,
- * with clean beveled shoulder/arm plates (no floating flat stripes).
- * Materials: env-mapped blue chrome (metalBox bands + specular streak),
- * phase-animated cyan chest core. Frozen pose t=0.13, bbox 68x66,
- * bottom-center anchor (0,26), full pal.shiny + isBack support.
- */
-
-
 
 // ---- drawMrCheckbook ----
 function drawMrCheckbook(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -1115,16 +1048,6 @@ function drawMrCheckbook(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette,
   }
 };
 
-/**
- * Batch 8 draft — NORTHERNLION (SPIRIT / agile) — Bearded Lion King of Strategy.
- * Material showcase: GOLD-CHROME env-mapped lion mane plates & crown,
- * glass gaming-visor with refraction glints over the eyes, emissive mane
- * edge-light runes, and organic gradient fur/robe layers. Frozen pose t=0.13,
- * bbox 68x66, anchor (0,26).
- */
-
-
-
 // ---- drawNorthernlion ----
 function drawNorthernlion(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const bob = Math.sin(t * 3.3) * 1.0;
@@ -1259,16 +1182,6 @@ function drawNorthernlion(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette
     px(ctx, -6, -32 + bob, 12, 1, adj(chrome, 0.7));
   }
 };
-
-/**
- * Batch 8 draft — SHEILA BROFLOVSKI (WILD / winged) — Gun-Toting Desert Matriarch.
- * Material showcase: GOLD-CHROME env-mapped shotgun receiver & scope glint,
- * translucent green camouflage net wing-cape with rim light, glass canteen
- * flask on the belt, emissive muzzle-flash with phase flicker, and leather
- * organic gradient saddle gear. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
 
 // ---- drawSheila ----
 function drawSheila(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -1510,16 +1423,6 @@ function drawSheila(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBa
   }
 };
 
-/**
- * Batch 8 draft — SHROUD (CYBER / cyber) — Chrome Sniper Mech.
- * Material showcase: METALLIC env-mapped chrome plating (vertical sky/horizon/
- * ground reflection bands + specular streaks), glass holo-visor with refraction
- * glints, emissive scan-line optic, phase-animated target-lock reticle, and
- * rim-lit matte black tactical gear. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
-
 // ---- drawShroud ----
 function drawShroud(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const hover = Math.sin(t * 4.4) * 1.0;
@@ -1627,15 +1530,383 @@ function drawShroud(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBa
   px(ctx, -1, ry - 1, 2, 2, optic); // reticle center dot
 };
 
-/**
- * Batch 8 draft — VALKYRAE (BLAZE / armored) — Crimson Valkyrie of the Battle Pass.
- * Material showcase: CRIMSON-CHROME env-mapped battle armor (metal env bands
- * + specular streaks), glass wing-blade membranes with rim light and refraction
- * glints, emissive hair-flame core with phase flicker, and organic ponytail
- * gradient. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
+// ---- drawSodapoppin ----
+function drawSodapoppin(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
+  const bob = Math.sin(t * 3.1) * 1.1;
+  const clawPulse = Math.sin(t * 7.2) > 0;
 
+  // Palette synced with bosses.ts (primaryColor #a855f7, glowColor #22d3ee)
+  // and rig.ts `soda_beanie`, with golden/teal shiny variant.
+  const purple = pal.shiny ? '#fbbf24' : '#a855f7';
+  const purpleDeep = pal.shiny ? '#b45309' : '#6b21a8';
+  const purpleLit = pal.shiny ? '#fef08a' : '#d8b4fe';
+  const cyan = pal.shiny ? '#2dd4bf' : '#22d3ee';
+  const cyanLite = pal.shiny ? '#ccfbf1' : '#a5f3fc';
+  const hoodie = pal.shiny ? '#1c1917' : '#1e1b2e';
+  const hoodieMid = adj(hoodie, 1.35, 8);
+  const chrome = '#94a3b8';
+  const skin = '#ecc6a6';
+  const hair = pal.shiny ? '#92400e' : '#6b4423';
+  const hairDeep = adj(hair, 0.65);
 
+  groundShadow(ctx, 22, 6, 26, purple);
+  glow(ctx, 0, -9 + bob, 31, purple, 0.17);
+  glow(ctx, -20, 2 + bob, 11, cyan, clawPulse ? 0.24 : 0.15);
+  glow(ctx, 20, 2 + bob, 11, cyan, clawPulse ? 0.24 : 0.15);
+
+  // ---- Back feral-druid fur collar tufts (anchors armored silhouette) ----
+  poly(
+    ctx,
+    [
+      [-15, -10 + bob],
+      [-20, -14 + bob],
+      [-13, -15 + bob],
+      [-8, -10 + bob],
+    ],
+    purpleDeep,
+  );
+  poly(
+    ctx,
+    [
+      [15, -10 + bob],
+      [20, -14 + bob],
+      [13, -15 + bob],
+      [8, -10 + bob],
+    ],
+    purpleDeep,
+  );
+  px(ctx, -17, -14 + bob, 3, 1, purpleLit);
+  px(ctx, 14, -14 + bob, 3, 1, purpleLit);
+
+  // ---- Legs: dark joggers + cyan seam ticks + chrome-toed sneakers ----
+  vbox(ctx, -9, 10, 7, 11, '#0f172a');
+  vbox(ctx, 2, 10, 7, 11, '#0f172a');
+  px(ctx, -9, 14, 7, 1, adj(purple, 0.85)); // knee band
+  px(ctx, 2, 14, 7, 1, adj(purple, 0.85));
+  px(ctx, -3, 12, 1, 7, cyan); // inner jogger pip
+  px(ctx, 2, 12, 1, 7, cyan);
+  // Sneakers with env-mapped chrome toe caps
+  vbox(ctx, -11, 21, 10, 4, purpleDeep);
+  vbox(ctx, 1, 21, 10, 4, purpleDeep);
+  metalBox(ctx, -12, 22, 4, 3, chrome);
+  metalBox(ctx, 8, 22, 4, 3, chrome);
+  px(ctx, -10, 21, 8, 1, cyan); // sole highlight stripe
+  px(ctx, 2, 21, 8, 1, cyan);
+
+  // ---- Torso: cyan rim-lit variety hoodie + feral chest armor ----
+  vbox(ctx, -12, -9 + bob, 24, 19, hoodie);
+  // Rim lighting so dark hoodie reads crisply against dark backgrounds
+  px(ctx, -12, -9 + bob, 1, 19, mix(cyan, hoodie, 0.35));
+  px(ctx, 11, -9 + bob, 1, 19, mix(purpleLit, hoodie, 0.35));
+  px(ctx, -11, -9 + bob, 22, 1, adj(hoodie, 1.55, 16));
+  px(ctx, -12, 9 + bob, 24, 1, adj(hoodie, 0.55));
+  // Belt / tactical waist break
+  vbox(ctx, -12, 7 + bob, 24, 3, adj(hoodie, 0.72));
+  metalBox(ctx, -3, 7 + bob, 6, 3, chrome);
+  px(ctx, -1, 8 + bob, 2, 1, cyan);
+
+  if (!isBack) {
+    // Zipper seam & beveled fabric folds
+    px(ctx, -1, -8 + bob, 2, 15, hoodieMid);
+    px(ctx, -2, -8 + bob, 1, 15, adj(hoodie, 1.35, 8));
+    px(ctx, 1, -8 + bob, 1, 15, adj(hoodie, 0.6));
+    // Purple hoodie drawstrings with chrome aglets
+    px(ctx, -4, -8 + bob, 1, 7, purpleLit);
+    px(ctx, 3, -8 + bob, 1, 7, purpleLit);
+    px(ctx, -4, -1 + bob, 1, 2, '#f8fafc');
+    px(ctx, 3, -1 + bob, 1, 2, '#f8fafc');
+    // Armored feral chest badge: glowing purple->cyan "PYAH" energy diamond
+    energyPoly(
+      ctx,
+      [
+        [0, -6 + bob],
+        [6, -1 + bob],
+        [0, 4 + bob],
+        [-6, -1 + bob],
+      ],
+      purple,
+      cyan,
+      -6 + bob,
+      4 + bob,
+      '#0d111b',
+      '#f8fafc',
+    );
+    glow(ctx, 0, -1 + bob, 7, cyan, clawPulse ? 0.42 : 0.25);
+    // Kangaroo pocket shadow seam
+    px(ctx, -8, 4 + bob, 5, 2, hoodieMid);
+    px(ctx, 3, 4 + bob, 5, 2, hoodieMid);
+  } else {
+    // Back view: slouchy draped hood panel + feral triple-claw emblem
+    poly(
+      ctx,
+      [
+        [-9, -9 + bob],
+        [9, -9 + bob],
+        [6, -1 + bob],
+        [-6, -1 + bob],
+      ],
+      purpleDeep,
+    );
+    px(ctx, -8, -9 + bob, 16, 1, purpleLit);
+    px(ctx, -5, -2 + bob, 10, 1, adj(purpleDeep, 0.6));
+    // Triple diagonal cyan claw marks on backplate
+    stroke(
+      ctx,
+      [
+        [-4, 0 + bob],
+        [-1, 6 + bob],
+      ],
+      cyan,
+      1.3,
+    );
+    stroke(
+      ctx,
+      [
+        [0, -1 + bob],
+        [2, 6 + bob],
+      ],
+      cyanLite,
+      1.3,
+    );
+    stroke(
+      ctx,
+      [
+        [4, 0 + bob],
+        [5, 5 + bob],
+      ],
+      cyan,
+      1.3,
+    );
+    // Trailing chrome headset wire down back
+    stroke(
+      ctx,
+      [
+        [-10, -18 + bob],
+        [-9, -10 + bob],
+        [-6, -4 + bob],
+      ],
+      adj(chrome, 0.7),
+      1,
+    );
+  }
+
+  // ---- Angled feral-druid armored pauldrons (env-mapped chrome + fang horns) ----
+  poly(
+    ctx,
+    [
+      [-12, -10 + bob],
+      [-21, -8 + bob],
+      [-19, -1 + bob],
+      [-12, -2 + bob],
+    ],
+    purple,
+  );
+  poly(
+    ctx,
+    [
+      [12, -10 + bob],
+      [21, -8 + bob],
+      [19, -1 + bob],
+      [12, -2 + bob],
+    ],
+    purple,
+  );
+  px(ctx, -20, -8 + bob, 8, 1, purpleLit);
+  px(ctx, 12, -8 + bob, 8, 1, purpleLit);
+  px(ctx, -19, -2 + bob, 7, 1, cyan); // cyan trim edge
+  px(ctx, 12, -2 + bob, 7, 1, cyan);
+  // Upward-curving white/cyan feral fang spikes on each pauldron
+  poly(
+    ctx,
+    [
+      [-20, -8 + bob],
+      [-24, -15 + bob],
+      [-16, -9 + bob],
+    ],
+    cyanLite,
+  );
+  poly(
+    ctx,
+    [
+      [20, -8 + bob],
+      [24, -15 + bob],
+      [16, -9 + bob],
+    ],
+    cyanLite,
+  );
+
+  // ---- Arms + Twin Feral-Druid Claw Gauntlets ----
+  vbox(ctx, -19, -1 + bob, 7, 9, hoodie);
+  vbox(ctx, 12, -1 + bob, 7, 9, hoodie);
+  px(ctx, -19, -1 + bob, 1, 9, mix(cyan, hoodie, 0.35));
+  px(ctx, 18, -1 + bob, 1, 9, mix(purpleLit, hoodie, 0.35));
+  // Env-mapped chrome knuckle gauntlets
+  metalBox(ctx, -21, 7 + bob, 8, 5, chrome);
+  metalBox(ctx, 13, 7 + bob, 8, 5, chrome);
+  px(ctx, -20, 8 + bob, 6, 1, cyan);
+  px(ctx, 14, 8 + bob, 6, 1, cyan);
+
+  // Triple curved feral claw blades ("FERAL DRUID FANG BARRAGE!")
+  const clawShift = clawPulse ? 1 : 0;
+  for (let i = 0; i < 3; i += 1) {
+    const oy = i * 2.5;
+    // Left claws sweeping down-left
+    energyPoly(
+      ctx,
+      [
+        [-21, 8 + oy * 0.6 + bob],
+        [-29 - clawShift, 4 + oy * 1.4 + bob],
+        [-21, 10 + oy * 0.6 + bob],
+      ],
+      cyanLite,
+      purple,
+      4 + bob,
+      14 + bob,
+      '#0d111b',
+    );
+    // Right claws sweeping down-right
+    energyPoly(
+      ctx,
+      [
+        [21, 8 + oy * 0.6 + bob],
+        [29 + clawShift, 4 + oy * 1.4 + bob],
+        [21, 10 + oy * 0.6 + bob],
+      ],
+      cyanLite,
+      purple,
+      4 + bob,
+      14 + bob,
+      '#0d111b',
+    );
+  }
+  // Phase-animated "Pyah" energy sparks around claws
+  if (clawPulse) {
+    px(ctx, -30, 1 + bob, 2, 2, '#f8fafc');
+    px(ctx, 28, 12 + bob, 2, 2, purpleLit);
+  } else {
+    px(ctx, -28, 13 + bob, 2, 2, cyanLite);
+    px(ctx, 29, 2 + bob, 2, 2, '#f8fafc');
+  }
+
+  // ---- Head: organic skin + messy hair + chrome headset + iconic soda_beanie ----
+  const hy = -26 + bob;
+  organicBox(ctx, -10, hy + 2, 20, 15, skin);
+  // Messy brown hair peeking under beanie on sides
+  px(ctx, -11, hy + 4, 2, 6, hair);
+  px(ctx, 9, hy + 4, 2, 6, hair);
+  px(ctx, -10, hy + 3, 20, 2, hairDeep);
+
+  if (!isBack) {
+    // Sleek translucent cyan-tinted gamer glasses (deadpan "actually cooked" look)
+    glassBox(ctx, -9, hy + 6, 8, 5, '#0f172a');
+    glassBox(ctx, 1, hy + 6, 8, 5, '#0f172a');
+    px(ctx, -1, hy + 8, 2, 1, chrome); // bridge
+    // Half-lidded tired veteran eyes behind glass
+    px(ctx, -7, hy + 8, 4, 2, '#f8fafc');
+    px(ctx, 3, hy + 8, 4, 2, '#f8fafc');
+    px(ctx, -6, hy + 9, 2, 1, '#0d111b');
+    px(ctx, 4, hy + 9, 2, 1, '#0d111b');
+    px(ctx, -8, hy + 7, 6, 1, hairDeep); // heavy lid / flat brow L
+    px(ctx, 2, hy + 6, 6, 1, hairDeep); // slightly cocked smirk brow R
+    // Scruffy beard / goatee + crooked "Pyah!" smirk
+    poly(
+      ctx,
+      [
+        [-8, hy + 13],
+        [8, hy + 13],
+        [6, hy + 17],
+        [-6, hy + 17],
+      ],
+      hairDeep,
+      '',
+      0,
+    );
+    px(ctx, -4, hy + 14, 8, 1, '#0d111b'); // mouth line
+    px(ctx, 2, hy + 13, 3, 1, '#f8fafc'); // smirk tooth glint
+    px(ctx, -1, hy + 16, 2, 1, hair); // chin scruff highlight
+  } else {
+    // Back of head: messy chestnut hair nape under beanie cuff
+    vbox(ctx, -9, hy + 5, 18, 10, hair);
+    px(ctx, -7, hy + 11, 14, 2, hairDeep);
+    px(ctx, -4, hy + 13, 8, 2, hairDeep);
+  }
+
+  // ---- Iconic `soda_beanie` (matching rig.ts: #a855f7 dome + #22d3ee cuff) ----
+  poly(
+    ctx,
+    [
+      [-12, hy + 3],
+      [-11, hy - 4],
+      [-6, hy - 8],
+      [6, hy - 8],
+      [11, hy - 4],
+      [12, hy + 3],
+    ],
+    purple,
+  );
+  // Slouch crown tip on top
+  poly(
+    ctx,
+    [
+      [-5, hy - 8],
+      [2, hy - 11],
+      [8, hy - 6],
+    ],
+    purpleDeep,
+  );
+  px(ctx, -5, hy - 7, 10, 1, purpleLit); // dome highlight
+  // Vertical knit ribs
+  px(ctx, -6, hy - 6, 1, 7, purpleDeep);
+  px(ctx, 0, hy - 7, 1, 8, purpleDeep);
+  px(ctx, 6, hy - 6, 1, 7, purpleDeep);
+  // Thick cyan cuffed brim
+  vbox(ctx, -12, hy + 1, 24, 4, cyan);
+  px(ctx, -11, hy + 2, 22, 1, cyanLite); // brim top sheen
+  px(ctx, -12, hy + 4, 24, 1, adj(cyan, 0.7)); // brim under-shade
+  // Small white woven brand patch on cuff front-left
+  if (!isBack) {
+    px(ctx, -9, hy + 2, 4, 2, '#f8fafc');
+    px(ctx, -8, hy + 2, 2, 1, purple);
+  } else {
+    px(ctx, -3, hy + 2, 6, 1, purpleDeep); // cuff back seam
+  }
+
+  // ---- Env-mapped chrome streaming headset over beanie ----
+  metalBox(ctx, -13, hy + 5, 4, 8, chrome); // left ear cup
+  metalBox(ctx, 9, hy + 5, 4, 8, chrome); // right ear cup
+  px(ctx, -13, hy + 8, 4, 1, purple); // cup RGB LED L
+  px(ctx, 9, hy + 8, 4, 1, cyan); // cup RGB LED R
+  if (!isBack) {
+    // Thin chrome mic boom arm sweeping toward smirk
+    stroke(
+      ctx,
+      [
+        [-11, hy + 11],
+        [-5, hy + 15],
+      ],
+      chrome,
+      1.6,
+    );
+    px(ctx, -6, hy + 14, 3, 2, '#0f172a'); // foam mic pop filter
+    px(ctx, -5, hy + 14, 1, 1, purpleLit);
+  } else {
+    // Back headband arch accent
+    px(ctx, -11, hy - 4, 22, 1, chrome);
+  }
+
+  // ---- Floating translucent Variety Stream HUD chip (upper-left) ----
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  glassBox(ctx, -29, -31 + bob, 11, 7, mix(purple, '#0f172a', 0.5));
+  px(ctx, -28, -30 + bob, 2, 2, '#ef4444'); // live dot
+  px(ctx, -25, -30 + bob, 6, 1, cyanLite); // viewer bar
+  px(ctx, -28, -27 + bob, 8, 1, purpleLit); // stream bar
+  ctx.restore();
+  glow(ctx, -24, -27 + bob, 5, purple, 0.24);
+  // Subtle lightning spark opposite side
+  ell(ctx, 25, -24 + bob, 1.5, 1.5, cyanLite);
+  glow(ctx, 25, -24 + bob, 4, cyan, 0.35);
+};
 
 // ---- drawValkyrae ----
 function drawValkyrae(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -1768,16 +2039,6 @@ function drawValkyrae(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, is
     px(ctx, -3, -19 + float, 6, 5, adj(hair, 0.8));
   }
 };
-
-/**
- * Batch 8 draft — X-ELIXIR (BLAZE / horned) — Arcane Glass Elixir Golem.
- * Material showcase: GLASS body shell (translucent gradient, rim light,
- * refraction glints) filled with phase-animated BUBBLING energy liquid
- * (emissive core + rising bubble pixels), horned glass decanters, and a
- * swirling cork-plug head. Frozen pose t=0.13, bbox 68x66, anchor (0,26).
- */
-
-
 
 // ---- drawXElixir ----
 function drawXElixir(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -1987,6 +2248,7 @@ export const BESPOKE_SPRITES_BATCH8: Record<string, BespokeSpriteDrawer> = {
   northernlion: drawNorthernlion,
   sheila_broflovski_boss: drawSheila,
   shroud: drawShroud,
+  sodapoppin: drawSodapoppin,
   valkyrae: drawValkyrae,
   x_elixir: drawXElixir,
 };

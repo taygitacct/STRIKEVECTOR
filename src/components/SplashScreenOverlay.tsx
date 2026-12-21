@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { loadBossCompendium } from '../game/bossCatalog';
 import {
+  type BootSplashSession,
   getOrCreateBootSplashSession,
   hasBootSplashCompleted,
   markBootSplashComplete,
@@ -11,6 +12,7 @@ import { renderSplashScene } from '../rendering/splashSceneRenderer';
 
 interface SplashScreenOverlayProps {
   reducedFlashing: boolean;
+  sessionOverride?: BootSplashSession | null;
   onComplete: () => void;
 }
 
@@ -21,9 +23,16 @@ const GAMEPAD_ARM_DELAY_MS = 350;
 
 export function SplashScreenOverlay({
   reducedFlashing,
+  sessionOverride = null,
   onComplete,
 }: SplashScreenOverlayProps) {
-  const sessionRef = useRef(getOrCreateBootSplashSession(loadBossCompendium));
+  const isReplay = Boolean(sessionOverride);
+  const sessionRef = useRef<BootSplashSession>(
+    sessionOverride ?? getOrCreateBootSplashSession(loadBossCompendium),
+  );
+  if (sessionOverride && sessionRef.current !== sessionOverride) {
+    sessionRef.current = sessionOverride;
+  }
   const { selection, actors } = sessionRef.current;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -33,7 +42,9 @@ export function SplashScreenOverlay({
   const hdLayerRef = useRef<Finale3DBossLayer | null>(null);
   const rigCacheRef = useRef<RigCache | null>(null);
   const onCompleteRef = useRef(onComplete);
-  const doneRef = useRef(hasBootSplashCompleted());
+  const isReplayRef = useRef(isReplay);
+  isReplayRef.current = isReplay;
+  const doneRef = useRef(isReplay ? false : hasBootSplashCompleted());
   const skipStartRef = useRef<number | null>(null);
   const skipTimerRef = useRef<number | null>(null);
   const elapsedRef = useRef(0);
@@ -43,6 +54,15 @@ export function SplashScreenOverlay({
     onCompleteRef.current = onComplete;
   }, [onComplete]);
 
+  useEffect(() => {
+    if (sessionOverride) {
+      doneRef.current = false;
+      skipStartRef.current = null;
+      elapsedRef.current = 0;
+      mountedAtRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+    }
+  }, [sessionOverride]);
+
   const finishSplash = useCallback(() => {
     if (skipTimerRef.current !== null) {
       window.clearTimeout(skipTimerRef.current);
@@ -50,7 +70,9 @@ export function SplashScreenOverlay({
     }
     if (doneRef.current) return;
     doneRef.current = true;
-    markBootSplashComplete();
+    if (!isReplayRef.current) {
+      markBootSplashComplete();
+    }
     onCompleteRef.current();
   }, []);
 
@@ -117,7 +139,7 @@ export function SplashScreenOverlay({
   }, [selection.scene.hd3dBossId]);
 
   useEffect(() => {
-    if (hasBootSplashCompleted()) {
+    if (!isReplayRef.current && hasBootSplashCompleted()) {
       onCompleteRef.current();
       return;
     }
@@ -307,7 +329,7 @@ export function SplashScreenOverlay({
         />
       )}
 
-      {/* Front & center main title from the 7 favorites */}
+      {/* Front & center main title from the 12 favorites */}
       <div className="pointer-events-none fixed inset-0 flex flex-col items-center justify-center px-6 -translate-y-6">
         <div
           className="rounded-3xl px-8 py-5 text-center backdrop-blur-[2px]"

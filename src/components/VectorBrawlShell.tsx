@@ -169,6 +169,14 @@ export function VectorBrawlShell({
     else audio.setAudioStemState('victory');
   }, [audio, phase]);
 
+  // Restore neutral music stem and clear boss theme override on unmount
+  useEffect(() => {
+    return () => {
+      audioRef.current?.setBossThemeOverride(null);
+      audioRef.current?.setAudioStemState('calm');
+    };
+  }, []);
+
   const startMatch = useCallback(
     (overrideCfg?: BrawlMatchConfig) => {
       const targetCfg = overrideCfg ?? config;

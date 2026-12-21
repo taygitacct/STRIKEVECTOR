@@ -11,6 +11,7 @@ import {
   Swords,
 } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
+import { clampVolume01 } from '../game/audioDynamic';
 import {
   VECTORMON_BOSS_THEME_INDEX,
   VECTORMON_MAIN_THEME_INDEX,
@@ -181,6 +182,8 @@ export function VectormonShell({
 
     return () => {
       audioRef.current?.setVectormonTownScope(null);
+      audioRef.current?.setBossThemeOverride(null);
+      audioRef.current?.setAudioStemState('calm');
       engine.destroy();
       engineRef.current = null;
       setEngineInstance(null);
@@ -192,8 +195,8 @@ export function VectormonShell({
   }, [muted]);
 
   useEffect(() => {
-    const safeMaster = typeof masterVolume === 'number' && Number.isFinite(masterVolume) ? masterVolume : 0.85;
-    const safeSfx = typeof sfxVolume === 'number' && Number.isFinite(sfxVolume) ? sfxVolume : 0.85;
+    const safeMaster = clampVolume01(masterVolume, 0.85);
+    const safeSfx = clampVolume01(sfxVolume, 0.85);
     engineRef.current?.setSfxVolume(safeMaster * safeSfx);
   }, [masterVolume, sfxVolume]);
 

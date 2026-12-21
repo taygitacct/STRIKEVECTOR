@@ -43,15 +43,17 @@
 - [x] Expanded 3D flagship roster **7 → 10 → 14** (*Frieza 100%*, *Dr. Ivo Eggman*, *Lord Hades*, *Muzan Kibutsuji*, *Ryomen Sukuna*, *The Hollow Knight*, *Metal Sonic*, *Master Hand*, *Chaos Zero*, *Malakor*, *Knight Artorias*, *Bowser*, *Cyberdemon*, *Adam Smasher*).
 - [x] Added zero-GC pre-allocated **3D Phase II enrage shockwave ring, vertical energy pillar burst, and decaying camera shake** hooks inside `Finale3DBossLayer.ts` (`triggerEnrageVfx()`).
 
-### 5. Bespoke Vectormon 1:1 Pixel Sprites (Batches 1–7 → 157 Sprites)
-**Status:** `[x]` Complete (`157 / 324` — further expansion tracked in `docs/TODO.md`)  
-**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesExtra.ts`, `src/game/vectormonSpritesExpansion.ts`, `src/game/vectormonSpritesBatch4.ts`, `src/game/vectormonSpritesBatch5.ts`, `src/game/vectormonSpritesBatch6.ts`, `src/game/vectormonSpritesBatch7.ts`, `src/game/vectormonSprites.test.ts`
+### 5. Bespoke Vectormon 1:1 Pixel Sprites (Batches 1–9 → 193 Sprites)
+**Status:** `[x]` Complete (`193 / 324` — further expansion tracked in `docs/TODO.md`)  
+**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesExtra.ts`, `src/game/vectormonSpritesExpansion.ts`, `src/game/vectormonSpritesBatch4.ts`, `src/game/vectormonSpritesBatch5.ts`, `src/game/vectormonSpritesBatch6.ts`, `src/game/vectormonSpritesBatch7.ts`, `src/game/vectormonSpritesBatch8.ts`, `src/game/vectormonSpritesBatch9.ts`, `src/game/vectormonSprites.test.ts`
 - [x] Base registry (`27` flagship sprites) + `BESPOKE_SPRITES_EXTRA` (`+25` → `52`).
 - [x] Batch 3 (`vectormonSpritesExpansion.ts`): `52 → 77` across Hazbin Hotel, Xbox/PlayStation/Nintendo, Hollow Knight, Hades, JJK, Demon Slayer, Chainsaw Man, Bleach, JoJo, DOOM, One Piece, and South Park.
 - [x] Batch 4 (`vectormonSpritesBatch4.ts`): `77 → 102` (100-sprite milestone!) across Creators, VTubers, Dark Souls bosses, and matte-paper South Park legends.
 - [x] Batch 5 (`vectormonSpritesBatch5.ts`): `102 → 127` across Dragon Ball Super/GT, One Piece, PlayStation/Xbox legends, The Matrix, Cyberpunk 2077, and Streets of Rage.
 - [x] Batch 6 (`vectormonSpritesBatch6.ts`): `127 → 152` across Jujutsu Kaisen (*Mahoraga*, *Toji*, *Kenjaku*), Demon Slayer (*Yoriichi*, *Doma*, *Gyutaro*), Chainsaw Man (*Darkness Devil*, *Reze Bomb*, *Hero of Hell*), JoJo (*Diavolo*, *Pucci*, *Ultimate Kars*), Bleach (*Ulquiorra*, *Grimmjow*, *Yamamoto*), Hollow Knight (*Sisters of Battle*, *Soul Tyrant*, *Lost Kin*), Hades (*Cerberus*, *Lernie*, *Theseus*), Arcane (*Silco*, *Warwick*), and DOOM (*Davoth*, *Khan Maykr*).
 - [x] Batch 7 (`vectormonSpritesBatch7.ts`): `152 → 157` — a mixed focus pack upgrading 5 standout procedural species to bespoke drawers: *Kashimo* (Thunder God, Jujutsu Kaisen — lightning hair, hollow eyes, scarred chest, flanking cyan arcs), *Neff* (Altered Beast werewolf, Sega Genesis — hunched digitigrade body, spiked pauldron, green furnace eyes, purple soul-fire), *White Defender* (Silksong — squat carapace dome, gold band, twin horns, rounded dung fists), *Weather Report* (JoJo Stone Ocean — cloud hair, floating cross-legged coat pose, twin domed water pillars), and *Dorio* (Cyberpunk: Edgerunners — oversized chrome gorilla arms, open red jacket, cropped undercut mohawk).
+- [x] Batch 8 (`vectormonSpritesBatch8.ts`): `157 → 168` — 11 creator/boss sprites (*Buddha*, *VideoGameDunkey*, *Jynxzi*, *Lirik*, *Mr. Checkbook*, *Northernlion*, *Sheila Broflovski*, *Shroud*, redesigned *Sodapoppin* matching `soda_beanie` + Feral Druid claws, *Valkyrae*, and *X-Elixir*) featuring `metalBox` env-mapped chrome, `glassBox` refraction, `organicBox` shading, and `energyPoly` emissive cores.
+- [x] Batch 9 (`vectormonSpritesBatch9.ts`): `168 → 193` (ALL **25 / 25** upgraded across Passes 1–5/5 at ~185 lines/sprite avg, surpassing Batch 7 `96` and Batch 8 `176` avg — Dragon Ball, Hellaverse, Sega Genesis, The Matrix, PlayStation, Xbox, Homestar Runner, and Chainsaw Man).
 
 ### 6. Playtest & Game-Feel Polish Pass
 **Status:** `[x]` Complete · **Impact:** High · **Effort:** Medium  

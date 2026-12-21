@@ -130,6 +130,32 @@ export function resolveCrossfadeGains(progress01: number): { fadeOut: number; fa
   };
 }
 
+/** Clamps any audio level into [0, 1], falling back safely for NaN/non-finite inputs. */
+export function clampVolume01(value: number | undefined, fallback = 0.85): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return Math.max(0, Math.min(1, fallback));
+  }
+  return Math.max(0, Math.min(1, value));
+}
+
+/** Computes effective SFX multiplier from global Master, global SFX, local clip gain, ducking, and mute. */
+export function resolveScaledSfxGain(opts: {
+  masterVolume?: number;
+  sfxVolume?: number;
+  localVolume?: number;
+  duck?: number;
+  muted?: boolean;
+}): number {
+  if (opts.muted) return 0;
+  const master = clampVolume01(opts.masterVolume, 1);
+  const sfx = clampVolume01(opts.sfxVolume, 1);
+  const local = clampVolume01(opts.localVolume, 1);
+  const duck = typeof opts.duck === 'number' && Number.isFinite(opts.duck)
+    ? Math.max(0, Math.min(1.2, opts.duck))
+    : 1;
+  return Math.max(0, Math.min(1.2, master * sfx * local * duck));
+}
+
 export type VoiceArchetype =
   | 'hero'
   | 'heavy'

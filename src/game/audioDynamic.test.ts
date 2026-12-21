@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   VOICE_BLIP_SPECS,
+  clampVolume01,
   computeStemState,
   getStemMix,
   inferVoiceArchetypeFromSpeaker,
   lerpStemMix,
   resolveCrossfadeGains,
+  resolveScaledSfxGain,
   sampleVoiceBlipNote,
 } from './audioDynamic';
 
@@ -96,3 +98,64 @@ test('sampleVoiceBlipNote skips punctuation and emits bounded frequencies', () =
   assert.ok(z.endFreq >= 60 && z.endFreq <= 2600);
   assert.ok(a.gain > 0);
 });
+
+test('clampVolume01 safely bounds out-of-range and non-finite inputs', () => {
+  assert.equal(clampVolume01(0.42), 0.42);
+  assert.equal(clampVolume01(0), 0);
+  assert.equal(clampVolume01(1), 1);
+  assert.equal(clampVolume01(-0.5), 0);
+  assert.equal(clampVolume01(2.3), 1);
+  assert.equal(clampVolume01(Number.NaN, 0.7), 0.7);
+  assert.equal(clampVolume01(Number.POSITIVE_INFINITY, 0.6), 0.6);
+  assert.equal(clampVolume01(undefined, 0.8), 0.8);
+});
+
+test('resolveScaledSfxGain combines global master, SFX, local gain, ducking, and mute', () => {
+  assert.equal(
+    resolveScaledSfxGain({ masterVolume: 1, sfxVolume: 1, localVolume: 1, muted: true }),
+    0,
+  );
+  assert.ok(
+    Math.abs(
+      resolveScaledSfxGain({ masterVolume: 0.5, sfxVolume: 0.8, localVolume: 0.5 }) - 0.2,
+    ) < 1e-6,
+  );
+  assert.ok(
+    Math.abs(
+      resolveScaledSfxGain({ masterVolume: 0.8, sfxVolume: 0.5, localVolume: 1, duck: 0.5 }) - 0.2,
+    ) < 1e-6,
+  );
+  assert.equal(
+    resolveScaledSfxGain({ masterVolume: 5, sfxVolume: 5, localVolume: 5, duck: 5 }),
+    1.2,
+  );
+  assert.ok(
+    Math.abs(
+      resolveScaledSfxGain({
+        masterVolume: Number.NaN,
+        sfxVolume: Number.NaN,
+        localVolume: 0.5,
+      }) - 0.5,
+    ) < 1e-6,
+  );
+});
+
+test('stem transition lifecycle and equal-power crossfade stay continuous across modes', () => {
+  const states = [
+    computeStemState({ gameState: 'TITLE_MENU' }),
+    computeStemState({ gameState: 'PLAYING', enemiesRemaining: 6, playerHpRatio: 0.95 }),
+    computeStemState({ gameState: 'PLAYING', bossActive: true, bossEnraged: true, playerHpRatio: 0.4 }),
+    computeStemState({ gameState: 'STAGE_CLEAR' }),
+    computeStemState({ gameState: 'TITLE_MENU' }),
+  ];
+  assert.deepEqual(states, ['calm', 'combat', 'tension', 'victory', 'calm']);
+
+  for (let i = 0; i <= 20; i += 1) {
+    const p = i / 20;
+    const { fadeOut, fadeIn } = resolveCrossfadeGains(p);
+    assert.ok(fadeOut >= 0 && fadeOut <= 1);
+    assert.ok(fadeIn >= 0 && fadeIn <= 1);
+    assert.ok(Math.abs(fadeOut * fadeOut + fadeIn * fadeIn - 1) < 1e-6);
+  }
+});
+

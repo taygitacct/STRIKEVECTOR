@@ -7,6 +7,8 @@ import {
   SPLASH_SCENES,
   SPLASH_TAGLINES,
   castSplashActors,
+  createRandomSplashSession,
+  createSplashSessionForScene,
   getOrCreateBootSplashSession,
   hasBootSplashCompleted,
   markBootSplashComplete,
@@ -23,8 +25,8 @@ function makeSeededRng(seed: number): () => number {
   };
 }
 
-test('SPLASH_MAIN_TITLES contains the exact 7 favorite acronyms', () => {
-  assert.equal(SPLASH_MAIN_TITLES.length, 7);
+test('SPLASH_MAIN_TITLES contains the exact 12 favorite acronyms', () => {
+  assert.equal(SPLASH_MAIN_TITLES.length, 12);
   const acronyms = SPLASH_MAIN_TITLES.map((t) => t.acronym);
   assert.deepEqual(acronyms, [
     'W.T.F.',
@@ -34,19 +36,24 @@ test('SPLASH_MAIN_TITLES contains the exact 7 favorite acronyms', () => {
     'J.A.N.K.',
     'S.T.F.U.',
     'G.T.F.O.',
+    'T.M.G.',
+    'B.O.S.S.',
+    'N.S.F.W.',
+    'R.P.G.',
+    'C.A.O.S.',
   ]);
   for (const entry of SPLASH_MAIN_TITLES) {
     assert.ok(entry.expansion.trim().length > 0);
   }
 });
 
-test('SPLASH_TAGLINES includes all 27 entries across all 4 categories', () => {
-  assert.equal(SPLASH_TAGLINES.length, 27);
+test('SPLASH_TAGLINES includes all 42 entries across all 4 categories', () => {
+  assert.equal(SPLASH_TAGLINES.length, 42);
   const expectedCounts: Record<SplashTaglineCategory, number> = {
-    'Mildly Sarcastic / Dev Humor': 11,
-    'Playfully Rude / Toilet Humor': 6,
-    'Blue / Slightly Vulgar (Surprisingly Accurate)': 8,
-    'Sneaky Backronyms for the Current Name': 2,
+    'Mildly Sarcastic / Dev Humor': 17,
+    'Playfully Rude / Toilet Humor': 9,
+    'Blue / Slightly Vulgar (Surprisingly Accurate)': 11,
+    'Sneaky Backronyms for the Current Name': 5,
   };
   const actualCounts: Record<string, number> = {};
   for (const t of SPLASH_TAGLINES) {
@@ -147,5 +154,34 @@ test('getOrCreateBootSplashSession locks a single selection and completion flag 
 
   resetBootSplashSessionForTest();
   assert.equal(hasBootSplashCompleted(), false);
+});
+
+test('createSplashSessionForScene and createRandomSplashSession stay spoiler-free and preserve boot latch', () => {
+  resetBootSplashSessionForTest();
+  markBootSplashComplete();
+  const empty: BossCompendiumState = {
+    selectedAvatarBossId: null,
+    defeated: {},
+  };
+  const vaultIds = new Set(BOSS_CATALOG.map((b) => b.id));
+
+  const targeted = createSplashSessionForScene('hd_shrine_domain', () => empty, makeSeededRng(17));
+  assert.equal(targeted.selection.scene.id, 'hd_shrine_domain');
+  assert.equal(targeted.selection.scene.hd3dBossId, 'jjk_boss_sukuna');
+  assert.notEqual(targeted.selection.bottomTagline.acronym, targeted.selection.mainTitle.acronym);
+  assert.equal(targeted.actors.length, targeted.selection.scene.actorCount);
+  assert.equal(targeted.startedAtMs, null);
+  for (const actor of targeted.actors) {
+    assert.ok(!vaultIds.has(actor.id), `replay leaked undefeated boss ${actor.id}`);
+  }
+
+  const randomSession = createRandomSplashSession(() => empty, makeSeededRng(33));
+  assert.notEqual(
+    randomSession.selection.bottomTagline.acronym,
+    randomSession.selection.mainTitle.acronym,
+  );
+  assert.equal(randomSession.startedAtMs, null);
+  assert.equal(hasBootSplashCompleted(), true);
+  resetBootSplashSessionForTest();
 });
 

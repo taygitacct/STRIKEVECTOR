@@ -202,12 +202,18 @@ function useBongoCompanionState(compendium: BossCompendiumState, isElectronOverl
 interface BongoBossShellProps {
   reducedFlashing?: boolean;
   initialWardrobeOpen?: boolean;
+  globalMasterVolume?: number;
+  globalSfxVolume?: number;
+  globalMuted?: boolean;
   onExit: () => void;
 }
 
 export function BongoBossShell({
   reducedFlashing = false,
   initialWardrobeOpen = false,
+  globalMasterVolume = 1,
+  globalSfxVolume = 1,
+  globalMuted = false,
   onExit,
 }: BongoBossShellProps) {
   const [compendium] = useState<BossCompendiumState>(() => loadBossCompendium());
@@ -299,6 +305,9 @@ export function BongoBossShell({
           reducedFlashing={reducedFlashing}
           electronOverlay={false}
           milestoneToast={milestoneToast}
+          globalMasterVolume={globalMasterVolume}
+          globalSfxVolume={globalSfxVolume}
+          globalMuted={globalMuted}
           onRegisterClick={registerClick}
           onUpdateSettings={updateSettings}
           onOpenWardrobe={() => setWardrobeOpen(true)}

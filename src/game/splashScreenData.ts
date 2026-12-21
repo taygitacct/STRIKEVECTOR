@@ -84,7 +84,7 @@ export interface SplashSelection {
 }
 
 /**
- * The 7 favorite acronyms shortlisted in `/docs/TITLES.md` for the splash
+ * The 12 favorite acronyms shortlisted in `/docs/TITLES.md` for the splash
  * screen's front-and-center main title.
  */
 export const SPLASH_MAIN_TITLES: readonly SplashTitleEntry[] = [
@@ -95,14 +95,19 @@ export const SPLASH_MAIN_TITLES: readonly SplashTitleEntry[] = [
   { acronym: 'J.A.N.K.', expansion: 'Jukebox, Arena, Nonsense, Keys' },
   { acronym: 'S.T.F.U.', expansion: 'Stickfigures? That’s Fundamentally Unrelated' },
   { acronym: 'G.T.F.O.', expansion: 'Genres Totally Fused Outright' },
+  { acronym: 'T.M.G.', expansion: 'Too Many Genres' },
+  { acronym: 'B.O.S.S.', expansion: 'Bloated Overkill Scope Syndrome' },
+  { acronym: 'N.S.F.W.', expansion: 'Not Stick-Fighting Whatsoever' },
+  { acronym: 'R.P.G.', expansion: 'Relentlessly Pivoting Genres' },
+  { acronym: 'C.A.O.S.', expansion: 'Chess, Arena, Opera, Slaps' },
 ];
 
 /**
- * All 27 entries across the 4 categories documented in `/docs/TITLES.md`,
+ * All 42 entries across the 4 categories documented in `/docs/TITLES.md`,
  * displayed in smaller text at the bottom center of the splash screen.
  */
 export const SPLASH_TAGLINES: readonly SplashTaglineEntry[] = [
-  // Mildly Sarcastic / Dev Humor (11)
+  // Mildly Sarcastic / Dev Humor (17)
   { acronym: 'W.T.F.', expansion: 'We Tried Focusing', category: 'Mildly Sarcastic / Dev Humor' },
   { acronym: 'O.M.G.', expansion: 'One More Genre', category: 'Mildly Sarcastic / Dev Humor' },
   { acronym: 'B.O.S.S.', expansion: 'Bloated Overkill Scope Syndrome', category: 'Mildly Sarcastic / Dev Humor' },
@@ -114,16 +119,25 @@ export const SPLASH_TAGLINES: readonly SplashTaglineEntry[] = [
   { acronym: 'S.L.O.P.', expansion: 'Seriously Lavish Overkill Project', category: 'Mildly Sarcastic / Dev Humor' },
   { acronym: 'J.A.N.K.', expansion: 'Jukebox, Arena, Nonsense, Keys', category: 'Mildly Sarcastic / Dev Humor' },
   { acronym: 'B.A.D.', expansion: 'Barely A Demo', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'T.M.G.', expansion: 'Too Many Genres', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'R.P.G.', expansion: 'Relentlessly Pivoting Genres', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'C.A.O.S.', expansion: 'Chess, Arena, Opera, Slaps', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'H.D.2.D.', expansion: 'Hand-Drawn? Nah, Three Hundred Sprites', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'D.E.M.O.', expansion: 'Desktop Entertainment? Mostly Overbuilt', category: 'Mildly Sarcastic / Dev Humor' },
+  { acronym: 'S.I.E.G.E.', expansion: 'Somehow Included Every Genre Ever', category: 'Mildly Sarcastic / Dev Humor' },
 
-  // Playfully Rude / Toilet Humor (6)
+  // Playfully Rude / Toilet Humor (9)
   { acronym: 'B.S.', expansion: 'Barely Stickfighters', category: 'Playfully Rude / Toilet Humor' },
   { acronym: 'P.O.S.', expansion: 'Pile Of Subgenres', category: 'Playfully Rude / Toilet Humor' },
   { acronym: 'D.U.M.B.', expansion: 'Drafts, Universes, Minigames, Bosses', category: 'Playfully Rude / Toilet Humor' },
   { acronym: 'C.R.A.P.', expansion: 'Combos, Rhythm, Auto-battlers, Pets', category: 'Playfully Rude / Toilet Humor' },
   { acronym: 'F.A.R.T.', expansion: 'Fighters, Auto-battlers, Rhythm, Tapping', category: 'Playfully Rude / Toilet Humor' },
   { acronym: 'A.S.S.', expansion: 'Arcade Scope Spiral', category: 'Playfully Rude / Toilet Humor' },
+  { acronym: 'B.O.N.G.O.', expansion: 'Bosses On Nobody’s Grocery Order', category: 'Playfully Rude / Toilet Humor' },
+  { acronym: 'G.A.S.', expansion: 'Genres Accidentally Stacked', category: 'Playfully Rude / Toilet Humor' },
+  { acronym: 'N.O.O.B.', expansion: 'Needlessly Over-Engineered Omnibus Build', category: 'Playfully Rude / Toilet Humor' },
 
-  // Blue / Slightly Vulgar (Surprisingly Accurate) (8)
+  // Blue / Slightly Vulgar (Surprisingly Accurate) (11)
   { acronym: 'S.H.I.T.', expansion: 'Stickfighters, Hordes, Idle, Tactics', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
   { acronym: 'T.I.T.S.', expansion: 'Tower-defense, Idle, Tactics, Stickfighters', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
   { acronym: 'D.I.C.K.', expansion: 'Dungeons, Idlers, Chess, Kicks', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
@@ -132,10 +146,16 @@ export const SPLASH_TAGLINES: readonly SplashTaglineEntry[] = [
   { acronym: 'A.F.', expansion: 'Arcade Fuckery', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
   { acronym: 'G.T.F.O.', expansion: 'Genres Totally Fused Outright', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
   { acronym: 'M.F.E.R.', expansion: 'Multi-Format Entertainment Rig', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
+  { acronym: 'W.H.A.T.', expansion: 'Wait, How’s All This Running?', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
+  { acronym: 'S.H.I.F.T.', expansion: 'Stickfighters? Hell, It’s Full Tactics', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
+  { acronym: 'D.A.M.N.', expansion: 'Drafts, Arenas, Mons, Nonsense', category: 'Blue / Slightly Vulgar (Surprisingly Accurate)' },
 
-  // Sneaky Backronyms for the Current Name (2)
+  // Sneaky Backronyms for the Current Name (5)
   { acronym: 'S.T.R.I.K.E.', expansion: 'Seriously Too Ridiculously Indulgent, Keep Expanding', category: 'Sneaky Backronyms for the Current Name' },
   { acronym: 'S.V.', expansion: 'Stupidly Versatile', category: 'Sneaky Backronyms for the Current Name' },
+  { acronym: 'V.E.C.T.O.R.', expansion: 'Various Extras Constantly Tacked On Rapidly', category: 'Sneaky Backronyms for the Current Name' },
+  { acronym: 'S.V.O.S.', expansion: 'Stickfighter Vault & Overkill Suite', category: 'Sneaky Backronyms for the Current Name' },
+  { acronym: 'STRIKE', expansion: 'Start Testing Random Ideas, Keep Everything', category: 'Sneaky Backronyms for the Current Name' },
 ];
 
 export const SPLASH_SCENES: readonly SplashSceneDef[] = [
@@ -756,6 +776,46 @@ export function hasBootSplashCompleted(): boolean {
 
 export function markBootSplashComplete(): void {
   bootSplashCompleted = true;
+}
+
+/**
+ * Builds an on-demand replay session for a specific splash scene without
+ * touching the once-per-page-load boot latch. Always enforces non-repeating
+ * title/tagline pairing and zero-spoiler actor casting.
+ */
+export function createSplashSessionForScene(
+  sceneId: SplashSceneId,
+  loadCompendium: () => BossCompendiumState,
+  rng: () => number = Math.random,
+): BootSplashSession {
+  const scene = SPLASH_SCENES.find((s) => s.id === sceneId) ?? SPLASH_SCENES[0]!;
+  const mainTitle = SPLASH_MAIN_TITLES[pickIndex(SPLASH_MAIN_TITLES.length, rng)]!;
+  const eligibleTaglines = SPLASH_TAGLINES.filter((t) => t.acronym !== mainTitle.acronym);
+  const bottomTagline =
+    eligibleTaglines[pickIndex(eligibleTaglines.length, rng)] ?? SPLASH_TAGLINES[0]!;
+  const actors = castSplashActors(loadCompendium(), scene.actorCount, rng);
+  return {
+    selection: { mainTitle, bottomTagline, scene },
+    actors,
+    startedAtMs: null,
+  };
+}
+
+/**
+ * Builds a fresh random on-demand replay session without touching the
+ * once-per-page-load boot splash latch.
+ */
+export function createRandomSplashSession(
+  loadCompendium: () => BossCompendiumState,
+  rng: () => number = Math.random,
+): BootSplashSession {
+  const selection = pickRandomSplashSelection(rng);
+  const actors = castSplashActors(loadCompendium(), selection.scene.actorCount, rng);
+  return {
+    selection,
+    actors,
+    startedAtMs: null,
+  };
 }
 
 /** Test-only helper to clear the once-per-page-load boot splash latch. */

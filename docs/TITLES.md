@@ -11,6 +11,11 @@ Brainstormed names, sarcastic acronyms, and rotating Main Menu splash subtitle i
 - **J.A.N.K.** — *Jukebox, Arena, Nonsense, Keys*
 - **S.T.F.U.** — *Stickfigures? That’s Fundamentally Unrelated*
 - **G.T.F.O.** — *Genres Totally Fused Outright*
+- **T.M.G.** — *Too Many Genres*
+- **B.O.S.S.** — *Bloated Overkill Scope Syndrome*
+- **N.S.F.W.** — *Not Stick-Fighting Whatsoever*
+- **R.P.G.** — *Relentlessly Pivoting Genres*
+- **C.A.O.S.** — *Chess, Arena, Opera, Slaps*
 
 > **Concept:** Pick one flagship acronym/title for the main logo, and rotate the rest as random **splash subtitles** beneath the title whenever players return to the Main Menu.
 
@@ -29,6 +34,12 @@ Brainstormed names, sarcastic acronyms, and rotating Main Menu splash subtitle i
 - **S.L.O.P.** — *Stickfighters, Lots Of Pets* / *Seriously Lavish Overkill Project*
 - **J.A.N.K.** — *Jukebox, Arena, Nonsense, Keys*
 - **B.A.D.** — *Barely A Demo* / *Bosses, Auto-play, Drums*
+- **T.M.G.** — *Too Many Genres*
+- **R.P.G.** — *Relentlessly Pivoting Genres*
+- **C.A.O.S.** — *Chess, Arena, Opera, Slaps*
+- **H.D.2.D.** — *Hand-Drawn? Nah, Three Hundred Sprites*
+- **D.E.M.O.** — *Desktop Entertainment? Mostly Overbuilt*
+- **S.I.E.G.E.** — *Somehow Included Every Genre Ever*
 
 ## Playfully Rude / Toilet Humor
 
@@ -38,6 +49,9 @@ Brainstormed names, sarcastic acronyms, and rotating Main Menu splash subtitle i
 - **C.R.A.P.** — *Combos, Rhythm, Auto-battlers, Pets*
 - **F.A.R.T.** — *Fighters, Auto-battlers, Rhythm, Tapping*
 - **A.S.S.** — *Arcade Scope Spiral* / *Auto-battlers, Stickfighters, Slaps*
+- **B.O.N.G.O.** — *Bosses On Nobody’s Grocery Order*
+- **G.A.S.** — *Genres Accidentally Stacked*
+- **N.O.O.B.** — *Needlessly Over-Engineered Omnibus Build*
 
 ## Blue / Slightly Vulgar (Surprisingly Accurate)
 
@@ -49,8 +63,14 @@ Brainstormed names, sarcastic acronyms, and rotating Main Menu splash subtitle i
 - **A.F.** — *Arcade Fuckery*
 - **G.T.F.O.** — *Genres Totally Fused Outright*
 - **M.F.E.R.** — *Multi-Format Entertainment Rig*
+- **W.H.A.T.** — *Wait, How’s All This Running?*
+- **S.H.I.F.T.** — *Stickfighters? Hell, It’s Full Tactics*
+- **D.A.M.N.** — *Drafts, Arenas, Mons, Nonsense*
 
 ## Sneaky Backronyms for the Current Name
 
 - **S.T.R.I.K.E.** — *Seriously Too Ridiculously Indulgent, Keep Expanding*
 - **S.V.** — *Stupidly Versatile* / *Scopecreep Vault*
+- **V.E.C.T.O.R.** — *Various Extras Constantly Tacked On Rapidly*
+- **S.V.O.S.** — *Stickfighter Vault & Overkill Suite*
+- **STRIKE** — *Start Testing Random Ideas, Keep Everything*

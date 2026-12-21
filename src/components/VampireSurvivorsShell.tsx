@@ -186,6 +186,14 @@ export function VampireSurvivorsShell({
     }
   }, [inRun]);
 
+  // Restore neutral music stem and clear boss theme override on unmount
+  useEffect(() => {
+    return () => {
+      audioRef.current?.setBossThemeOverride(null);
+      audioRef.current?.setAudioStemState('calm');
+    };
+  }, []);
+
   // Mount & clean up Survivors 2D Engine during active runs — strictly bound to [inRun, runNonce]
   useEffect(() => {
     if (!inRun || !canvasRef.current) return;

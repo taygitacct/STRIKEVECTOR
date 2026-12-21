@@ -65,7 +65,12 @@ import { MmtmControlsPanel } from './components/MmtmControlsPanel';
 import { SplashScreenOverlay } from './components/SplashScreenOverlay';
 import { VolumeControlButton, type AudioVolumesPatch } from './components/VolumeControlButton';
 import { loadBongoBossSave } from './game/bongoBossLogic';
-import { hasBootSplashCompleted } from './game/splashScreenData';
+import {
+  type BootSplashSession,
+  createRandomSplashSession,
+  createSplashSessionForScene,
+  hasBootSplashCompleted,
+} from './game/splashScreenData';
 
 const ArenaForgeShell = lazy(() =>
   import('./components/ArenaForgeShell').then((m) => ({ default: m.ArenaForgeShell })),
@@ -1010,6 +1015,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return !params.has('bongoPet') && params.get('autostart') !== '1';
   });
+  const [splashReplaySession, setSplashReplaySession] = useState<BootSplashSession | null>(null);
   const [cpuAutoPlay, setCpuAutoPlay] = useCpuAutoPlay(false);
   const [demoActive, setDemoActive] = useState<boolean>(false);
   const [demoIndex, setDemoIndex] = useState<number>(0);
@@ -1364,6 +1370,7 @@ export default function App() {
     suspend:
       Boolean(shutdownComplete) ||
       splashActive ||
+      Boolean(splashReplaySession) ||
       detectingSlot !== null ||
       capturingKeybind ||
       (vectormonActive && !anyModalOpen),
@@ -3549,6 +3556,9 @@ export default function App() {
         <BongoBossShell
           reducedFlashing={isReducedFlashing}
           initialWardrobeOpen={bongoWardrobeInitOpen}
+          globalMasterVolume={records.masterVolume}
+          globalSfxVolume={records.sfxVolume}
+          globalMuted={records.muted}
           onExit={() => {
             setBongoBossActive(false);
             setBongoWardrobeInitOpen(false);
@@ -3563,6 +3573,16 @@ export default function App() {
         <SplashScreenOverlay
           reducedFlashing={isReducedFlashing}
           onComplete={() => setSplashActive(false)}
+        />
+      )}
+
+      {/* On-demand splash scene replay triggered from the Music Jukebox Scene Picker */}
+      {!shutdownComplete && !splashActive && splashReplaySession && (
+        <SplashScreenOverlay
+          key={splashReplaySession.selection.scene.id}
+          reducedFlashing={isReducedFlashing}
+          sessionOverride={splashReplaySession}
+          onComplete={() => setSplashReplaySession(null)}
         />
       )}
 
@@ -6326,6 +6346,14 @@ export default function App() {
           setMusicPreferenceState('arcade');
           setRecords(setMusicPreference('arcade'));
           engineRef.current?.clearMenuJukeboxOverride(menuTab);
+        }}
+        onReplaySplashScene={(sceneId) => {
+          setMusicJukeboxOpen(false);
+          const session =
+            sceneId === 'random'
+              ? createRandomSplashSession(loadBossCompendium)
+              : createSplashSessionForScene(sceneId, loadBossCompendium);
+          setSplashReplaySession(session);
         }}
         onClose={() => setMusicJukeboxOpen(false)}
       />

@@ -2,7 +2,7 @@
  * LRU-cached GPU sprite-sheet baker (`src/render3d/vectormonSpriteAtlasCache.ts`).
  *
  * Lazily renders `drawVectormonSpriteV2()` (2 idle frames + shiny variant) for
- * all 157 bespoke namesake sprites + procedural fallbacks, and
+ * all 193 bespoke namesake sprites + procedural fallbacks, and
  * `drawCharacterSpriteV2()` (4 directions × 2 walk frames) for the Player,
  * Prof. Mon, Gym Leaders, Rival Kai, and town NPCs onto crisp `NearestFilter`,
  * `SRGBColorSpace` `CanvasTexture` sheets with 1 px extruded gutters.
