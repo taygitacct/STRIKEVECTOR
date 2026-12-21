@@ -6,7 +6,6 @@ dist-electron/
 release/
 coverage/
 .aistudio/
-.preview/
 .DS_Store
 *.log
 .env*
