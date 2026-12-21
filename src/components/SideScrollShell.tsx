@@ -25,6 +25,14 @@ import {
 import { formatSpeedrunTime } from '../game/sideScrollLogic';
 import type { MegaSonicHeroId } from '../game/types';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 
 interface SideScrollShellProps {
   heroId: MegaSonicHeroId;
@@ -32,8 +40,14 @@ interface SideScrollShellProps {
   startStage: number;
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   demoMode?: boolean;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
   onNextTrack: () => void;
   onBossCompendiumUpdated?: () => void;
   onExitToMenu: () => void;
@@ -45,20 +59,50 @@ export function SideScrollShell({
   startStage,
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   demoMode = false,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
   onNextTrack,
   onBossCompendiumUpdated,
   onExitToMenu,
 }: SideScrollShellProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<SideScrollEngine | null>(null);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmRef = useRef(false);
+  exitConfirmRef.current = exitConfirmOpen;
   const [runNonce, setRunNonce] = useState(0);
   const [activeHeroId, setActiveHeroId] = useState<MegaSonicHeroId>(heroId);
   const [calmShake, setCalmShake] = useState(false);
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [hud, setHud] = useState<SideScrollHudSnapshot | null>(null);
+  const hudStateRef = useRef<string>('PLAYING');
+  hudStateRef.current = hud?.state ?? 'PLAYING';
   const [weaponWheelOpen, setWeaponWheelOpen] = useState(false);
+
+  const isSideScrollActive = Boolean(
+    !hud ||
+      (hud.state !== 'STAGE_CLEAR' &&
+        hud.state !== 'GAME_OVER' &&
+        hud.state !== 'VICTORY'),
+  );
+  const clock = useGameClockControl({
+    modeId: 'mega_sonic',
+    paused: hud?.state === 'PAUSED',
+    isRunActive: isSideScrollActive,
+    demoMode,
+    onAutoPause: () => {
+      engineRef.current?.setPaused(true);
+    },
+    onSpeedChange: (next) => {
+      engineRef.current?.setTimeScale(next);
+    },
+  });
 
   const audioRef = useRef<AudioEngine | null>(audio);
   const onBossUpdatedRef = useRef(onBossCompendiumUpdated);
@@ -81,13 +125,38 @@ export function SideScrollShell({
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyR' && !e.repeat) {
         setWeaponWheelOpen((prev) => !prev);
-      } else if (e.code === 'Escape' && weaponWheelOpen) {
-        setWeaponWheelOpen(false);
+      } else if (e.code === 'Escape' && !e.repeat) {
+        const isPaused = hudStateRef.current === 'PAUSED';
+        const isEnded =
+          hudStateRef.current === 'STAGE_CLEAR' ||
+          hudStateRef.current === 'GAME_OVER' ||
+          hudStateRef.current === 'VICTORY';
+        const action = resolveModeEscapeAction({
+          hasNestedOverlay: weaponWheelOpen,
+          exitConfirmOpen: exitConfirmRef.current,
+          paused: isPaused,
+          isRunActive: !isEnded,
+          demoMode,
+        });
+        if (action === 'close_nested') {
+          e.preventDefault();
+          e.stopPropagation();
+          setWeaponWheelOpen(false);
+        } else if (action === 'cancel_exit_confirm') {
+          e.preventDefault();
+          e.stopPropagation();
+          setExitConfirmOpen(false);
+        } else if (action === 'exit') {
+          e.preventDefault();
+          e.stopPropagation();
+          onExitToMenu();
+        }
+        // Let SideScrollEngine handle pause/resume toggle on Escape natively
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [weaponWheelOpen]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [weaponWheelOpen, demoMode, onExitToMenu]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -108,6 +177,7 @@ export function SideScrollShell({
     });
     engine.setCalmShake(calmShake);
     engine.setCpuControl(cpuEnabled);
+    engine.setTimeScale(clock.speedRef.current);
     engineRef.current = engine;
     document.body.dataset.state = 'playing';
 
@@ -121,17 +191,21 @@ export function SideScrollShell({
   // Mirror simulation state onto body dataset for state parity
   useEffect(() => {
     if (!hud) {
-      document.body.dataset.state = 'playing';
+      applyBodyGameState('playing');
       return;
     }
     if (hud.state === 'PAUSED') {
-      document.body.dataset.state = 'paused';
+      applyBodyGameState('paused');
     } else if (hud.state === 'STAGE_CLEAR' || hud.state === 'GAME_OVER' || hud.state === 'VICTORY') {
-      document.body.dataset.state = 'gameover';
+      applyBodyGameState('gameover');
     } else {
-      document.body.dataset.state = 'playing';
+      applyBodyGameState('playing');
     }
   }, [hud?.state]);
+
+  useEffect(() => {
+    return () => applyBodyGameState('title');
+  }, []);
 
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const fuelPct = hud
@@ -145,9 +219,91 @@ export function SideScrollShell({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-[#070b14] text-slate-100 select-none overflow-hidden font-sans"
+      className="fixed inset-0 z-40 flex flex-col bg-[#070b14] text-slate-100 select-none overflow-hidden font-sans"
       data-testid="mega-sonic-shell"
     >
+      <ModeShellHeader
+        modeTitle={activeHeroId === 'mega' ? 'Mega Boss Rush' : 'Sonic Boss Rush'}
+        phaseLabel={
+          hud
+            ? `Stage ${hud.stageNumber} · ${formatSpeedrunTime(hud.stageElapsedSec)}`
+            : `Stage ${startStage}`
+        }
+        demoMode={demoMode}
+        paused={hud?.state === 'PAUSED'}
+        canPause={Boolean(
+          hud &&
+            hud.state !== 'STAGE_CLEAR' &&
+            hud.state !== 'GAME_OVER' &&
+            hud.state !== 'VICTORY',
+        )}
+        onExit={() => {
+          const isEnded =
+            hud?.state === 'STAGE_CLEAR' ||
+            hud?.state === 'GAME_OVER' ||
+            hud?.state === 'VICTORY';
+          if (!isEnded && !demoMode) {
+            if (hud?.state !== 'PAUSED') engineRef.current?.togglePause();
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExitToMenu();
+        }}
+        onTogglePause={() => engineRef.current?.togglePause()}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        extraRightSlot={
+          <div className="hidden sm:flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveHeroId((prev) => (prev === 'mega' ? 'sonic' : 'mega'));
+                setRunNonce((n) => n + 1);
+              }}
+              className="h-9 rounded-lg border border-slate-700/90 bg-slate-900/90 px-2.5 text-xs font-semibold text-slate-200 cursor-pointer hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap"
+              title="Switch playable hero"
+            >
+              {activeHeroId === 'mega' ? 'Switch: Sonic' : 'Switch: Mega'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeaponWheelOpen((v) => !v)}
+              className={`h-9 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                weaponWheelOpen
+                  ? 'border-sky-400/75 bg-sky-500/20 text-sky-100'
+                  : 'border-slate-700/90 bg-slate-900/90 text-slate-300 hover:border-slate-500'
+              }`}
+              title="Weapon Wheel (R)"
+            >
+              Wheel (R)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalmShake((v) => !v)}
+              className={`h-9 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                calmShake
+                  ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
+                  : 'border-slate-700/90 bg-slate-900/90 text-slate-300 hover:border-slate-500'
+              }`}
+              title="Toggle calm camera shake"
+            >
+              {calmShake ? 'Shake Off' : 'Shake On'}
+            </button>
+          </div>
+        }
+      />
+
+      <div className="relative flex-1 min-h-0 overflow-hidden">
       <canvas
         ref={canvasRef}
         data-testid="mega-sonic-canvas"
@@ -157,14 +313,14 @@ export function SideScrollShell({
       {/* Cinematic letterbox framing during Boss Section intro pause */}
       {hud?.bossIntroActive && (
         <>
-          <div className="pointer-events-none fixed inset-x-0 top-0 h-3 bg-black/85 z-10" />
-          <div className="pointer-events-none fixed inset-x-0 bottom-0 h-3 bg-black/85 z-10" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-3 bg-black/85 z-10" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-black/85 z-10" />
         </>
       )}
 
       {/* Perimeter HUD — Keeps >= 85% central gameplay unobstructed */}
       {hud && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 md:p-4">
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-3 md:p-4">
           <div className="flex items-start justify-between gap-3 w-full">
             {/* Top-Left: Hero Vitals, Upgrade Level, Hold-Jump Flight Gauge & DBZ Ascension Tier */}
             <div
@@ -417,11 +573,6 @@ export function SideScrollShell({
                     </span>
                   </button>
                 )}
-                <CpuAutoPlayToggle
-                  enabled={cpuEnabled}
-                  onToggle={setCpuEnabled}
-                  disabled={demoMode}
-                />
                 <button
                   type="button"
                   tabIndex={-1}
@@ -438,46 +589,6 @@ export function SideScrollShell({
                   }`}
                 >
                   <span>{calmShake ? 'Calm Shake' : 'Shake On'}</span>
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleMute();
-                  }}
-                  aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-                  title={muted ? 'Unmute Audio' : 'Mute Audio'}
-                  className="h-8 w-8 flex items-center justify-center rounded-lg bg-[#0b1120]/90 border border-slate-700 hover:border-sky-400 text-slate-200 cursor-pointer"
-                >
-                  {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onNextTrack();
-                  }}
-                  aria-label="Next Music Track"
-                  title={`Now Playing: ${hud.musicTrackTitle} (Next Track)`}
-                  className="h-8 px-2 flex items-center gap-1 rounded-lg bg-[#0b1120]/90 border border-slate-700 hover:border-sky-400 text-[11px] font-semibold text-sky-200 cursor-pointer max-w-[165px]"
-                >
-                  <SkipForward className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{hud.musicTrackTitle}</span>
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    engineRef.current?.togglePause();
-                  }}
-                  aria-label="Pause Game"
-                  title="Pause (Esc / P)"
-                  className="h-8 w-8 flex items-center justify-center rounded-lg bg-[#0b1120]/90 border border-slate-700 hover:border-amber-400 text-slate-200 cursor-pointer"
-                >
-                  <Pause className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -603,94 +714,40 @@ export function SideScrollShell({
         </div>
       )}
 
-      {/* PAUSE MODAL */}
-      {hud?.state === 'PAUSED' && (
-        <div
-          data-sv-menu-overlay="true"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/75"
-        >
-          <div className="w-full max-w-sm rounded-xl bg-[#0e1526] border border-slate-700 p-6 shadow-2xl space-y-4">
-            <div className="text-center">
-              <p className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                Mega &amp; Sonic Boss Rush
-              </p>
-              <h2 className="font-display text-2xl font-extrabold text-white mt-0.5">
-                Run Paused
-              </h2>
-              <p className="text-xs text-slate-400 mt-1 font-mono-num">
-                Act {hud.stageNumber}/{hud.totalStages} · {formatSpeedrunTime(hud.runElapsedSec)} ·{' '}
-                {hud.score.toLocaleString()} PTS
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <div className="space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center">
-                  Switch Hero (Starts New Run)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['mega', 'sonic'] as MegaSonicHeroId[]).map((hid) => (
-                    <button
-                      key={hid}
-                      type="button"
-                      onClick={() => setActiveHeroId(hid)}
-                      className={`py-1.5 px-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                        activeHeroId === hid
-                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      {hid === 'mega' ? 'Mega Striker' : 'Sonic Dasher'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.togglePause()}
-                className="w-full py-2.5 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Play className="w-4 h-4" />
-                <span>Resume Run (Esc / P)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.restartRun()}
-                className="w-full py-2.5 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Restart Speedrun (Act 1)</span>
-              </button>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  className="py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  <span>{muted ? 'Unmute' : 'Mute'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onNextTrack}
-                  className="py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-sky-200 cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  <span>Next Track</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={onExitToMenu}
-                className="w-full py-2.5 px-4 rounded-lg bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Quit to Main Menu</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Shared Switch-Glass Pause Overlay */}
+      <ModePauseOverlay
+        open={hud?.state === 'PAUSED'}
+        modeTitle="Mega & Sonic Boss Rush"
+        phaseLabel={
+          hud
+            ? `Act ${hud.stageNumber}/${hud.totalStages} · ${formatSpeedrunTime(hud.runElapsedSec)} · ${hud.score.toLocaleString()} PTS`
+            : undefined
+        }
+        isRunActive={true}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => engineRef.current?.togglePause()}
+        onRestart={() => engineRef.current?.restartRun()}
+        restartLabel="Restart Run"
+        onExit={() => {
+          setExitConfirmOpen(false);
+          onExitToMenu();
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
 
       {/* GAME OVER / VICTORY SPEEDRUN SUMMARY MODAL */}
       {(hud?.state === 'GAME_OVER' || hud?.state === 'VICTORY') && (
@@ -884,6 +941,7 @@ export function SideScrollShell({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

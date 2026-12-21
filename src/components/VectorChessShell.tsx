@@ -53,6 +53,15 @@ import {
 
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+  runScaledSubsteps,
+} from '../game/modeShellChrome';
 
 interface VectorChessShellProps {
   audio: AudioEngine | null;
@@ -60,8 +69,11 @@ interface VectorChessShellProps {
   masterVolume?: number;
   musicVolume?: number;
   sfxVolume?: number;
+  reducedFlashing?: boolean;
   onToggleMute: () => void;
   onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -197,12 +209,21 @@ export function VectorChessShell({
   masterVolume,
   musicVolume,
   sfxVolume,
+  reducedFlashing = false,
   onToggleMute,
   onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: VectorChessShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const exitConfirmRef = useRef(false);
+  exitConfirmRef.current = exitConfirmOpen;
   const [mode, setMode] = useState<VectorChessMode>('3v3');
   const [phase, setPhase] = useState<ChessPhase>('prep');
   const [round, setRound] = useState(1);
@@ -210,7 +231,6 @@ export function VectorChessShell({
   const [playerHp, setPlayerHp] = useState(100);
   const [gold, setGold] = useState(10);
   const [streak, setStreak] = useState(0);
-  const [speedMult, setSpeedMult] = useState<1 | 2>(1);
   const [shopLocked, setShopLocked] = useState(false);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [mergeBanner, setMergeBanner] = useState<string | null>(null);
@@ -242,8 +262,14 @@ export function VectorChessShell({
   audioRef.current = audio;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const speedRef = useRef<1 | 2>(speedMult);
-  speedRef.current = speedMult;
+  const chessClock = useGameClockControl({
+    modeId: 'vector_chess',
+    paused,
+    isRunActive: phase === 'prep' || phase === 'battle' || phase === 'round_end',
+    demoMode,
+    onAutoPause: () => setPaused(true),
+  });
+  const speedRef = chessClock.speedRef;
   const phaseRef = useRef<ChessPhase>(phase);
   phaseRef.current = phase;
   const rosterRef = useRef(roster);
@@ -265,8 +291,19 @@ export function VectorChessShell({
     return () => {
       audioRef.current?.setSfxDuck(1.0);
       audioRef.current?.setBossThemeOverride(null);
+      applyBodyGameState('title');
     };
   }, []);
+
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused,
+        isGameOver: phase === 'game_over' || phase === 'victory',
+        isRunActive: phase === 'prep' || phase === 'battle' || phase === 'round_end',
+      }),
+    );
+  }, [phase, paused]);
 
   const teamCap = getTeamCap(mode);
   const boardUnits = useMemo(() => roster.filter((u) => u.col >= 0 && u.row >= 0), [roster]);
@@ -303,19 +340,37 @@ export function VectorChessShell({
     audioRef.current?.setBossThemeOverride(null);
   }, [mode]);
 
-  // Capture-phase Escape shortcut
+  // Capture-phase Escape shortcut using unified peeling hierarchy
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.stopImmediatePropagation();
-        if (showHowToPlayRef.current) {
-          setShowHowToPlay(false);
-        } else if (selectedUidRef.current) {
-          setSelectedUid(null);
+        const hasNested = showHowToPlayRef.current || Boolean(selectedUidRef.current);
+        const action = resolveModeEscapeAction({
+          hasNestedOverlay: hasNested,
+          exitConfirmOpen: exitConfirmRef.current,
+          paused: pausedRef.current,
+          isRunActive: phaseRef.current === 'prep' || phaseRef.current === 'battle' || phaseRef.current === 'round_end',
+          demoMode,
+        });
+        if (action === 'close_nested') {
+          if (showHowToPlayRef.current) setShowHowToPlay(false);
+          else if (selectedUidRef.current) setSelectedUid(null);
+        } else if (action === 'cancel_exit_confirm') {
+          setExitConfirmOpen(false);
+        } else if (action === 'pause') {
+          setPaused(true);
+        } else if (action === 'resume') {
+          setPaused(false);
         } else {
           onExitToMenu();
         }
-      } else if (e.code === 'KeyD' && phaseRef.current === 'prep' && !showHowToPlayRef.current) {
+      } else if (
+        e.code === 'KeyD' &&
+        phaseRef.current === 'prep' &&
+        !showHowToPlayRef.current &&
+        !pausedRef.current
+      ) {
         // Quick reroll hotkey
         const el = document.getElementById('vc-reroll-btn');
         if (el) el.click();
@@ -323,7 +378,7 @@ export function VectorChessShell({
     };
     window.addEventListener('keydown', onKey, { capture: true });
     return () => window.removeEventListener('keydown', onKey, { capture: true });
-  }, [onExitToMenu]);
+  }, [onExitToMenu, demoMode]);
 
   // Canvas resize observer
   useEffect(() => {
@@ -581,17 +636,26 @@ export function VectorChessShell({
       const dt = Math.min(0.05, Math.max(0.001, dtRaw));
 
       const battle = battleRef.current;
-      if (phaseRef.current === 'battle' && battle && battle.outcome === 'ongoing') {
-        const events = stepBattle(battle, dt * speedRef.current);
+      if (!pausedRef.current && phaseRef.current === 'battle' && battle && battle.outcome === 'ongoing') {
+        let totalSpecials = 0;
+        let totalCrits = 0;
+        let totalHits = 0;
+        runScaledSubsteps(dt, speedRef.current, 0.025, (slice) => {
+          if (battle.outcome !== 'ongoing') return;
+          const ev = stepBattle(battle, slice);
+          totalSpecials += ev.specials;
+          totalCrits += ev.crits;
+          totalHits += ev.hits;
+        });
         if (!mutedRef.current) {
-          if (events.specials > 0 && now - lastSpecialSfxMsRef.current >= 220) {
+          if (totalSpecials > 0 && now - lastSpecialSfxMsRef.current >= 220) {
             lastSpecialSfxMsRef.current = now;
             audioRef.current?.playSpecial();
-          } else if (events.crits > 0 && now - lastCritSfxMsRef.current >= 140) {
+          } else if (totalCrits > 0 && now - lastCritSfxMsRef.current >= 140) {
             lastCritSfxMsRef.current = now;
             audioRef.current?.playImpact(true, true);
           } else if (
-            events.hits > 0 &&
+            totalHits > 0 &&
             now - lastHitSfxMsRef.current >= 180 &&
             Math.random() < 0.45
           ) {
@@ -1099,34 +1163,45 @@ export function VectorChessShell({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-30 flex flex-col bg-[#060a14] text-slate-100 select-none overflow-hidden"
     >
-      {/* Top Header Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/90 bg-[#090f1d]/95 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onExitToMenu}
-            className="h-9 px-3 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Menu</span>
-          </button>
-          <div className="flex items-center gap-2">
-            <Crown className="w-4 h-4 text-amber-300" />
-            <h1 className="text-sm font-black tracking-wide uppercase text-slate-100">
-              Vector Chess
-            </h1>
-            <span className="text-[11px] font-mono text-amber-300/90 hidden sm:inline">
-              324-Boss Auto-Battler
-            </span>
-          </div>
-          <div className="flex rounded-lg border border-slate-700 overflow-hidden text-[11px] font-bold">
+      <ModeShellHeader
+        modeTitle="Vector Chess"
+        phaseLabel={`R${round}${!endless && round <= TARGET_VICTORY_ROUND ? `/${TARGET_VICTORY_ROUND}` : ' ∞'} · HP ${playerHp} · ${gold}g`}
+        demoMode={demoMode}
+        paused={paused}
+        canPause={true}
+        onExit={() => {
+          const runActive = phase === 'prep' || phase === 'battle' || phase === 'round_end';
+          if (runActive && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExitToMenu();
+        }}
+        onTogglePause={() => setPaused((p) => !p)}
+        speedValue={chessClock.speed}
+        speedSupport={chessClock.speedSupport}
+        onSpeedClick={chessClock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onOpenHelp={() => setShowHowToPlay(true)}
+        helpLabel="How to Play Vector Chess"
+        extraCenterSlot={
+          <div className="flex rounded-lg border border-slate-700/90 overflow-hidden text-[11px] font-bold">
             {(['3v3', '5v5'] as VectorChessMode[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 disabled={phase === 'battle'}
                 onClick={() => resetRun(m)}
-                className={`px-2.5 py-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                className={`px-2 py-1 cursor-pointer transition-colors disabled:opacity-50 ${
                   mode === m
                     ? 'bg-sky-500/25 text-sky-200'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -1136,76 +1211,8 @@ export function VectorChessShell({
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-          <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 flex items-center gap-1.5">
-            <Swords className="w-3.5 h-3.5 text-fuchsia-300" />
-            <span>
-              R{round}
-              {!endless && round <= TARGET_VICTORY_ROUND ? `/${TARGET_VICTORY_ROUND}` : ' ∞'}
-            </span>
-          </div>
-          <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-rose-500/40 text-rose-200 flex items-center gap-1.5">
-            <Heart className="w-3.5 h-3.5 fill-rose-400 text-rose-400" />
-            <span>{playerHp}</span>
-          </div>
-          <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-amber-500/50 text-amber-200 flex items-center gap-1.5">
-            <Coins className="w-3.5 h-3.5 text-amber-300" />
-            <span>{gold}g</span>
-          </div>
-          <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-sky-200 hidden md:flex items-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
-            <span>Best R{records.bestRound}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowHowToPlay(true)}
-            title="Open the Vector Chess game loop & strategy guide"
-            className="h-8 px-2.5 rounded-md bg-sky-500/15 border border-sky-400/60 hover:border-sky-300 hover:bg-sky-500/25 text-[11px] font-bold text-sky-100 flex items-center gap-1.5 cursor-pointer"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-sky-300" />
-            <span>How to Play</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSpeedMult((s) => (s === 1 ? 2 : 1))}
-            className={`h-8 px-2.5 rounded-md border text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-              speedMult === 2
-                ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
-                : 'bg-slate-900 border-slate-700 text-slate-300'
-            }`}
-          >
-            <FastForward className="w-3.5 h-3.5" />
-            {speedMult}×
-          </button>
-          <button
-            type="button"
-            onClick={() => resetRun(mode)}
-            title="Restart Run"
-            className="h-8 w-8 rounded-md bg-slate-900 border border-slate-700 hover:border-slate-500 flex items-center justify-center cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <VolumeControlButton
-            muted={muted}
-            masterVolume={masterVolume}
-            musicVolume={musicVolume}
-            sfxVolume={sfxVolume}
-            onToggleMute={onToggleMute}
-            onChangeVolumes={onChangeVolumes}
-            compact
-            className="h-8"
-            buttonClassName="rounded-md bg-slate-900 border-slate-700"
-          />
-        </div>
-      </header>
+        }
+      />
 
       {/* Main Middle Layout: Synergies Sidebar + Tactical Canvas */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
@@ -1697,6 +1704,40 @@ export function VectorChessShell({
           </div>
         </div>
       )}
+
+      <ModePauseOverlay
+        open={paused}
+        modeTitle="Vector Chess"
+        phaseLabel={`Round ${round} · HP ${playerHp} · ${gold}g · Best R${records.bestRound}`}
+        isRunActive={phase === 'prep' || phase === 'battle' || phase === 'round_end'}
+        pauseReason={chessClock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => setPaused(false)}
+        onRestart={() => {
+          setPaused(false);
+          resetRun(mode);
+        }}
+        restartLabel="Restart Run"
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExitToMenu();
+        }}
+        speedValue={chessClock.speed}
+        speedSupport={chessClock.speedSupport}
+        onChangeSpeed={chessClock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

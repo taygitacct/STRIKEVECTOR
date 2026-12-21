@@ -140,8 +140,8 @@ test('character and species atlas UV rects stay strictly inside [0, 1] with extr
   }
 });
 
-test('all 14 flagship 3D bosses match cleanly via matchFinale3DBossId', () => {
-  assert.equal(FINALE_3D_BOSS_LIST.length, 14, 'expected 14 flagship 3D boss specs');
+test('all 17 flagship 3D bosses match cleanly via matchFinale3DBossId', () => {
+  assert.equal(FINALE_3D_BOSS_LIST.length, 17, 'expected 17 flagship 3D boss specs');
   for (const spec of FINALE_3D_BOSS_LIST) {
     const matched = matchFinale3DBossId(spec.matchBossIds[0]!, spec.label);
     assert.equal(matched, spec.id, `expected ${spec.matchBossIds[0]} to match ${spec.id}`);

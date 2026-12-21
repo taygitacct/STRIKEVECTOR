@@ -28,6 +28,14 @@ import { loadGraphicsQuality, type GraphicsQualityId } from '../rendering/graphi
 import { mapGraphicsQualityToPostFxTier, type RenderEditionId } from '../rendering/renderEdition';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 
 const LazyVectormonHd2dViewport = lazy(() => import('../render3d/VectormonHd2dViewport'));
 
@@ -79,6 +87,7 @@ interface VectormonShellProps {
   renderEdition?: RenderEditionId;
   onToggleMute: () => void;
   onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
   onNextTrack: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
@@ -95,11 +104,32 @@ export function VectormonShell({
   renderEdition = 'classic',
   onToggleMute,
   onChangeVolumes,
+  onToggleReducedFlashing,
   onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: VectormonShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const exitConfirmRef = useRef(false);
+  exitConfirmRef.current = exitConfirmOpen;
+
+  const clock = useGameClockControl({
+    modeId: 'vectormon',
+    paused,
+    isRunActive: true,
+    demoMode,
+    onAutoPause: () => {
+      engineRef.current?.setPaused(true);
+      setPaused(true);
+    },
+    onSpeedChange: (next) => {
+      engineRef.current?.setTimeScale(next);
+    },
+  });
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<VectormonEngine | null>(null);
   const audioRef = useRef<AudioEngine | null>(audio);
@@ -168,6 +198,7 @@ export function VectormonShell({
         setNowPlaying(a.getCurrentTrackTitle());
       },
     });
+    engine.setTimeScale(clock.speedRef.current);
     engineRef.current = engine;
     setEngineInstance(engine);
     document.body.dataset.state = 'playing';
@@ -184,11 +215,54 @@ export function VectormonShell({
       audioRef.current?.setVectormonTownScope(null);
       audioRef.current?.setBossThemeOverride(null);
       audioRef.current?.setAudioStemState('calm');
+      applyBodyGameState('title');
       engine.destroy();
       engineRef.current = null;
       setEngineInstance(null);
     };
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setPaused(paused);
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused,
+        isRunActive: true,
+      }),
+    );
+  }, [paused]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape' || e.repeat) return;
+      if (!pausedRef.current && extrasOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setExtrasOpen(false);
+        return;
+      }
+      const action = resolveModeEscapeAction({
+        hasNestedOverlay: false,
+        exitConfirmOpen: exitConfirmRef.current,
+        paused: pausedRef.current,
+        isRunActive: true,
+        demoMode,
+      });
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === 'cancel_exit_confirm') {
+        setExitConfirmOpen(false);
+      } else if (action === 'pause') {
+        setPaused(true);
+      } else if (action === 'resume') {
+        setPaused(false);
+      } else {
+        onExitToMenu();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [demoMode, extrasOpen, onExitToMenu]);
 
   useEffect(() => {
     engineRef.current?.setMuted(muted);
@@ -202,7 +276,7 @@ export function VectormonShell({
 
   // CPU Auto-Play autonomous trainer loop
   useEffect(() => {
-    if (!cpuEnabled) return;
+    if (!cpuEnabled || paused) return;
     let activeDir: FacingDir | null = null;
     let roamSteps = 0;
     const allDirs: FacingDir[] = ['down', 'right', 'up', 'left'];
@@ -257,7 +331,7 @@ export function VectormonShell({
       window.clearInterval(tick);
       releaseDir();
     };
-  }, [cpuEnabled]);
+  }, [cpuEnabled, paused]);
 
   const handleBtn = (btn: HandheldButton) => {
     engineRef.current?.pressButton(btn);
@@ -284,28 +358,40 @@ export function VectormonShell({
       className="fixed inset-0 z-40 flex flex-col bg-[#090d16] text-slate-100 select-none overflow-y-auto"
       data-testid="vectormon-shell"
     >
-      {/* Top Bar */}
-      <header className="flex items-center justify-between gap-4 px-4 sm:px-6 py-2 border-b border-slate-800/90 bg-[#0b101b]/95 shrink-0">
-        <div className="flex items-center gap-4 min-w-0">
-          <button
-            type="button"
-            onClick={onExitToMenu}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-200 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Menu
-          </button>
-          <div className="text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-            STRIKEVECTOR · Vectormon
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
+      <ModeShellHeader
+        modeTitle="Vectormon"
+        phaseLabel={nowPlaying || 'Handheld RPG'}
+        demoMode={demoMode}
+        paused={paused}
+        canPause={true}
+        onExit={() => {
+          if (!demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExitToMenu();
+        }}
+        onTogglePause={() => setPaused((p) => !p)}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        extraRightSlot={
+          <>
           <div className="hidden sm:flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800">
             <button
               type="button"
               onClick={() => setStyle('gamegear')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
+              className={`px-2 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                 style === 'gamegear'
                   ? 'bg-slate-700 text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -316,7 +402,7 @@ export function VectormonShell({
             <button
               type="button"
               onClick={() => setStyle('gameboy')}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
+              className={`px-2 py-1 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap transition-colors ${
                 style === 'gameboy'
                   ? 'bg-slate-700 text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -329,7 +415,7 @@ export function VectormonShell({
           <button
             type="button"
             onClick={() => setHd2dMode((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`inline-flex h-9 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
               hd2dMode
                 ? 'bg-sky-500/35 hover:bg-sky-500/45 border-sky-300/85 text-white'
                 : renderEdition === 'hd2d'
@@ -485,43 +571,15 @@ export function VectormonShell({
           <button
             type="button"
             onClick={handleQuickSave}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex h-9 items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
             title="Heal party & save progress"
           >
             <Save className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Save</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onNextTrack();
-              if (audioRef.current) setNowPlaying(audioRef.current.getCurrentTrackTitle());
-            }}
-            aria-label="Next music track"
-            title="Next track in this town's 10-track playlist"
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer shrink-0"
-          >
-            <SkipForward className="w-4 h-4" />
-          </button>
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <VolumeControlButton
-            muted={muted}
-            masterVolume={masterVolume}
-            musicVolume={musicVolume}
-            sfxVolume={sfxVolume}
-            onToggleMute={onToggleMute}
-            onChangeVolumes={onChangeVolumes}
-            compact
-            className="h-8"
-            buttonClassName="bg-slate-800 border-slate-700"
-          />
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {/* Live Inline HD-2D Stage (engine stays mounted & live with zero state drift) */}
       {hd2dMode && engineInstance && (
@@ -783,6 +841,43 @@ export function VectormonShell({
           </div>
         </aside>
       </main>
+
+      <ModePauseOverlay
+        open={paused}
+        modeTitle="Vectormon"
+        phaseLabel={nowPlaying || 'Handheld RPG'}
+        isRunActive={true}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => setPaused(false)}
+        onRestart={() => {
+          handleQuickSave();
+          setPaused(false);
+        }}
+        restartLabel="Heal & Save"
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExitToMenu();
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={() => {
+          onNextTrack();
+          if (audioRef.current) setNowPlaying(audioRef.current.getCurrentTrackTitle());
+        }}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

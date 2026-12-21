@@ -94,6 +94,10 @@ function axisGap(aStart: number, aEnd: number, bStart: number, bEnd: number): nu
   return 0;
 }
 
+function verticalOverlap(a: FocusableRect, b: FocusableRect): number {
+  return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+}
+
 export function pickSpatialFocusCandidate(
   candidates: FocusableRect[],
   currentId: string | null,
@@ -106,41 +110,65 @@ export function pickSpatialFocusCandidate(
   if (candidates.length === 1) return current.id;
 
   const cur = centerOf(current);
+
+  // Horizontal navigation stays strictly within the same visual row (vertical overlap > 2px).
+  if (dir === 'left' || dir === 'right') {
+    const sameRow = candidates.filter((cand) => verticalOverlap(current, cand) > 2);
+    if (sameRow.length === 0) return current.id;
+
+    let bestId: string | null = null;
+    let bestScore = Infinity;
+    for (const cand of sameRow) {
+      if (cand.id === current.id) continue;
+      const c = centerOf(cand);
+      const dx = c.cx - cur.cx;
+      if (dir === 'right' && dx <= 2) continue;
+      if (dir === 'left' && dx >= -2) continue;
+      const primary = dir === 'right' ? dx : -dx;
+      const perpCenter = Math.abs(c.cy - cur.cy);
+      const score = primary + perpCenter * 0.2;
+      if (score < bestScore) {
+        bestScore = score;
+        bestId = cand.id;
+      }
+    }
+    if (bestId !== null) return bestId;
+
+    // Wrap strictly within the same row; never jump up or down.
+    let wrapId: string | null = null;
+    let wrapEdge = Infinity;
+    for (const cand of sameRow) {
+      if (cand.id === current.id) continue;
+      const c = centerOf(cand);
+      const edge = dir === 'right' ? c.cx : -c.cx;
+      if (edge < wrapEdge) {
+        wrapEdge = edge;
+        wrapId = cand.id;
+      }
+    }
+    return wrapId ?? current.id;
+  }
+
+  // Vertical navigation strictly targets elements in other rows (never sideways siblings offset by -translate-y-1).
+  const otherRows = candidates.filter(
+    (cand) => cand.id !== current.id && verticalOverlap(current, cand) <= 2,
+  );
+  if (otherRows.length === 0) return current.id;
+
   let bestId: string | null = null;
   let bestScore = Infinity;
 
-  for (const cand of candidates) {
-    if (cand.id === current.id) continue;
+  for (const cand of otherRows) {
     const c = centerOf(cand);
     const dx = c.cx - cur.cx;
     const dy = c.cy - cur.cy;
 
-    let primary = 0;
-    let perpGap = 0;
-    let perpCenter = 0;
+    if (dir === 'down' && dy <= 2) continue;
+    if (dir === 'up' && dy >= -2) continue;
 
-    if (dir === 'right') {
-      if (dx <= 2) continue;
-      primary = dx;
-      perpGap = axisGap(current.top, current.bottom, cand.top, cand.bottom);
-      perpCenter = Math.abs(dy);
-    } else if (dir === 'left') {
-      if (dx >= -2) continue;
-      primary = -dx;
-      perpGap = axisGap(current.top, current.bottom, cand.top, cand.bottom);
-      perpCenter = Math.abs(dy);
-    } else if (dir === 'down') {
-      if (dy <= 2) continue;
-      primary = dy;
-      perpGap = axisGap(current.left, current.right, cand.left, cand.right);
-      perpCenter = Math.abs(dx);
-    } else {
-      if (dy >= -2) continue;
-      primary = -dy;
-      perpGap = axisGap(current.left, current.right, cand.left, cand.right);
-      perpCenter = Math.abs(dx);
-    }
-
+    const primary = dir === 'down' ? dy : -dy;
+    const perpGap = axisGap(current.left, current.right, cand.left, cand.right);
+    const perpCenter = Math.abs(dx);
     const score = primary + perpGap * 2.2 + perpCenter * 0.35;
     if (score < bestScore) {
       bestScore = score;
@@ -150,22 +178,15 @@ export function pickSpatialFocusCandidate(
 
   if (bestId !== null) return bestId;
 
-  // Wrap smoothly to the opposite edge if nothing exists in that direction
+  // Wrap smoothly across rows vertically if nothing exists in that direction
   let wrapId: string | null = null;
   let wrapScore = Infinity;
-  for (const cand of candidates) {
-    if (cand.id === current.id) continue;
+  for (const cand of otherRows) {
     const c = centerOf(cand);
-    let edgeScore = 0;
-    if (dir === 'down') {
-      edgeScore = c.cy + Math.abs(c.cx - cur.cx) * 0.6;
-    } else if (dir === 'up') {
-      edgeScore = -c.cy + Math.abs(c.cx - cur.cx) * 0.6;
-    } else if (dir === 'right') {
-      edgeScore = c.cx + Math.abs(c.cy - cur.cy) * 0.6;
-    } else {
-      edgeScore = -c.cx + Math.abs(c.cy - cur.cy) * 0.6;
-    }
+    const edgeScore =
+      dir === 'down'
+        ? c.cy + Math.abs(c.cx - cur.cx) * 0.6
+        : -c.cy + Math.abs(c.cx - cur.cx) * 0.6;
     if (edgeScore < wrapScore) {
       wrapScore = edgeScore;
       wrapId = cand.id;
@@ -237,6 +258,13 @@ function isElementInteractable(el: HTMLElement): boolean {
 function collectFocusableElements(container: HTMLElement): HTMLElement[] {
   const raw = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
   return raw.filter((el) => isElementInteractable(el));
+}
+
+function pickInitialFocusable(focusables: HTMLElement[]): HTMLElement {
+  return (
+    focusables.find((el) => el.getAttribute('data-gamepad-initial') === 'true') ??
+    focusables[0]
+  );
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLSelectElement, value: string): void {
@@ -319,6 +347,11 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
           } catch {
             // ignore scroll errors in detached DOMs
           }
+        }
+        try {
+          focusedEl.dispatchEvent(new CustomEvent('sv-gamepad-focus', { bubbles: true }));
+        } catch {
+          // ignore event errors in detached DOMs
         }
       }
     };
@@ -478,10 +511,14 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
       }
 
       if (lbPressed || rbPressed) {
-        const curIdx = focusedEl ? focusables.indexOf(focusedEl) : -1;
+        if (!focusedEl) {
+          applyFocus(pickInitialFocusable(focusables));
+          return;
+        }
+        const curIdx = focusables.indexOf(focusedEl);
         const nextIdx =
           curIdx === -1
-            ? 0
+            ? focusables.indexOf(pickInitialFocusable(focusables))
             : (curIdx + (rbPressed ? 1 : -1) + focusables.length) % focusables.length;
         applyFocus(focusables[nextIdx]);
         return;
@@ -489,7 +526,7 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
 
       if (dirTrigger !== null) {
         if (!focusedEl) {
-          applyFocus(focusables[0]);
+          applyFocus(pickInitialFocusable(focusables));
           return;
         }
 
@@ -521,6 +558,18 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
             }
             return;
           }
+
+          // Inside horizontally scrollable rows, step in DOM order so off-screen cards are never skipped.
+          const scrollRow = focusedEl.closest<HTMLElement>('[data-gamepad-scroll-row="true"]');
+          if (scrollRow && overlay.contains(scrollRow)) {
+            const rowItems = collectFocusableElements(scrollRow);
+            const rowIdx = rowItems.indexOf(focusedEl);
+            if (rowIdx >= 0 && rowItems.length > 0) {
+              const nextRowIdx = (rowIdx + delta + rowItems.length) % rowItems.length;
+              applyFocus(rowItems[nextRowIdx]);
+              return;
+            }
+          }
         }
 
         const rects: FocusableRect[] = focusables.map((el, idx) => {
@@ -550,7 +599,7 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
 
       if (aPressed) {
         if (!focusedEl) {
-          applyFocus(focusables[0]);
+          applyFocus(pickInitialFocusable(focusables));
           return;
         }
         if (focusedEl instanceof HTMLInputElement) {

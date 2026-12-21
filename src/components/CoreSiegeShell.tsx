@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Flame,
   Play,
   RotateCcw,
-  Shield,
-  Volume2,
-  VolumeX,
   Zap,
 } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
@@ -29,12 +25,29 @@ import {
   type SiegeTurretKind,
 } from '../game/coreSiegeLogic';
 
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+  runScaledSubsteps,
+} from '../game/modeShellChrome';
 
 interface CoreSiegeShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -123,11 +136,24 @@ const CORE_MAX_HP = 250;
 export function CoreSiegeShell({
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: CoreSiegeShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmRef = useRef(exitConfirmOpen);
+  exitConfirmRef.current = exitConfirmOpen;
   const cpuEnabledRef = useRef<boolean>(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
   const cpuBuildCooldownRef = useRef<number>(0);
@@ -192,6 +218,18 @@ export function CoreSiegeShell({
     shake: 0,
     records: loadSiegeRecords(),
   });
+
+  const clock = useGameClockControl({
+    modeId: 'core_siege',
+    paused,
+    isRunActive: hud.phase === 'playing',
+    demoMode,
+    onAutoPause: () => {
+      stateRef.current.keys.clear();
+      setPaused(true);
+    },
+  });
+  const siegeSpeedRef = clock.speedRef;
 
   const pushHud = useCallback((force?: boolean) => {
     const s = stateRef.current;
@@ -259,6 +297,8 @@ export function CoreSiegeShell({
   const startRun = useCallback(() => {
     const s = stateRef.current;
     s.phase = 'playing';
+    setPaused(false);
+    setExitConfirmOpen(false);
     s.coreHp = CORE_MAX_HP;
     s.coreHitFlash = 0;
     s.scrap = 120;
@@ -377,11 +417,22 @@ export function CoreSiegeShell({
     [pushHud],
   );
 
-  // Sync lobby audio stem
+  // Sync lobby audio stem & body dataset state
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: hud.phase === 'playing' && paused,
+        isGameOver: hud.phase === 'gameover',
+        isRunActive: hud.phase === 'playing',
+      }),
+    );
+  }, [hud.phase, paused]);
+
   useEffect(() => {
     audioRef.current?.setBossThemeOverride(null);
     audioRef.current?.setAudioStemState('calm');
     return () => {
+      applyBodyGameState('title');
       audioRef.current?.setAudioStemState('calm');
     };
   }, []);
@@ -431,10 +482,25 @@ export function CoreSiegeShell({
       }
       s.keys.add(code);
       if (code === 'Escape') {
-        onExitToMenu();
+        e.preventDefault();
+        if (s.phase === 'playing') {
+          const action = resolveModeEscapeAction({
+            hasNestedOverlay: false,
+            exitConfirmOpen: exitConfirmRef.current,
+            paused: pausedRef.current,
+            isRunActive: true,
+            demoMode,
+          });
+          if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+          else if (action === 'resume') setPaused(false);
+          else if (action === 'pause') setPaused(true);
+          else onExitToMenu();
+        } else {
+          onExitToMenu();
+        }
         return;
       }
-      if (s.phase !== 'playing') return;
+      if (s.phase !== 'playing' || pausedRef.current) return;
       if (code === 'Digit1') selectTurretKind('pulse');
       else if (code === 'Digit2') selectTurretKind('arc');
       else if (code === 'Digit3') selectTurretKind('mortar');
@@ -494,7 +560,7 @@ export function CoreSiegeShell({
     const onPointerDown = (e: PointerEvent) => {
       const p = screenToWorld(e.clientX, e.clientY);
       const s = stateRef.current;
-      if (s.phase !== 'playing') return;
+      if (s.phase !== 'playing' || pausedRef.current) return;
       for (const pad of s.pads) {
         if (Math.hypot(p.x - pad.x, p.y - pad.y) <= 38) {
           tryInteractPad(pad);
@@ -512,13 +578,15 @@ export function CoreSiegeShell({
     let lastTime = performance.now();
 
     const step = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const s = stateRef.current;
-      s.elapsed += dt;
-      s.hudTimer = Math.max(0, s.hudTimer - dt);
-      s.shake = Math.max(0, s.shake - dt * 28);
-      s.coreHitFlash = Math.max(0, s.coreHitFlash - dt * 3);
+      const isPaused = pausedRef.current && s.phase === 'playing';
+      const stepSim = (dt: number) => {
+        s.elapsed += dt;
+        s.hudTimer = Math.max(0, s.hudTimer - dt);
+        s.shake = Math.max(0, s.shake - dt * 28);
+        s.coreHitFlash = Math.max(0, s.coreHitFlash - dt * 3);
 
       if (s.phase === 'playing') {
         // 1. Hero movement & dash
@@ -931,6 +999,11 @@ export function CoreSiegeShell({
         s.texts[i].y -= 28 * dt;
         if (s.texts[i].life <= 0) s.texts.splice(i, 1);
       }
+      };
+
+      if (!isPaused) {
+        runScaledSubsteps(rawDt, siegeSpeedRef.current, 0.025, stepSim);
+      }
 
       // RENDER
       ctx.fillStyle = '#07090f';
@@ -1147,61 +1220,63 @@ export function CoreSiegeShell({
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [onExitToMenu, pushHud, selectTurretKind, startWave, tryInteractPad, tryOvercharge]);
+  }, [demoMode, onExitToMenu, pushHud, selectTurretKind, startWave, tryInteractPad, tryOvercharge]);
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#07090f] text-slate-100 select-none overflow-hidden font-sans">
+    <div className="fixed inset-0 z-40 flex flex-col bg-[#07090f] text-slate-100 select-none overflow-hidden font-sans">
+      <ModeShellHeader
+        modeTitle="Core Siege"
+        phaseLabel={
+          hud.phase === 'lobby'
+            ? 'Lobby'
+            : `Wave ${hud.wave} · Core ${hud.coreHp}/${hud.coreMaxHp}`
+        }
+        demoMode={demoMode}
+        paused={paused}
+        canPause={hud.phase === 'playing'}
+        onExit={() => {
+          if (hud.phase === 'playing' && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExitToMenu();
+        }}
+        onTogglePause={() => {
+          setExitConfirmOpen(false);
+          setPaused((v) => !v);
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        extraCenterSlot={
+          hud.phase === 'playing' ? (
+            <div className="flex items-center gap-2 font-mono-num text-[11px] text-slate-300">
+              <span className="text-amber-300 font-semibold">SCRAP {hud.scrap}</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-rose-300 font-semibold">HOSTILES {hud.enemiesRemaining}</span>
+              <span className="text-slate-600">·</span>
+              <span>KO {hud.kills}</span>
+            </div>
+          ) : undefined
+        }
+      />
+
+      <div className="relative flex-1 min-h-0 overflow-hidden">
       <canvas ref={canvasRef} className="w-full h-full block cursor-crosshair touch-none select-none" />
-
-      {/* Top HUD */}
-      <div className="fixed top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onExitToMenu}
-            className="h-9 px-3 rounded bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Menu
-          </button>
-          <div className="px-3 py-1.5 rounded bg-slate-950/85 border border-cyan-500/40 text-xs font-mono-num flex items-center gap-3">
-            <span className="font-black text-cyan-300">WAVE {hud.wave}</span>
-            <span className="hidden sm:inline text-slate-300 font-sans font-semibold">{hud.waveTheme}</span>
-            <span className="text-rose-300 font-bold">HOSTILES {hud.enemiesRemaining}</span>
-          </div>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2 font-mono-num text-xs">
-          <div className="px-3 py-1.5 rounded bg-slate-950/85 border border-sky-500/50 flex items-center gap-1.5 font-bold text-sky-300">
-            <Shield className="w-3.5 h-3.5" />
-            CORE {hud.coreHp}/{hud.coreMaxHp}
-          </div>
-          <div className="px-3 py-1.5 rounded bg-slate-950/85 border border-amber-500/50 font-bold text-amber-300">
-            SCRAP {hud.scrap}
-          </div>
-          <div className="px-3 py-1.5 rounded bg-slate-950/85 border border-slate-700 font-bold text-slate-200">
-            KILLS {hud.kills}
-          </div>
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="h-9 w-9 rounded bg-slate-900/90 border border-slate-700 hover:border-cyan-400 flex items-center justify-center cursor-pointer"
-            aria-label="Toggle Mute"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-        </div>
-      </div>
 
       {/* Bottom Turret Bar */}
       {hud.phase === 'playing' && (
-        <div className="fixed bottom-3 pb-[env(safe-area-inset-bottom)] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[96vw]">
+        <div className="absolute bottom-3 pb-[env(safe-area-inset-bottom)] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[96vw]">
           {hud.nearestPadPrompt && (
             <div className="px-3 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/70 text-[11px] font-black text-cyan-200 tracking-wide">
               {hud.nearestPadPrompt}
@@ -1252,7 +1327,7 @@ export function CoreSiegeShell({
       {hud.phase === 'lobby' && (
         <div
           data-sv-menu-overlay="true"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/80"
+          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/80"
         >
           <div className="w-full max-w-xl bg-slate-950 border border-cyan-500/50 rounded-xl p-6 shadow-2xl">
             <div className="flex items-center gap-2 text-xs font-black tracking-widest text-cyan-300 uppercase mb-1">
@@ -1295,7 +1370,7 @@ export function CoreSiegeShell({
       {hud.phase === 'gameover' && (
         <div
           data-sv-menu-overlay="true"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/85"
+          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/85"
         >
           <div className="w-full max-w-md bg-slate-950 border border-rose-500/60 rounded-xl p-6 text-center shadow-2xl">
             <div className="text-xs font-black tracking-widest text-rose-400 uppercase">Core Breached</div>
@@ -1334,6 +1409,40 @@ export function CoreSiegeShell({
           </div>
         </div>
       )}
+      </div>
+
+      <ModePauseOverlay
+        open={hud.phase === 'playing' && paused}
+        modeTitle="Core Siege"
+        phaseLabel={`Wave ${hud.wave} · ${hud.waveTheme}`}
+        isRunActive={hud.phase === 'playing'}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => {
+          setExitConfirmOpen(false);
+          setPaused(false);
+        }}
+        onRestart={startRun}
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExitToMenu();
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

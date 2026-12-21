@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  ALL_BACKUP_CATEGORY_IDS,
+  SAVE_BACKUP_PREFIX,
+  applySaveBackupEnvelope,
+  buildBackupFilename,
+  computeEntriesChecksum,
+  createSaveBackupEnvelope,
+  encodeSaveBackupCode,
+  formatSaveBytes,
+  inspectLocalSaveSnapshot,
+  parseSaveBackupInput,
+  resetSaveCategories,
+  serializeSaveBackupJson,
+  type StorageLike,
+} from './saveBackup.ts';
+
+function createMemoryStorage(initial: Record<string, string> = {}): StorageLike & { dump: () => Record<string, string> } {
+  const map = new Map<string, string>(Object.entries(initial));
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key)! : null),
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+    dump: () => Object.fromEntries(map.entries()),
+  };
+}
+
+test('round-trips JSON and SVBK1 backup codes with deterministic checksums', () => {
+  const storage = createMemoryStorage({
+    strikevector_records_v1: JSON.stringify({ survivalBestKills: 42, lifetimeKills: 120 }),
+    strikevector_vectormon_save_v1: JSON.stringify({ version: 1, mapId: 'new_vector_town', badges: ['b1'], caughtDex: ['eggman'], battlesWon: 5, playTimeSec: 300 }),
+    strikevector_bongo_boss_v1: JSON.stringify({ totalClicks: 1500, unlockedCosmetics: ['desk_gold'] }),
+    strikevector_graphics_quality: 'ultra',
+    strikevector_cloud_save_meta_v1: '{"internal":true}', // excluded
+    unrelated_site_key: 'keep-me', // excluded
+  });
+
+  const env = createSaveBackupEnvelope(storage, ALL_BACKUP_CATEGORY_IDS, '2026-12-21T12:00:00.000Z');
+  assert.equal(env.app, 'STRIKEVECTOR');
+  assert.equal(env.entries.strikevector_cloud_save_meta_v1, undefined);
+  assert.equal(env.entries.unrelated_site_key, undefined);
+  assert.equal(Object.keys(env.entries).length, 4);
+
+  const jsonParsed = parseSaveBackupInput(serializeSaveBackupJson(env));
+  assert.equal(jsonParsed.ok, true);
+  if (jsonParsed.ok) {
+    assert.equal(jsonParsed.entryCount, 4);
+    assert.equal(jsonParsed.categoryCounts.core, 1);
+    assert.equal(jsonParsed.categoryCounts.vectormon, 1);
+    assert.equal(jsonParsed.categoryCounts.bongo, 1);
+    assert.equal(jsonParsed.categoryCounts.prefs, 1);
+  }
+
+  const code = encodeSaveBackupCode(env);
+  assert.ok(code.startsWith(SAVE_BACKUP_PREFIX));
+  const codeParsed = parseSaveBackupInput(code);
+  assert.equal(codeParsed.ok, true);
+  if (codeParsed.ok) {
+    assert.equal(codeParsed.envelope.checksum, env.checksum);
+    assert.deepEqual(codeParsed.envelope.entries, env.entries);
+  }
+});
+
+test('rejects tampered checksums, unknown keys, wrong formats, and invalid versions', () => {
+  const storage = createMemoryStorage({
+    strikevector_callsign: 'PilotOne',
+  });
+  const env = createSaveBackupEnvelope(storage, ['core']);
+
+  // Tampered value without updating checksum
+  const tampered = { ...env, entries: { strikevector_callsign: 'Hacked' } };
+  const tamperedRes = parseSaveBackupInput(JSON.stringify(tampered));
+  assert.equal(tamperedRes.ok, false);
+  if (!tamperedRes.ok) {
+    assert.match(tamperedRes.error, /checksum/i);
+  }
+
+  // Unknown key even with valid checksum
+  const foreignEntries = { foreign_key: 'evil' };
+  const foreignRes = parseSaveBackupInput(
+    JSON.stringify({
+      ...env,
+      entries: foreignEntries,
+      checksum: computeEntriesChecksum(foreignEntries),
+    }),
+  );
+  assert.equal(foreignRes.ok, false);
+  if (!foreignRes.ok) {
+    assert.match(foreignRes.error, /unrecognized key/i);
+  }
+
+  // Wrong format & version & garbage
+  assert.equal(parseSaveBackupInput('').ok, false);
+  assert.equal(parseSaveBackupInput('SVBK1:').ok, false);
+  assert.equal(parseSaveBackupInput('not-json').ok, false);
+  assert.equal(parseSaveBackupInput(JSON.stringify({ ...env, format: 'other' })).ok, false);
+  assert.equal(parseSaveBackupInput(JSON.stringify({ ...env, version: 99 })).ok, false);
+});
+
+test('merge mode keeps best progress and unions unlocks without wiping absent keys', () => {
+  const local = createMemoryStorage({
+    strikevector_records_v1: JSON.stringify({ survivalBestKills: 80, lifetimeKills: 200, bestCombo: 12 }),
+    strikevector_boss_compendium_v1: JSON.stringify({
+      selectedAvatarBossId: 'eggman',
+      defeated: {
+        eggman: { kills: 3, modes: {}, firstDefeatedAt: 'a', lastDefeatedAt: 'a' },
+      },
+    }),
+    strikevector_bongo_boss_v1: JSON.stringify({
+      totalClicks: 500,
+      unlockedCosmetics: ['hat_a'],
+    }),
+    strikevector_display_settings_v1: '{"resolution":"1080p","borderless":true}',
+  });
+
+  const backupSource = createMemoryStorage({
+    strikevector_records_v1: JSON.stringify({ survivalBestKills: 50, lifetimeKills: 350, bestCombo: 25 }),
+    strikevector_boss_compendium_v1: JSON.stringify({
+      selectedAvatarBossId: 'sukuna',
+      defeated: {
+        eggman: { kills: 1, modes: {}, firstDefeatedAt: 'b', lastDefeatedAt: 'b' },
+        sukuna: { kills: 2, modes: {}, firstDefeatedAt: 'b', lastDefeatedAt: 'b' },
+      },
+    }),
+    strikevector_bongo_boss_v1: JSON.stringify({
+      totalClicks: 900,
+      unlockedCosmetics: ['hat_b'],
+    }),
+  });
+
+  const env = createSaveBackupEnvelope(backupSource, ALL_BACKUP_CATEGORY_IDS);
+  const res = applySaveBackupEnvelope(local, env, 'merge', ALL_BACKUP_CATEGORY_IDS);
+  assert.equal(res.appliedKeys, 3);
+  assert.equal(res.removedKeys, 0);
+
+  // Local key absent from backup is untouched
+  assert.equal(local.getItem('strikevector_display_settings_v1'), '{"resolution":"1080p","borderless":true}');
+
+  const mergedRec = JSON.parse(local.getItem('strikevector_records_v1')!);
+  assert.equal(mergedRec.survivalBestKills, 80);
+  assert.equal(mergedRec.lifetimeKills, 350);
+  assert.equal(mergedRec.bestCombo, 25);
+
+  const mergedComp = JSON.parse(local.getItem('strikevector_boss_compendium_v1')!);
+  assert.equal(mergedComp.defeated.eggman.kills, 3);
+  assert.equal(mergedComp.defeated.sukuna.kills, 2);
+
+  const mergedBongo = JSON.parse(local.getItem('strikevector_bongo_boss_v1')!);
+  assert.equal(mergedBongo.totalClicks, 900);
+  assert.deepEqual(mergedBongo.unlockedCosmetics.sort(), ['hat_a', 'hat_b']);
+});
+
+test('replace mode and resetSaveCategories only affect selected categories', () => {
+  const local = createMemoryStorage({
+    strikevector_callsign: 'OldName',
+    strikevector_local_runs_v1: '[{"id":1}]',
+    strikevector_graphics_quality: 'high',
+    strikevector_bongo_boss_v1: '{"totalClicks":10}',
+  });
+
+  const backupSource = createMemoryStorage({
+    strikevector_callsign: 'NewName',
+  });
+  const env = createSaveBackupEnvelope(backupSource, ['core']);
+
+  const replaceRes = applySaveBackupEnvelope(local, env, 'replace', ['core']);
+  assert.equal(replaceRes.appliedKeys, 1);
+  assert.equal(replaceRes.removedKeys, 1);
+  assert.equal(local.getItem('strikevector_callsign'), 'NewName');
+  assert.equal(local.getItem('strikevector_local_runs_v1'), null);
+  // Unselected categories preserved
+  assert.equal(local.getItem('strikevector_graphics_quality'), 'high');
+  assert.equal(local.getItem('strikevector_bongo_boss_v1'), '{"totalClicks":10}');
+
+  const removed = resetSaveCategories(local, ['bongo']);
+  assert.equal(removed, 1);
+  assert.equal(local.getItem('strikevector_bongo_boss_v1'), null);
+  assert.equal(local.getItem('strikevector_callsign'), 'NewName');
+});
+
+test('inspectLocalSaveSnapshot, formatSaveBytes, and buildBackupFilename report accurately', () => {
+  const storage = createMemoryStorage({
+    strikevector_callsign: 'Ace',
+    strikevector_graphics_quality: 'ultra',
+  });
+  const snap = inspectLocalSaveSnapshot(storage);
+  assert.equal(snap.totalPresentKeys, 2);
+  assert.equal(snap.totalBytes, 8);
+  assert.equal(snap.categories.find((c) => c.id === 'core')?.presentKeys, 1);
+  assert.equal(snap.categories.find((c) => c.id === 'prefs')?.presentKeys, 1);
+
+  assert.equal(formatSaveBytes(512), '512 B');
+  assert.equal(formatSaveBytes(2048), '2.0 KB');
+  assert.equal(formatSaveBytes(2 * 1024 * 1024), '2.00 MB');
+  assert.equal(buildBackupFilename('2026-12-21T19:00:00.000Z'), 'strikevector-backup-2026-12-21.json');
+});

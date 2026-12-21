@@ -555,6 +555,8 @@ export class VectormonEngine {
   private lastTs = 0;
   private time = 0;
   private destroyed = false;
+  private paused = false;
+  private timeScale = 1;
 
   private save: VectormonSaveData;
   private hasExistingSave = false;
@@ -879,6 +881,27 @@ export class VectormonEngine {
       // Snapshot currently held pad buttons on resume so closing an overlay doesn't double-trigger
       this.gamepadTracker.reset();
     }
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.heldDirs.clear();
+      this.padHeldDir = null;
+      this.gamepadTracker.reset();
+    } else {
+      this.lastTs = performance.now();
+      this.gamepadTracker.reset();
+    }
+  }
+
+  public setTimeScale(scale: number): void {
+    const safe = Number.isFinite(scale) && scale > 0 ? Math.min(2, Math.max(0.5, scale)) : 1;
+    this.timeScale = safe;
+  }
+
+  public getTimeScale(): number {
+    return this.timeScale;
   }
 
   public getCurrentMapDef(): VectormonMapDef {
@@ -3007,8 +3030,15 @@ export class VectormonEngine {
   // ---------------------------------------------------------------------------
   private loop = (ts: number): void => {
     if (this.destroyed) return;
-    const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+    if (this.paused) {
+      this.lastTs = ts;
+      this.render();
+      this.rafId = requestAnimationFrame(this.loop);
+      return;
+    }
+    const rawDt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
+    const dt = rawDt * this.timeScale;
     this.time += dt;
 
     if (this.screen !== 'title') {

@@ -382,7 +382,12 @@ export class VampireSurvivorsEngine {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
-  private readonly simClock = new FixedTimestepAccumulator();
+  private readonly simClock = new FixedTimestepAccumulator({
+    fixedDt: 1 / 60,
+    maxFrameDt: 0.12,
+    maxStepsPerFrame: 8,
+  });
+  private timeScale = 1;
   private destroyed = false;
 
   private state: VsPlayState = 'RUNNING';
@@ -820,15 +825,33 @@ export class VampireSurvivorsEngine {
     return this.cpuControl;
   }
 
-  public togglePause(): void {
-    if (this.state === 'RUNNING') {
+  public setTimeScale(scale: number): void {
+    const safe = Number.isFinite(scale) && scale > 0 ? Math.min(2, Math.max(0.5, scale)) : 1;
+    this.timeScale = safe;
+  }
+
+  public getTimeScale(): number {
+    return this.timeScale;
+  }
+
+  public setPaused(paused: boolean): void {
+    if (paused && this.state === 'RUNNING') {
       this.state = 'PAUSED';
+      this.keys.clear();
       this.pushHud(true);
-    } else if (this.state === 'PAUSED') {
+    } else if (!paused && this.state === 'PAUSED') {
       this.state = 'RUNNING';
       this.lastTimestamp = performance.now();
       this.simClock.reset();
       this.pushHud(true);
+    }
+  }
+
+  public togglePause(): void {
+    if (this.state === 'RUNNING') {
+      this.setPaused(true);
+    } else if (this.state === 'PAUSED') {
+      this.setPaused(false);
     }
   }
 
@@ -1068,12 +1091,13 @@ export class VampireSurvivorsEngine {
 
   private loop = (timestamp: number): void => {
     if (this.destroyed) return;
-    const rawDt = (timestamp - this.lastTimestamp) / 1000;
+    const rawDt = Math.min(0.05, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
     this.lastTimestamp = timestamp;
-    const frameDt = Math.min(this.simClock.maxFrameDt, Math.max(0, rawDt));
+    const scaledDt = rawDt * this.timeScale;
+    const frameDt = Math.min(this.simClock.maxFrameDt, scaledDt);
 
     if (this.state === 'RUNNING') {
-      const steps = this.simClock.step(rawDt);
+      const steps = this.simClock.step(scaledDt);
       const fixedDt = this.simClock.fixedDt;
       for (let i = 0; i < steps; i += 1) {
         if (this.state !== 'RUNNING') break;

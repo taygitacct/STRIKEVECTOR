@@ -23,6 +23,14 @@ import {
 import { loadRhythmScores, saveRhythmScore } from '../lib/crossModeProfile';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 
 interface RhythmBossShellProps {
   initialBossId?: string | null;
@@ -31,8 +39,11 @@ interface RhythmBossShellProps {
   masterVolume?: number;
   musicVolume?: number;
   sfxVolume?: number;
+  reducedFlashing?: boolean;
   onToggleMute: () => void;
   onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -70,12 +81,22 @@ export function RhythmBossShell({
   masterVolume,
   musicVolume,
   sfxVolume,
+  reducedFlashing = false,
   onToggleMute,
   onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: RhythmBossShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const pausedAtRef = useRef<number | null>(null);
+  const exitConfirmRef = useRef(false);
+  exitConfirmRef.current = exitConfirmOpen;
   const cpuEnabledRef = useRef<boolean>(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
   const presets = useMemo(() => getFeaturedRhythmBosses(), []);
@@ -141,14 +162,48 @@ export function RhythmBossShell({
     audio?.unlockMenuMusic();
   }, [audio]);
 
+  const togglePause = useCallback(() => {
+    setPaused((prev) => {
+      const next = !prev;
+      if (next) {
+        pausedAtRef.current = performance.now();
+      } else if (pausedAtRef.current !== null) {
+        startTimeRef.current += performance.now() - pausedAtRef.current;
+        pausedAtRef.current = null;
+      }
+      return next;
+    });
+  }, []);
+
+  const clock = useGameClockControl({
+    modeId: 'rhythm_boss',
+    locked: true,
+    paused,
+    isRunActive: phase === 'playing',
+    demoMode,
+    onAutoPause: () => {
+      if (!pausedRef.current) {
+        pausedAtRef.current = performance.now();
+        setPaused(true);
+      }
+    },
+  });
+
   useEffect(() => {
-    document.body.dataset.state = phase === 'playing' ? 'playing' : 'paused';
-  }, [phase]);
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused,
+        isGameOver: phase === 'results',
+        isRunActive: phase === 'playing',
+      }),
+    );
+  }, [phase, paused]);
 
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       stopMusic();
+      applyBodyGameState('title');
     };
   }, [stopMusic]);
 
@@ -252,6 +307,9 @@ export function RhythmBossShell({
       laneFlashRef.current = [0, 0, 0, 0];
       hitBurstsRef.current = [];
       startTimeRef.current = performance.now();
+      pausedAtRef.current = null;
+      setPaused(false);
+      setExitConfirmOpen(false);
       setSelectedBossId(entry.boss.id);
       setPhase('playing');
 
@@ -283,17 +341,35 @@ export function RhythmBossShell({
     return () => window.clearTimeout(id);
   }, [demoMode, phase, presets, startDuelWithEntry]);
 
-  // Keyboard listener for 4-lane play
+  // Keyboard listener for 4-lane play & unified Escape peeling
   useEffect(() => {
-    if (phase !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        stopMusic();
-        setPhase('select');
+        const action = resolveModeEscapeAction({
+          hasNestedOverlay: false,
+          exitConfirmOpen: exitConfirmRef.current,
+          paused: pausedRef.current,
+          isRunActive: phase === 'playing',
+          demoMode,
+        });
+        if (action === 'cancel_exit_confirm') {
+          setExitConfirmOpen(false);
+        } else if (action === 'pause' || action === 'resume') {
+          togglePause();
+        } else {
+          stopMusic();
+          if (phase === 'playing' || phase === 'results') {
+            setPaused(false);
+            setPhase('select');
+          } else {
+            onExitToMenu();
+          }
+        }
         return;
       }
+      if (phase !== 'playing' || pausedRef.current) return;
       const lane = KEY_TO_LANE[e.key.toLowerCase()];
       if (lane !== undefined) {
         e.preventDefault();
@@ -302,7 +378,7 @@ export function RhythmBossShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, triggerLane, stopMusic]);
+  }, [phase, demoMode, togglePause, triggerLane, stopMusic, onExitToMenu]);
 
   // Main imperative Canvas loop for full-viewport, DPR-sharp 60fps 4-lane highway
   useEffect(() => {
@@ -332,6 +408,10 @@ export function RhythmBossShell({
     let lastFrameSec = 0;
 
     const tick = () => {
+      if (pausedRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
       const nowSec = (performance.now() - startTimeRef.current) / 1000;
       const dt = Math.max(0.001, Math.min(0.06, nowSec - lastFrameSec));
       lastFrameSec = nowSec;
@@ -694,50 +774,40 @@ export function RhythmBossShell({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#060913] text-slate-100 select-none">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              stopMusic();
-              onExitToMenu();
-            }}
-            className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Menu</span>
-          </button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-black tracking-wide text-white uppercase">
-              <Music2 className="w-4 h-4 text-purple-400" />
-              <span>Rhythm Boss Duel</span>
-            </div>
-            <div className="text-[11px] text-slate-400 truncate">
-              Beat-synced parry duels powered by all sequenced boss soundtracks
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <VolumeControlButton
-            muted={muted}
-            masterVolume={masterVolume}
-            musicVolume={musicVolume}
-            sfxVolume={sfxVolume}
-            onToggleMute={onToggleMute}
-            onChangeVolumes={onChangeVolumes}
-            compact={false}
-            className="h-8"
-            buttonClassName="sv-btn-bevel border-slate-700 bg-slate-900"
-          />
-        </div>
-      </div>
+      <ModeShellHeader
+        modeTitle="Rhythm Boss Duel"
+        phaseLabel={
+          phase === 'playing'
+            ? `${selectedEntry.boss.name} · ${difficulty.toUpperCase()}`
+            : phase === 'results'
+              ? 'Results'
+              : 'Track Select'
+        }
+        demoMode={demoMode}
+        paused={paused}
+        canPause={phase === 'playing'}
+        onExit={() => {
+          if (phase === 'playing' && !demoMode) {
+            if (!paused) togglePause();
+            setExitConfirmOpen(true);
+            return;
+          }
+          stopMusic();
+          onExitToMenu();
+        }}
+        onTogglePause={togglePause}
+        speedValue={1}
+        speedSupport={clock.speedSupport}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+      />
 
       {phase === 'select' && (
         <div
@@ -971,6 +1041,39 @@ export function RhythmBossShell({
           </div>
         </div>
       )}
+
+      <ModePauseOverlay
+        open={paused}
+        modeTitle="Rhythm Boss Duel"
+        phaseLabel={`${selectedEntry.boss.name} · ${difficulty.toUpperCase()}`}
+        isRunActive={phase === 'playing'}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={togglePause}
+        onRestart={startDuel}
+        restartLabel="Restart Track"
+        onExit={() => {
+          stopMusic();
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExitToMenu();
+        }}
+        speedValue={1}
+        speedSupport={clock.speedSupport}
+        availableSpeeds={clock.allowedSpeeds}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

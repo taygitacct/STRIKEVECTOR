@@ -1,17 +1,12 @@
 import {
-  ArrowLeft,
   Crown,
   Flame,
   Lock,
   Play,
   RotateCcw,
   Shield,
-  Skull,
   Sparkles,
   Swords,
-  Trophy,
-  Volume2,
-  VolumeX,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,13 +29,30 @@ import {
   type PlayableBossSpec,
 } from '../game/bossPlayLogic';
 
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+  runScaledSubsteps,
+} from '../game/modeShellChrome';
 
 interface BossPlayShellProps {
   initialBossId?: string | null;
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -80,11 +92,20 @@ export function BossPlayShell({
   initialBossId,
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: BossPlayShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const roster = useMemo(() => getPlayableBossRoster(), []);
   const unlockedCount = Math.max(0, roster.length - 1);
   const [selectedBossId, setSelectedBossId] = useState<string>(
@@ -128,16 +149,33 @@ export function BossPlayShell({
   mutedRef.current = muted;
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const exitConfirmRef = useRef(exitConfirmOpen);
+  exitConfirmRef.current = exitConfirmOpen;
   const recordsRef = useRef<BossPlayRecords>(records);
   recordsRef.current = records;
   const cpuEnabledRef = useRef<boolean>(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
   const cpuTimerRef = useRef<number>(0);
 
+  const clock = useGameClockControl({
+    modeId: 'boss_play',
+    paused,
+    isRunActive: phase === 'playing',
+    demoMode,
+    onAutoPause: () => {
+      keysRef.current.clear();
+      setPaused(true);
+    },
+  });
+
   const startRun = useCallback((boss: PlayableBossSpec) => {
     const { w, h } = sizeRef.current;
     simRef.current = createBossPlayState(boss, w, h);
     queuedRef.current = { jump: false, primary: false, special: false, dash: false, phase2: false };
+    setPaused(false);
+    setExitConfirmOpen(false);
     setSelectedBossId(boss.id);
     setPhase('playing');
     setHud({
@@ -185,9 +223,21 @@ export function BossPlayShell({
     return () => window.clearTimeout(id);
   }, [demoMode, phase, roster, startRun]);
 
+  // Mirror simulation state onto body dataset for state parity
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: phase === 'playing' && paused,
+        isGameOver: phase === 'game_over',
+        isRunActive: phase === 'playing',
+      }),
+    );
+  }, [phase, paused]);
+
   // Restore neutral music stem and clear boss theme override on unmount
   useEffect(() => {
     return () => {
+      applyBodyGameState('title');
       audioRef.current?.setBossThemeOverride(null);
       audioRef.current?.setAudioStemState('calm');
     };
@@ -197,16 +247,30 @@ export function BossPlayShell({
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
+        e.preventDefault();
         e.stopImmediatePropagation();
-        if (phaseRef.current === 'playing' || phaseRef.current === 'game_over') {
+        if (phaseRef.current === 'playing') {
+          const action = resolveModeEscapeAction({
+            hasNestedOverlay: false,
+            exitConfirmOpen: exitConfirmRef.current,
+            paused: pausedRef.current,
+            isRunActive: true,
+            demoMode,
+          });
+          if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+          else if (action === 'resume') setPaused(false);
+          else if (action === 'pause') setPaused(true);
+          else onExitToMenu();
+        } else if (phaseRef.current === 'game_over') {
           audioRef.current?.setBossThemeOverride(null);
+          setPaused(false);
           setPhase('select');
         } else {
           onExitToMenu();
         }
         return;
       }
-      if (phaseRef.current !== 'playing') return;
+      if (phaseRef.current !== 'playing' || pausedRef.current) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyW', 'KeyA', 'KeyD'].includes(e.code)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -230,7 +294,7 @@ export function BossPlayShell({
       window.removeEventListener('keydown', onDown, { capture: true });
       window.removeEventListener('keyup', onUp, { capture: true });
     };
-  }, [onExitToMenu]);
+  }, [demoMode, onExitToMenu]);
 
   // Resize observer
   useEffect(() => {
@@ -281,7 +345,7 @@ export function BossPlayShell({
         return;
       }
 
-      if (phaseRef.current === 'playing' && !sim.gameOver) {
+      if (phaseRef.current === 'playing' && !sim.gameOver && !pausedRef.current) {
         const keys = keysRef.current;
         let input: BossPlayInput = {
           left: keys.has('KeyA') || keys.has('ArrowLeft'),
@@ -323,16 +387,45 @@ export function BossPlayShell({
           };
         }
 
-        const ev = stepBossPlay(sim, input, dt);
-        if (!mutedRef.current) {
-          if (ev.phase2Triggered) audioRef.current?.playLevelUp();
-          else if (ev.specialUsed) audioRef.current?.playSpecial();
-          else if (ev.dashed) audioRef.current?.playDash();
-          else if (ev.heroKills > 0) audioRef.current?.playImpact(true, true);
-          else if (ev.heroHits > 0) audioRef.current?.playImpact(false, false);
-          else if (ev.playerHit) audioRef.current?.playImpact(true, false);
-          if (ev.waveCleared) audioRef.current?.playStageClear();
+        let ev: ReturnType<typeof stepBossPlay> | null = null;
+        const speedScale = clock.speedRef.current;
+        const scaledTotal = runScaledSubsteps(dt, speedScale, 0.025, (slice) => {
+          if (sim.gameOver) return;
+          const stepEv = stepBossPlay(sim, input, slice);
+          if (!ev) {
+            ev = stepEv;
+          } else {
+            ev = {
+              phase2Triggered: ev.phase2Triggered || stepEv.phase2Triggered,
+              specialUsed: ev.specialUsed || stepEv.specialUsed,
+              dashed: ev.dashed || stepEv.dashed,
+              heroKills: ev.heroKills + stepEv.heroKills,
+              heroHits: ev.heroHits + stepEv.heroHits,
+              playerHit: ev.playerHit || stepEv.playerHit,
+              waveCleared: ev.waveCleared || stepEv.waveCleared,
+            };
+          }
+          // Only trigger one-shot queued presses on the first sub-step.
+          input = {
+            ...input,
+            jumpPressed: false,
+            primaryPressed: keys.has('KeyZ') || keys.has('KeyJ'),
+            specialPressed: false,
+            dashPressed: false,
+            phase2Pressed: false,
+          };
+        });
+        if (!mutedRef.current && ev) {
+          const hitEv: ReturnType<typeof stepBossPlay> = ev;
+          if (hitEv.phase2Triggered) audioRef.current?.playLevelUp();
+          else if (hitEv.specialUsed) audioRef.current?.playSpecial();
+          else if (hitEv.dashed) audioRef.current?.playDash();
+          else if (hitEv.heroKills > 0) audioRef.current?.playImpact(true, true);
+          else if (hitEv.heroHits > 0) audioRef.current?.playImpact(false, false);
+          else if (hitEv.playerHit) audioRef.current?.playImpact(true, false);
+          if (hitEv.waveCleared) audioRef.current?.playStageClear();
         }
+        void scaledTotal;
 
         if (sim.gameOver) {
           const prev = recordsRef.current;
@@ -654,63 +747,59 @@ export function BossPlayShell({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-30 flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden"
     >
-      {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#090f1d]/95 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              audioRef.current?.setBossThemeOverride(null);
-              if (phase === 'select') onExitToMenu();
-              else setPhase('select');
-            }}
-            className="h-9 px-3 rounded-lg bg-slate-900 border border-slate-700 hover:border-slate-500 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{phase === 'select' ? 'Menu' : 'Boss Picker'}</span>
-          </button>
-          <div className="flex items-center gap-2">
-            <Skull className="w-4 h-4 text-rose-400" />
-            <h1 className="text-sm font-black uppercase tracking-wide">Be the Boss</h1>
-            <span className="text-[11px] font-mono text-rose-300/90 hidden sm:inline">
-              {phase === 'select' ? `${unlockedCount} / ${BOSS_CATALOG.length} Unlocked` : activeBoss.name}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-mono">
-          {phase !== 'select' && (
-            <>
-              <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700">
-                WAVE <span className="text-amber-300 font-bold">{hud.wave}</span>
-              </div>
-              <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700">
-                KO <span className="text-rose-300 font-bold">{hud.kills}</span>
-              </div>
-              <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 hidden sm:block">
-                SCORE <span className="text-sky-300 font-bold">{hud.score.toLocaleString()}</span>
-              </div>
-            </>
-          )}
-          <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-amber-200 hidden md:flex items-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
-            <span>Best W{records.bestWave}</span>
-          </div>
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="h-8 w-8 rounded-md bg-slate-900 border border-slate-700 hover:border-slate-500 flex items-center justify-center cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      </header>
+      {/* Shared Switch-Glass Top Bar */}
+      <ModeShellHeader
+        modeTitle="Be the Boss"
+        phaseLabel={
+          phase === 'select'
+            ? `${unlockedCount} / ${BOSS_CATALOG.length} Unlocked`
+            : `${activeBoss.name} · Wave ${hud.wave}`
+        }
+        exitLabel={phase === 'select' ? 'Menu' : 'Boss Picker'}
+        demoMode={demoMode}
+        paused={paused}
+        canPause={phase === 'playing'}
+        onExit={() => {
+          if (phase === 'playing' && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          audioRef.current?.setBossThemeOverride(null);
+          setPaused(false);
+          if (phase === 'select' || demoMode) onExitToMenu();
+          else setPhase('select');
+        }}
+        onTogglePause={() => {
+          setExitConfirmOpen(false);
+          setPaused((v) => !v);
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        extraCenterSlot={
+          phase !== 'select' ? (
+            <div className="flex items-center gap-2 font-mono-num text-[11px] text-slate-300">
+              <span>KO <strong className="text-rose-300">{hud.kills}</strong></span>
+              <span className="text-slate-600">·</span>
+              <span>Score <strong className="text-sky-300">{hud.score.toLocaleString()}</strong></span>
+              <span className="text-slate-600">·</span>
+              <span className="text-amber-200">Best W{records.bestWave}</span>
+            </div>
+          ) : (
+            <span className="font-mono-num text-[11px] text-amber-200">Best W{records.bestWave}</span>
+          )
+        }
+      />
 
       {/* Boss Selection Screen */}
       {phase === 'select' && (
@@ -923,6 +1012,42 @@ export function BossPlayShell({
           </footer>
         </>
       )}
+
+      <ModePauseOverlay
+        open={phase === 'playing' && paused}
+        modeTitle="Be the Boss"
+        phaseLabel={`${activeBoss.name} · Wave ${hud.wave}`}
+        isRunActive={phase === 'playing'}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitLabel="Boss Picker"
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => {
+          setExitConfirmOpen(false);
+          setPaused(false);
+        }}
+        onRestart={() => startRun(activeBoss)}
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          audioRef.current?.setBossThemeOverride(null);
+          if (demoMode) onExitToMenu();
+          else setPhase('select');
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

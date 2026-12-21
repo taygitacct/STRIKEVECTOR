@@ -7,6 +7,7 @@ import {
   createHexScaleTextures,
   createOrbitalParticleHalo,
 } from './finale3DTextures';
+import { createSkullReliefGroup, createTaperedTube } from './finale3DGeometry';
 
 /**
  * KNIGHT ARTORIAS — Cobalt-silver wolf-knight greathelm with billowing abyssal plume,
@@ -514,8 +515,10 @@ export function buildBowserRig(disposeTree: (root: THREE.Object3D) => void): Pro
 }
 
 /**
- * CYBERDEMON — Towering crimson-armored biomechanical titan with curved ridged horns,
- * glowing brass chest reactor, spinning rotary rocket-cannon arm, and Argent plasma halo.
+ * CYBERDEMON — DOOM (2016) / Classic hybrid titan: bruised crimson-beige muscular
+ * flesh, UAC aqua-steel cybernetics, iconic broken left horn, exposed orange-cabled
+ * Argent Accumulator torso core, right-arm bone-energy blade, 6-barrel UAC rotary
+ * missile cannon, and asymmetric organic/hydraulic cybernetic legs.
  */
 export function buildCyberdemonRig(disposeTree: (root: THREE.Object3D) => void): ProceduralBossRig {
   const root = new THREE.Group();
@@ -525,56 +528,105 @@ export function buildCyberdemonRig(disposeTree: (root: THREE.Object3D) => void):
   const baseEmissive: Array<{ color: number; intensity: number }> = [];
 
   const fleshTex = createBrushedArmorTextures(256, {
-    baseHex: '#7f1d1d',
-    streakAlpha: 0.22,
+    baseHex: '#8c3b32',
+    streakAlpha: 0.2,
     moltenVeins: true,
     veinHex: '#fb923c',
+    repeatX: 2,
+    repeatY: 2,
     seed: 401,
   });
   const metalTex = createBrushedArmorTextures(256, {
-    baseHex: '#334155',
-    streakAlpha: 0.2,
+    baseHex: '#46585e',
+    streakAlpha: 0.24,
+    repeatX: 2,
+    repeatY: 2,
     seed: 402,
   });
 
   const fleshMat = trackMaterial(
     flashMaterials,
     baseEmissive,
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xb96a5d,
       map: fleshTex.map,
       roughnessMap: fleshTex.roughnessMap,
       normalMap: fleshTex.normalMap,
       emissiveMap: fleshTex.emissiveMap,
-      roughness: 0.65,
-      metalness: 0.18,
-      emissive: 0xea580c,
-      emissiveIntensity: 0.55,
+      roughness: 0.62,
+      metalness: 0.08,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.55,
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.36,
     }),
   );
-  const metalMat = trackMaterial(
+  const darkFleshMat = trackMaterial(
     flashMaterials,
     baseEmissive,
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0x5c231c,
+      roughness: 0.72,
+      metalness: 0.06,
+      emissive: 0x450a0a,
+      emissiveIntensity: 0.14,
+    }),
+  );
+  const uacArmorMat = trackMaterial(
+    flashMaterials,
+    baseEmissive,
+    new THREE.MeshPhysicalMaterial({
+      color: 0x5b7075,
       map: metalTex.map,
       roughnessMap: metalTex.roughnessMap,
       normalMap: metalTex.normalMap,
-      roughness: 0.36,
-      metalness: 0.9,
-      emissive: 0x450a0a,
-      emissiveIntensity: 0.12,
+      roughness: 0.32,
+      metalness: 0.88,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.08,
+    }),
+  );
+  const steelMat = trackMaterial(
+    flashMaterials,
+    baseEmissive,
+    new THREE.MeshPhysicalMaterial({
+      color: 0x94a3b8,
+      roughness: 0.2,
+      metalness: 0.94,
+      clearcoat: 0.45,
     }),
   );
   const hornMat = trackMaterial(
     flashMaterials,
     baseEmissive,
     new THREE.MeshStandardMaterial({
-      color: 0xd6d3d1,
-      roughness: 0.55,
-      metalness: 0.12,
-      emissive: 0x292524,
-      emissiveIntensity: 0.08,
+      color: 0x3b3532,
+      roughness: 0.54,
+      metalness: 0.1,
+      emissive: 0x1c1917,
+      emissiveIntensity: 0.06,
+    }),
+  );
+  const boneMat = trackMaterial(
+    flashMaterials,
+    baseEmissive,
+    new THREE.MeshStandardMaterial({
+      color: 0xd6cfc2,
+      roughness: 0.48,
+      metalness: 0.08,
+    }),
+  );
+  const cableOrangeMat = trackMaterial(
+    flashMaterials,
+    baseEmissive,
+    new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      roughness: 0.46,
+      metalness: 0.18,
+      emissive: 0xc2410c,
+      emissiveIntensity: 0.28,
     }),
   );
   const argentMat = trackMaterial(
@@ -582,103 +634,291 @@ export function buildCyberdemonRig(disposeTree: (root: THREE.Object3D) => void):
     baseEmissive,
     new THREE.MeshStandardMaterial({
       color: 0xfef08a,
-      roughness: 0.18,
-      metalness: 0.3,
-      emissive: 0xef4444,
-      emissiveIntensity: 1.7,
+      roughness: 0.14,
+      metalness: 0.15,
+      emissive: 0xff4500,
+      emissiveIntensity: 2.0,
     }),
   );
+  const socketMat = new THREE.MeshBasicMaterial({ color: 0x090504 });
 
-  root.add(createContactShadowMesh(1.28, 0.55));
+  root.add(createContactShadowMesh(1.42, 0.56));
 
   const bodyPivot = new THREE.Group();
   bodyPivot.name = 'ChestReactor';
-  bodyPivot.position.set(0, 1.46, 0);
+  bodyPivot.position.set(0, 1.56, 0);
   root.add(bodyPivot);
 
-  // Massive ribbed chest carapace
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.96, 0.72), fleshMat);
-  bodyPivot.add(torso);
-  const harness = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.22, 0.78), metalMat);
-  harness.position.y = -0.18;
-  bodyPivot.add(harness);
-  const reactor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), argentMat);
-  reactor.rotation.x = Math.PI / 2;
-  reactor.position.set(0, 0.14, 0.36);
-  bodyPivot.add(reactor);
+  // --- Pelvic Cybernetic Harness + Belt Skull ---
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.48, 0.38, 12), uacArmorMat);
+  pelvis.scale.set(1.12, 1, 0.8);
+  pelvis.position.set(0, -0.34, 0);
+  bodyPivot.add(pelvis);
 
-  // Left biological leg + Right cybernetic piston leg
-  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 1.08, 10), fleshMat);
-  legL.position.set(-0.32, -0.92, 0);
-  bodyPivot.add(legL);
+  const beltSkull = createSkullReliefGroup(boneMat, socketMat, 0.85);
+  beltSkull.position.set(0, -0.34, 0.46);
+  bodyPivot.add(beltSkull);
 
+  // --- Asymmetric Legs Grounded Flush at y = 0 (pivot.y = 1.56) ---
+  // Left biological beast leg + hoof
+  const bioLeg = new THREE.Group();
+  bioLeg.position.set(-0.4, -0.44, 0);
+  const bThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.62, 12), fleshMat);
+  bThigh.position.set(0, -0.24, 0.04);
+  bThigh.rotation.x = -0.14;
+  bioLeg.add(bThigh);
+  const kneeSpur = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 6), boneMat);
+  kneeSpur.position.set(0, -0.5, 0.22);
+  kneeSpur.rotation.x = 0.72;
+  bioLeg.add(kneeSpur);
+  const bShin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.54, 10), darkFleshMat);
+  bShin.position.set(0, -0.78, -0.02);
+  bShin.rotation.x = 0.14;
+  bioLeg.add(bShin);
+  const bFoot = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.48), hornMat);
+  bFoot.position.set(0, -1.04, 0.08);
+  bFoot.castShadow = true;
+  bioLeg.add(bFoot);
+  for (const t of [-0.1, 0.1]) {
+    const hoofClaw = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), boneMat);
+    hoofClaw.rotation.x = Math.PI / 2;
+    hoofClaw.position.set(t, -1.07, 0.36);
+    bioLeg.add(hoofClaw);
+  }
+  bodyPivot.add(bioLeg);
+
+  // Right UAC robotic cybernetic dual-piston leg
   const cyberLeg = new THREE.Group();
   cyberLeg.name = 'CyberLeg';
-  cyberLeg.position.set(0.34, -0.92, 0);
-  cyberLeg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.12, 1.06, 8), metalMat));
-  const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.88, 6), argentMat);
-  piston.position.set(0.16, 0, 0.1);
-  cyberLeg.add(piston);
-  const hoof = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.44), metalMat);
-  hoof.position.set(0, -0.5, 0.08);
-  cyberLeg.add(hoof);
+  cyberLeg.position.set(0.4, -0.44, 0);
+  const cThigh = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.36), uacArmorMat);
+  cThigh.position.set(0, -0.22, 0);
+  cyberLeg.add(cThigh);
+  const cKneeDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.42, 12), steelMat);
+  cKneeDrum.rotation.z = Math.PI / 2;
+  cKneeDrum.position.set(0, -0.52, 0.04);
+  cyberLeg.add(cKneeDrum);
+  const cShin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.52, 10), uacArmorMat);
+  cShin.position.set(0, -0.8, 0);
+  cyberLeg.add(cShin);
+  for (const ps of [-1, 1] as const) {
+    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8), steelMat);
+    piston.position.set(ps * 0.17, -0.68, 0.1);
+    cyberLeg.add(piston);
+    const pistonCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 8), cableOrangeMat);
+    pistonCollar.position.set(ps * 0.17, -0.82, 0.1);
+    cyberLeg.add(pistonCollar);
+  }
+  const cHoof = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.52), uacArmorMat);
+  cHoof.position.set(0, -1.03, 0.08);
+  cHoof.castShadow = true;
+  cyberLeg.add(cHoof);
+  for (const ts of [-0.11, 0.11]) {
+    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.22), steelMat);
+    toe.position.set(ts, -1.06, 0.36);
+    cyberLeg.add(toe);
+  }
   bodyPivot.add(cyberLeg);
 
-  // Demon head with huge swept horns
+  // --- Exposed Argent Accumulator Midsection & Orange Containment Wiring ---
+  const coreCage = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.3, 0.42, 12), uacArmorMat);
+  coreCage.position.set(0, -0.02, 0.14);
+  bodyPivot.add(coreCage);
+
+  const reactor = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.22, 14), argentMat);
+  reactor.rotation.x = Math.PI / 2;
+  reactor.position.set(0, 0.06, 0.42);
+  bodyPivot.add(reactor);
+
+  const reactorRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.042, 8, 20), steelMat);
+  reactorRing.position.set(0, 0.06, 0.42);
+  bodyPivot.add(reactorRing);
+
+  // Sweeping orange-red UAC conduit cables linking torso to lower cybernetics
+  for (const s of [-1, 1] as const) {
+    const cableCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.26, 0.22, 0.34),
+      new THREE.Vector3(s * 0.54, 0.0, 0.38),
+      new THREE.Vector3(s * 0.44, -0.32, 0.28),
+    ]);
+    bodyPivot.add(new THREE.Mesh(createTaperedTube(cableCurve, 12, 7, 0.048, 0.042), cableOrangeMat));
+  }
+
+  // --- Sculpted Massive Organic Chest, Rib Armor & Spine Vents ---
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.54, 0.78, 14), fleshMat);
+  chest.scale.set(1.14, 1, 0.78);
+  chest.position.set(0, 0.42, 0);
+  chest.castShadow = true;
+  bodyPivot.add(chest);
+
+  for (const s of [-1, 1] as const) {
+    const pec = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), fleshMat);
+    pec.scale.set(1.1, 0.78, 0.68);
+    pec.position.set(s * 0.34, 0.5, 0.36);
+    bodyPivot.add(pec);
+
+    const shoulderPlate = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), uacArmorMat);
+    shoulderPlate.scale.set(1.08, 0.85, 0.96);
+    shoulderPlate.position.set(s * 0.78, 0.66, 0.02);
+    bodyPivot.add(shoulderPlate);
+
+    // Chitinous dorsal bone ridge spikes protruding along back
+    for (let k = 0; k < 3; k++) {
+      const vent = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.32 - k * 0.05, 5), boneMat);
+      vent.position.set(s * 0.22, 0.66 - k * 0.2, -0.48);
+      vent.rotation.x = -0.68;
+      bodyPivot.add(vent);
+    }
+  }
+
+  // --- Sculpted Demonic Head with Broken Left Horn ---
   const headGroup = new THREE.Group();
   headGroup.name = 'HornCrown';
-  headGroup.position.set(0, 0.74, 0.16);
-  headGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.48), fleshMat));
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.06), argentMat);
-    eye.position.set(side * 0.14, 0.06, 0.25);
-    headGroup.add(eye);
-    const hornCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.26, 0.16, 0),
-      new THREE.Vector3(side * 0.62, 0.34, -0.06),
-      new THREE.Vector3(side * 0.82, 0.64, 0.24),
-    ]);
-    headGroup.add(new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 12, 0.09, 8, false), hornMat));
-  }
+  headGroup.position.set(0, 0.98, 0.18);
   bodyPivot.add(headGroup);
 
-  // Right arm (heavy clawed gauntlet)
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), fleshMat);
+  cranium.scale.set(1.06, 0.98, 1.14);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.28), darkFleshMat);
+  brow.position.set(0, 0.12, 0.24);
+  headGroup.add(brow);
+
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.38), fleshMat);
+  jaw.position.set(0, -0.16, 0.16);
+  headGroup.add(jaw);
+
+  const maw = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.1), socketMat);
+  maw.position.set(0, -0.12, 0.33);
+  headGroup.add(maw);
+
+  for (const s of [-1, 1] as const) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.052, 0.045), argentMat);
+    eye.position.set(s * 0.14, 0.04, 0.31);
+    eye.rotation.z = s * -0.18;
+    headGroup.add(eye);
+
+    const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.16, 5), boneMat);
+    tusk.position.set(s * 0.14, -0.11, 0.36);
+    tusk.rotation.x = 0.25;
+    headGroup.add(tusk);
+  }
+
+  // Right horn: full sweeping ridged sickle horn
+  const rHornCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.24, 0.18, 0.02),
+    new THREE.Vector3(0.68, 0.38, -0.06),
+    new THREE.Vector3(0.88, 0.72, 0.18),
+    new THREE.Vector3(0.72, 0.94, 0.42),
+  ]);
+  headGroup.add(
+    new THREE.Mesh(
+      createTaperedTube(rHornCurve, 20, 10, 0.11, 0.02, {
+        tipPinch: true,
+        ridgeFreq: 9,
+        ridgeAmp: 0.14,
+      }),
+      hornMat,
+    ),
+  );
+
+  // Left horn: ICONIC snapped/broken half-horn with bone marrow tip!
+  const lHornCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.24, 0.18, 0.02),
+    new THREE.Vector3(-0.56, 0.34, -0.04),
+    new THREE.Vector3(-0.66, 0.48, 0.06),
+  ]);
+  headGroup.add(
+    new THREE.Mesh(
+      createTaperedTube(lHornCurve, 12, 10, 0.11, 0.072, {
+        ridgeFreq: 5,
+        ridgeAmp: 0.14,
+      }),
+      hornMat,
+    ),
+  );
+  const brokenCap = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.08, 7), boneMat);
+  brokenCap.position.set(-0.66, 0.49, 0.07);
+  brokenCap.rotation.z = 0.72;
+  headGroup.add(brokenCap);
+
+  // --- Right Arm: Armored Forearm + Integrated Demonic Bone/Argent Blade ---
   const clawArm = new THREE.Group();
-  clawArm.position.set(0.76, 0.24, 0.04);
-  const rArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.62, 6, 10), fleshMat);
-  rArm.position.y = -0.32;
-  clawArm.add(rArm);
+  clawArm.position.set(0.92, 0.56, 0.04);
+  const rUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.56, 10), fleshMat);
+  rUpper.position.set(0.06, -0.26, 0.02);
+  clawArm.add(rUpper);
+  const rFore = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.54, 0.34), uacArmorMat);
+  rFore.position.set(0.08, -0.72, 0.12);
+  rFore.rotation.x = -0.35;
+  clawArm.add(rFore);
+
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(0, 0);
+  bladeShape.lineTo(0.18, -0.24);
+  bladeShape.lineTo(0.14, -1.24);
+  bladeShape.lineTo(0, -1.56);
+  bladeShape.lineTo(-0.1, -0.96);
+  bladeShape.lineTo(-0.12, -0.22);
+  bladeShape.closePath();
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+    depth: 0.055,
+    bevelEnabled: true,
+    bevelThickness: 0.024,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+  });
+  bladeGeo.rotateY(Math.PI / 2);
+  bladeGeo.translate(-0.028, -0.78, 0.32);
+  const wristBlade = new THREE.Mesh(bladeGeo, boneMat);
+  wristBlade.castShadow = true;
+  clawArm.add(wristBlade);
+
+  const bladeVein = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.18, 0.06), argentMat);
+  bladeVein.position.set(0.02, -1.48, 0.34);
+  clawArm.add(bladeVein);
   bodyPivot.add(clawArm);
 
-  // Left arm: Heavy Rotary Rocket Cannon
+  // --- Left Arm: Massive 6-Barrel UAC Rotary Missile Launcher ---
   const cannonPivot = new THREE.Group();
   cannonPivot.name = 'RocketCannon';
-  cannonPivot.position.set(-0.78, 0.24, 0.08);
-  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.72), metalMat);
-  housing.position.set(0, -0.1, 0.22);
+  cannonPivot.position.set(-0.94, 0.56, 0.08);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 0.86), uacArmorMat);
+  housing.position.set(0, -0.14, 0.28);
+  housing.castShadow = true;
   cannonPivot.add(housing);
+  const ammoDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.28, 12), cableOrangeMat);
+  ammoDrum.rotation.z = Math.PI / 2;
+  ammoDrum.position.set(-0.28, -0.2, 0.16);
+  cannonPivot.add(ammoDrum);
+
   const barrelGroup = new THREE.Group();
-  barrelGroup.position.set(0, -0.1, 0.68);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.72, 8), metalMat);
+  barrelGroup.position.set(0, -0.14, 0.84);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.82, 8), steelMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(Math.cos(a) * 0.1, Math.sin(a) * 0.1, 0);
+    barrel.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0);
     barrelGroup.add(barrel);
   }
-  const muzzleGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12), argentMat);
+  const barrelBand = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.028, 8, 18), uacArmorMat);
+  barrelBand.position.z = 0.24;
+  barrelGroup.add(barrelBand);
+  const muzzleGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.09, 12), argentMat);
   muzzleGlow.rotation.x = Math.PI / 2;
-  muzzleGlow.position.z = 0.36;
+  muzzleGlow.position.z = 0.4;
   barrelGroup.add(muzzleGlow);
   cannonPivot.add(barrelGroup);
   bodyPivot.add(cannonPivot);
 
   const halo = createOrbitalParticleHalo({
-    count: 42,
-    colorHex: 0xf87171,
-    radius: 1.25,
-    height: 3.0,
-    size: 0.15,
+    count: 46,
+    colorHex: 0xf97316,
+    radius: 1.42,
+    height: 3.3,
+    size: 0.14,
     riseSpeed: 0.62,
     seed: 409,
   });
@@ -689,7 +929,7 @@ export function buildCyberdemonRig(disposeTree: (root: THREE.Object3D) => void):
   return {
     id: 'cyberdemon',
     root,
-    naturalHeight: 3.25,
+    naturalHeight: 3.55,
     flashMaterials,
     baseEmissive,
     updatePose(dt, elapsed, clip, facing, hitFlash, hpRatio) {
@@ -699,30 +939,30 @@ export function buildCyberdemonRig(disposeTree: (root: THREE.Object3D) => void):
 
       bodyPivot.position.y = THREE.MathUtils.damp(
         bodyPivot.position.y,
-        1.46 + Math.sin(elapsed * 2.0) * 0.045 + (clip === 'slam' ? -0.22 : 0),
+        1.56 + Math.sin(elapsed * 2.0) * 0.045 + (clip === 'slam' ? -0.22 : 0),
         8,
         dt,
       );
       bodyPivot.rotation.x = THREE.MathUtils.damp(
         bodyPivot.rotation.x,
-        clip === 'slam' ? 0.38 : clip === 'hitstun' ? -0.2 : 0.06,
+        clip === 'slam' ? 0.36 : clip === 'hitstun' ? -0.2 : 0.06,
         9,
         dt,
       );
 
       cannonPivot.rotation.x = THREE.MathUtils.damp(
         cannonPivot.rotation.x,
-        clip === 'attack' ? -0.18 : clip === 'windup' ? -0.55 : 0.12,
+        clip === 'attack' ? -0.2 : clip === 'windup' ? -0.58 : 0.1,
         10,
         dt,
       );
       clawArm.rotation.x = THREE.MathUtils.damp(
         clawArm.rotation.x,
-        clip === 'slam' ? 1.15 : clip === 'windup' ? -0.9 : Math.sin(elapsed * 2) * 0.1,
+        clip === 'slam' ? 1.15 : clip === 'attack' ? -0.45 + Math.sin(elapsed * 14) * 0.3 : clip === 'windup' ? -1.05 : Math.sin(elapsed * 2) * 0.08,
         10,
         dt,
       );
-      barrelGroup.rotation.z += dt * (clip === 'attack' || clip === 'windup' ? 14 : 2.2);
+      barrelGroup.rotation.z += dt * (clip === 'attack' || clip === 'windup' ? 16 : 2.6);
       reactor.scale.setScalar(1 + Math.sin(elapsed * (6 + rage * 6)) * 0.12);
       halo.update(dt, elapsed, rage);
       applyFlashAndDamage(this, hitFlash, hpRatio, elapsed);

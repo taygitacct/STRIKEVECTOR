@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Copy, RefreshCw, Shield, Swords, Trophy, Users } from 'lucide-react';
+import { Copy, RefreshCw, Shield, Swords, Trophy, Users } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
 import { VECTORMON_MOVES } from '../game/vectormonData';
 import { loadVectormonSave } from '../game/vectormonEngine';
@@ -22,11 +22,28 @@ import {
   type PvpTurnAction,
 } from '../game/vectormonPvpLogic';
 
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 
 interface VectormonPvpShellProps {
   audio: AudioEngine | null;
+  muted?: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   reducedFlashing?: boolean;
+  onToggleMute?: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExit: () => void;
   demoMode?: boolean;
 }
@@ -35,11 +52,25 @@ type BattleUiStep = 'setup' | 'p1_pick' | 'handoff' | 'p2_pick' | 'resolving' | 
 
 export function VectormonPvpShell({
   audio,
+  muted = false,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   reducedFlashing = false,
+  onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExit,
   demoMode = false,
 }: VectormonPvpShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmRef = useRef(exitConfirmOpen);
+  exitConfirmRef.current = exitConfirmOpen;
   const presets = useMemo(() => buildPvpPresets(), []);
   const savedGame = useMemo(() => loadVectormonSave(), []);
   const savedParty = savedGame?.party ?? [];
@@ -65,18 +96,54 @@ export function VectormonPvpShell({
   const shakeRef = useRef(0);
   const audioRef = useRef(audio);
   audioRef.current = audio;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const isPvpActive = step !== 'setup' && step !== 'finished';
+  const clock = useGameClockControl({
+    modeId: 'vectormon_pvp',
+    paused,
+    isRunActive: isPvpActive,
+    demoMode,
+    onAutoPause: () => setPaused(true),
+  });
+  const isRunActive = step !== 'setup' && step !== 'finished';
+
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: isRunActive && paused,
+        isGameOver: step === 'finished',
+        isRunActive,
+      }),
+    );
+  }, [isRunActive, paused, step]);
+
+  useEffect(() => {
+    return () => applyBodyGameState('title');
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onExit();
+        const active = stepRef.current !== 'setup' && stepRef.current !== 'finished';
+        const action = resolveModeEscapeAction({
+          hasNestedOverlay: false,
+          exitConfirmOpen: exitConfirmRef.current,
+          paused: pausedRef.current,
+          isRunActive: active,
+          demoMode,
+        });
+        if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+        else if (action === 'resume') setPaused(false);
+        else if (action === 'pause') setPaused(true);
+        else onExit();
       }
     };
     window.addEventListener('keydown', onKey, { capture: true });
     return () => window.removeEventListener('keydown', onKey, { capture: true });
-  }, [onExit]);
+  }, [demoMode, onExit]);
 
   const resolveParty = (
     sourceId: string,
@@ -115,6 +182,8 @@ export function VectormonPvpShell({
       p2Res.party,
     );
     setBattle(next);
+    setPaused(false);
+    setExitConfirmOpen(false);
     setPendingP1(null);
     setShowSwitchMenu(false);
     setStep('p1_pick');
@@ -146,7 +215,7 @@ export function VectormonPvpShell({
   };
 
   const handleActionSelect = (action: PvpTurnAction) => {
-    if (!battle) return;
+    if (!battle || pausedRef.current) return;
     audioRef.current?.playSlotTick();
     if (step === 'p1_pick') {
       if (hotSeat2P) {
@@ -191,7 +260,7 @@ export function VectormonPvpShell({
 
   // CPU Auto-Play: drive both sides smoothly through turns and rematches.
   useEffect(() => {
-    if (!cpuEnabled || !battle) return;
+    if (!cpuEnabled || !battle || paused) return;
     if (step === 'p1_pick') {
       const id = window.setTimeout(() => {
         const p1Act = choosePvpAiAction(
@@ -205,7 +274,7 @@ export function VectormonPvpShell({
           battle.p1Party[battle.p1ActiveIdx]!,
         );
         executeTurn(p1Act, p2Act);
-      }, 950);
+      }, Math.max(250, Math.round(950 / clock.speed)));
       return () => window.clearTimeout(id);
     }
     if (step === 'finished') {
@@ -228,10 +297,10 @@ export function VectormonPvpShell({
         } else {
           startBattle();
         }
-      }, 2100);
+      }, Math.max(800, Math.round(2100 / clock.speed)));
       return () => window.clearTimeout(id);
     }
-  }, [cpuEnabled, battle, step, demoMode, presets]);
+  }, [cpuEnabled, battle, paused, step, demoMode, presets, clock.speed]);
 
   // Crisp pixel-art canvas renderer for active battle matchup
   useEffect(() => {
@@ -324,33 +393,45 @@ export function VectormonPvpShell({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-50 bg-[#070b14] text-slate-100 flex flex-col overflow-hidden"
     >
-      <header className="shrink-0 h-14 px-4 sm:px-6 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-semibold cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Exit
-          </button>
-          <h1 className="text-base sm:text-lg font-extrabold tracking-wide text-white">
-            VECTORMON LINK PVP BRIDGE
-          </h1>
-        </div>
-        <div className="flex items-center gap-3 text-xs font-mono text-slate-300">
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <Trophy className="w-3.5 h-3.5 text-amber-400" />
-          <span>
-            P1 {records.p1Wins} — {records.p2Wins} P2/AI ({records.matches})
-          </span>
-        </div>
-      </header>
+      <ModeShellHeader
+        modeTitle="Vectormon PvP"
+        phaseLabel={step === 'setup' ? 'Link Bridge' : `Turn ${battle?.turn ?? 1}`}
+        demoMode={demoMode}
+        paused={paused}
+        canPause={isRunActive}
+        onExit={() => {
+          if (isRunActive && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExit();
+        }}
+        onTogglePause={() => {
+          setExitConfirmOpen(false);
+          setPaused((v) => !v);
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute ?? (() => {})}
+        onChangeVolumes={onChangeVolumes}
+        extraRightSlot={
+          <div className="hidden md:flex items-center gap-1.5 font-mono-num text-[11px] text-slate-300 px-1">
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            <span>
+              P1 {records.p1Wins} – {records.p2Wins} P2/AI
+            </span>
+          </div>
+        }
+      />
 
       <main className="flex-1 overflow-auto p-4 sm:p-6 flex items-center justify-center">
         {step === 'setup' && (
@@ -701,6 +782,40 @@ export function VectormonPvpShell({
           </div>
         )}
       </main>
+
+      <ModePauseOverlay
+        open={isRunActive && paused}
+        modeTitle="Vectormon PvP"
+        phaseLabel={`Turn ${battle?.turn ?? 1}`}
+        isRunActive={isRunActive}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => {
+          setExitConfirmOpen(false);
+          setPaused(false);
+        }}
+        onRestart={startBattle}
+        restartLabel="Restart Match"
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExit();
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute ?? (() => {})}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

@@ -3408,7 +3408,13 @@ export default function App() {
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
           musicTrackTitle={hud.musicTrackTitle}
           onNextTrack={handleNextMusicTrack}
           onBossCompendiumUpdated={() => setBossCompendium(loadBossCompendium())}
@@ -3435,7 +3441,13 @@ export default function App() {
           startStage={megaSonicStartStage}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
           onNextTrack={handleNextMusicTrack}
           onBossCompendiumUpdated={() => setBossCompendium(loadBossCompendium())}
           onExitToMenu={() => {
@@ -3466,6 +3478,7 @@ export default function App() {
           renderEdition={renderEdition}
           onToggleMute={handleToggleMute}
           onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
           onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
@@ -3489,8 +3502,11 @@ export default function App() {
           masterVolume={records.masterVolume}
           musicVolume={records.musicVolume}
           sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
           onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3513,8 +3529,11 @@ export default function App() {
           masterVolume={records.masterVolume}
           musicVolume={records.musicVolume}
           sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
           onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3534,7 +3553,14 @@ export default function App() {
           initialBossId={bossPlayInitialId}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3601,7 +3627,14 @@ export default function App() {
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3618,7 +3651,14 @@ export default function App() {
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
           muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
           onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExitToMenu={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3634,7 +3674,15 @@ export default function App() {
         <DraftArenaShell
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
           reducedFlashing={isReducedFlashing}
+          onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExit={() => {
             if (demoActive) {
               exitDemoMode();
@@ -3650,7 +3698,15 @@ export default function App() {
         <VectormonPvpShell
           demoMode={demoActive}
           audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
           reducedFlashing={isReducedFlashing}
+          onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onNextTrack={handleNextMusicTrack}
           onExit={() => {
             if (demoActive) {
               exitDemoMode();
@@ -6381,6 +6437,10 @@ export default function App() {
       <BossGalleryModal
         open={true}
         muted={records.muted}
+        masterVolume={records.masterVolume}
+        musicVolume={records.musicVolume}
+        sfxVolume={records.sfxVolume}
+        reducedFlashing={isReducedFlashing}
         compendium={bossCompendium}
         playingBossId={galleryPlayingBossId}
         nowPlayingTitle={hud.musicTrackTitle ?? 'Boss Theme'}
@@ -6407,6 +6467,9 @@ export default function App() {
           engineRef.current?.audio.playTransformationAwaken(tier);
         }}
         onToggleMute={handleToggleMute}
+        onChangeVolumes={handleChangeAudioVolumes}
+        onToggleReducedFlashing={handleToggleReducedFlashing}
+        onNextTrack={handleNextMusicTrack}
         onLaunchRhythmDuel={(bossId) => {
           setBossGalleryModalOpen(false);
           setGalleryPlayingBossId(null);

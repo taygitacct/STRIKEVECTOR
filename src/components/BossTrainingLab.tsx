@@ -51,11 +51,31 @@ const LazyFinale3DBossViewer = lazy(() =>
   import('../rendering/Finale3DBossViewer').then((m) => ({ default: m.Finale3DBossViewer })),
 );
 
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
+
 interface BossTrainingLabProps {
   boss: BossCatalogEntry | null;
   availableBosses: BossCatalogEntry[];
   onSelectBoss: (bossId: string) => void;
   onPlayTransformSfx?: (tier: number) => void;
+  muted?: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
+  onToggleMute?: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
+  onExitToGallery?: () => void;
 }
 
 interface LabSkinOption {
@@ -267,8 +287,21 @@ export function BossTrainingLab({
   availableBosses,
   onSelectBoss,
   onPlayTransformSfx,
+  muted = false,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
+  onToggleMute = () => {},
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
+  onExitToGallery = () => {},
 }: BossTrainingLabProps) {
   const skinOptions = useMemo(() => buildLabSkinOptions(), []);
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
+  const pauseMenuOpenRef = useRef(false);
+  pauseMenuOpenRef.current = pauseMenuOpen;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<SimState>(INITIAL_SIM());
   const pausedRef = useRef(false);
@@ -278,6 +311,14 @@ export function BossTrainingLab({
   const bossRigKeyRef = useRef<string>('');
 
   const [paused, setPaused] = useState(false);
+  const labClock = useGameClockControl({
+    modeId: 'training_lab',
+    paused: paused || pauseMenuOpen,
+    isRunActive: true,
+    onAutoPause: () => {
+      setPauseMenuOpen(true);
+    },
+  });
   const [showHitboxes, setShowHitboxes] = useState(true);
   const [practiceMode, setPracticeMode] = useState<LabPracticeMode>('sandbox');
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
@@ -308,8 +349,44 @@ export function BossTrainingLab({
 
   const practiceModeRef = useRef<LabPracticeMode>(practiceMode);
   practiceModeRef.current = practiceMode;
-  pausedRef.current = paused;
+  pausedRef.current = paused || pauseMenuOpen;
   showHitboxesRef.current = showHitboxes;
+
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: paused || pauseMenuOpen,
+        isRunActive: true,
+      }),
+    );
+  }, [paused, pauseMenuOpen]);
+
+  useEffect(() => {
+    return () => applyBodyGameState('title');
+  }, []);
+
+  useEffect(() => {
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape' || e.repeat) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const action = resolveModeEscapeAction({
+        hasNestedOverlay: false,
+        exitConfirmOpen: false,
+        paused: pauseMenuOpenRef.current,
+        isRunActive: true,
+      });
+      if (action === 'pause') {
+        setPauseMenuOpen(true);
+      } else if (action === 'resume') {
+        setPauseMenuOpen(false);
+      } else {
+        onExitToGallery();
+      }
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [onExitToGallery]);
 
   const selectedSkin = useMemo(
     () => skinOptions.find((s) => s.id === skinId) ?? skinOptions[0],
@@ -1008,15 +1085,31 @@ export function BossTrainingLab({
 
   useEffect(() => {
     let raf = 0;
-    const loop = () => {
-      const stepping = !pausedRef.current;
-      if (stepping) stepOneFrame();
-      drawCanvas(stepping ? 1 / 60 : 0);
+    let lastNow = performance.now();
+    let accum = 0;
+    const FIXED = 1 / 60;
+    const loop = (now: number) => {
+      const rawDt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+      if (pausedRef.current) {
+        accum = 0;
+        drawCanvas(0);
+      } else {
+        accum += rawDt * labClock.speedRef.current;
+        let stepped = 0;
+        while (accum + 1e-6 >= FIXED && stepped < 6) {
+          stepOneFrame();
+          accum -= FIXED;
+          stepped += 1;
+        }
+        if (accum > FIXED) accum = FIXED;
+        drawCanvas(stepped > 0 ? stepped * FIXED : 0);
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [stepOneFrame, drawCanvas]);
+  }, [stepOneFrame, drawCanvas, labClock.speedRef]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1038,7 +1131,32 @@ export function BossTrainingLab({
   }, [triggerMove, triggerDefense, labMoves]);
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+    <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
+      <ModeShellHeader
+        modeTitle="Training Lab"
+        phaseLabel={boss ? `${boss.name} · ${practiceMode === 'parry' ? 'Parry' : practiceMode === 'dodge' ? 'Dodge' : 'Sandbox'}` : 'Sandbox'}
+        exitLabel="Gallery"
+        paused={pauseMenuOpen || paused}
+        canPause={true}
+        onExit={onExitToGallery}
+        onTogglePause={() => {
+          if (pauseMenuOpen) {
+            setPauseMenuOpen(false);
+          } else {
+            setPauseMenuOpen(true);
+          }
+        }}
+        speedValue={labClock.speed}
+        speedSupport={labClock.speedSupport}
+        onSpeedClick={labClock.cycleSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+      />
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
       {/* Top Toolbar: Boss Target, Practice Mode, 2D/3D Toggle & Frame Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-700/80 bg-stone-900/80 p-3">
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -1403,6 +1521,39 @@ export function BossTrainingLab({
           </div>
         </div>
       </div>
+      </div>
+
+      <ModePauseOverlay
+        open={pauseMenuOpen}
+        modeTitle="Training Lab"
+        phaseLabel={boss ? `${boss.name} · Sandbox` : 'Sandbox'}
+        isRunActive={false}
+        pauseReason={labClock.pauseReason}
+        exitLabel="Gallery"
+        onResume={() => setPauseMenuOpen(false)}
+        onRestart={() => {
+          resetDummy();
+          setPaused(false);
+          setPauseMenuOpen(false);
+        }}
+        restartLabel="Reset Dummy"
+        onExit={() => {
+          setPauseMenuOpen(false);
+          onExitToGallery();
+        }}
+        speedValue={labClock.speed}
+        speedSupport={labClock.speedSupport}
+        onChangeSpeed={labClock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

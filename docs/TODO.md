@@ -7,7 +7,7 @@
 
 ## Current Baseline Snapshot
 - **Vectormon Bespoke 1:1 Sprites:** `193 / 324` registered (`131` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** at ~185 lines/sprite avg, beating Batch 7 `96` and Batch 8 `176` avg) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, and **Bongo Boss**
-- **3D Flagship Bosses:** `14` procedural PBR rigs (custom `.glb` drop-in slots ready in `public/assets/models/<id>.glb`)
+- **3D Flagship Bosses:** `17` procedural PBR rigs (Batch 3 added *Mahoraga*, *Ulquiorra Segunda Etapa*, *DIO & The World*; custom `.glb` drop-in slots ready in `public/assets/models/<id>.glb`)
 - **Splash Screens:** `38` animated scenes, `12` main titles, `42` taglines (replays from Jukebox return straight to the **Splash Scenes** tab)
 - **Music Catalog:** `240` procedural + arcade tracks across `27` banks (opened from the circular bottom dock)
 - **Themed Universes:** `19` universes powering Core, Gallery, Training Lab, and side modes
@@ -43,11 +43,12 @@
 
 ---
 
-### 2. Upgraded HD 3D Flagship Boss Models (`14 → 22+` + `.GLB` Drop-Ins)
-**Status:** `[ ]` Ready · **Impact:** High · **Effort:** Medium–High  
+### 2. Upgraded HD 3D Flagship Boss Models (`17 → 22+` + `.GLB` Drop-Ins)
+**Status:** `[~]` In Progress (`17` done — Batch 3 shipped *Mahoraga*, *Ulquiorra Segunda Etapa*, *DIO & The World*) · **Impact:** High · **Effort:** Medium–High  
 **Files:** `src/rendering/finale3DBossManifest.ts`, `src/rendering/finale3DBossModels*.ts`, `src/rendering/DualPassRenderer.ts`, `src/rendering/Finale3DBossLayer.ts`, `scripts/check-3d-models.mjs`, `public/assets/models/<id>.glb`, `docs/GLB-3D-MODEL-SPEC.md`
-- [ ] **Batch 3 Procedural PBR Flagships (`14 → 18`):** Add high-impact silhouettes such as *Mahoraga* (rotating Dharma wheel + Eight-Handled Sword), *Darkness Devil* (floating astronaut choir silhouette + dark void halo), *Ulquiorra* (Segunda Etapa bat wings + emerald Lanza), and *Cerberus* (three-headed armored guardian).
-- [ ] **Batch 4 Procedural PBR Flagships (`18 → 22`):** Candidates: *Yoriichi Tsugikuni*, *Davoth (Dark Lord)*, *Kars (Ultimate)*, *Warwick (Arcane)*.
+- [x] **Batch 3 Procedural PBR Flagships (`14 → 17` — `src/rendering/finale3DBossModelsBatch3.ts`):** Added research-matched rigs for *Mahoraga (Eight-Handled)* (winged eye-sockets, occipital crest tail, dark pleated hakama, Sword of Extermination, click-rotating golden Eight-Handled Dharma Wheel), *Ulquiorra Cifer (Segunda Etapa)* (bone-white torso w/ dripping void Hollow hole, green sclera + yellow slit eyes & tear streaks, snow-white curved horns, colossal scalloped bat wings w/ thumb claws, prehensile arrowhead tail, emerald *Lanza del Relámpago*), and *DIO (The World)* (dual-figure showcase: yellow cropped jacket, green heart headband/belt/knee-pads, curled gold boots, throwing knives, *The World* Stand w/ Egyptian crown, twin chrome oxygen tanks/hoses & spinning Time-Stop Clockwork Halo).
+- [x] **5-Boss Batch 3-Tier Retrofit (`src/rendering/finale3DGeometry.ts`, `finale3DBossModelsExtra.ts`, `finale3DBossModelsFinale.ts`, `finale3DBossModelsBatch2.ts`):** Extracted shared `createTaperedTube`, `createSkullReliefGroup`, and `createTatteredPanelGeometry` helpers and retrofitted the 5 leanest existing 3D bosses (*Cyberdemon*, *The Hollow Knight*, *Metal Sonic*, *Lord Hades*, *Muzan Kibutsuji*) to match Batch 3 silhouette, anatomy, and PBR material fidelity while keeping all existing `anchorNodes` intact.
+- [ ] **Remaining Batch 3/4 Procedural PBR Flagships (`17 → 22`):** Candidates: *Darkness Devil* (`csm_boss_darkness`), *Cerberus* (`hd_boss_cerberus`), *Kaido of the Beasts* (`op_boss_kaido`), *Ganondorf* (`nin_boss_ganondorf`), *Yoriichi Tsugikuni* (`kny_boss_yoriichi`), *Davoth (Dark Lord)* (`dm_boss_davoth`), *Kars* (`jojo_boss_kars`), *Warwick* (`arc_boss_warwick`).
 - [ ] **Material / Lighting Upgrade Pass:** Add richer roughness/metalness contrast, rim-lit silhouettes, articulated secondary appendages (capes, halos, wings), and tighter `naturalHeight` normalization across both `Finale3DBossViewer` and Vectormon HD-2D (`DualPassRenderer.ts`).
 - [ ] **Optional Custom Blender `.glb` Assets:** Drop rigged `.glb` exports into `public/assets/models/<id>.glb`, validate via `npm run check:models`, and verify zero-console-warning loading + fallback when absent.
 
@@ -89,20 +90,20 @@
 ## Engineering, Quality & Infrastructure Backlog
 
 ### 6. Unified Save Export / Import & Backup Hub
-**Status:** `[ ]` Proposed · **Impact:** High · **Effort:** Medium  
-**Why it matters:** Player progress currently spans multiple separate `localStorage` keys (Vectormon, Bongo Boss, Boss Compendium, Display Settings, Audio prefs). One backup file prevents accidental data loss between browser/Electron builds.
-- [ ] Build a pure `src/game/saveBackup.ts` schema (`SVBK1:` versioned JSON envelope with checksum validation & safe per-key merge/restore).
-- [ ] Add **Export Backup / Import Backup / Reset Mode** controls in Settings / Profile modal without breaking any existing save keys (`strikevector_vectormon_save_v1`, `SVTM1:`, Bongo save, Compendium).
-- [ ] Add unit tests covering corrupt payloads, partial imports, version upgrades, and round-trip fidelity.
+**Status:** `[x]` Complete (`2026-12-21`) · **Impact:** High · **Effort:** Medium  
+**Why it matters:** Player progress spans multiple separate `localStorage` keys (Vectormon, Bongo Boss, Boss Compendium, Display Settings, Audio prefs, Arcade modes). One backup file prevents accidental data loss between browser/Electron builds.
+- [x] Build a pure `src/game/saveBackup.ts` schema (`SVBK1:` versioned JSON envelope with FNV-1a checksum validation & safe per-category merge/restore across 33 allowlisted keys, excluding internal sync metadata and cheat flags).
+- [x] Add **Export `.json` / Copy `SVBK1:` Code / Import File / Paste Code / Reset Selected** inside a sleek **`Save Data`** tab in **Settings** (`SaveBackupHub.tsx` inside `MenuSettingsModal.tsx`) with live preview, segmented storage bar, Merge vs Replace toggle, and two-step inline reset confirmation.
+- [x] Add unit tests (`src/game/saveBackup.test.ts`, `5/5` passing) covering corrupt payloads, tampered checksums, foreign key rejection, smart merge, replace mode, category reset, and round-trip fidelity.
 
 ---
 
 ### 7. Bundle Size & Lazy-Chunk Load-Time Audit
-**Status:** `[ ]` Proposed · **Impact:** High · **Effort:** Low–Medium  
+**Status:** `[x]` Complete (`2026-12-21`) · **Impact:** High · **Effort:** Low–Medium  
 **Commands:** `npm run check:bundle`, `npm run build`
-- [ ] Run `npm run check:bundle` after the Vectormon HD-2D overhaul, 14 3D boss rigs, and expanding sprite packs (Batch 5 → 6+).
-- [ ] Verify heavy modules (`three`, `pixi.js`, `VectormonHd2dViewport`, sprite expansion batches) stay cleanly code-split out of the initial title-screen bundle.
-- [ ] Trim duplicate imports or split growing sprite/model files lazily if any chunk crosses budget warnings.
+- [x] Upgraded `scripts/check-bundle-size.mjs` to parse `dist/index.html`, separate **Eager Cold-Boot** vs **Lazy On-Demand** chunks with raw + gzip sizes, track on-demand gallery portraits, and warn if eager gzip exceeds the `1,200 KB` soft budget.
+- [x] Verified cold-boot architecture for modern connections & instant splash transitions: eager payload is **`867.7 KB` gzip** (`3,253.5 KB` raw, `11` chunks); **`vendor-three` (`168.9 KB` gz)**, **`vendor-firebase` (`182.8 KB` gz)**, and all `16` mode shells/modals (`29` chunks, `695.5 KB` gz) stay cleanly lazy-loaded. Intentionally kept tiny audio/catchphrase/Pixi chunks eager to prioritize zero-stutter runtime transitions over unnecessary async complexity.
+- [x] Added a dedicated `data-sprites` cache chunk (`vite.config.ts`) isolating `vectormonSprites*` + shared `bossCatalog` data (`615.3 KB` raw / `185.6 KB` gz) from `index-*.js` (`1,400.2 KB → 1,211.2 KB` raw), and compressed the 6 `boss_portrait_*.jpg` gallery images in-place at full `896×1200` progressive quality 85 (**`5,322.1 KB → 1,254.1 KB`, `76.4%` smaller**).
 
 ---
 
@@ -128,16 +129,16 @@
 ---
 
 ### 10. Cross-Mode Flow, Feng Shui & Time-Control Overhaul
-**Status:** `[ ]` Planned (`2026-12-21`) · **Impact:** Very High · **Effort:** Medium–High  
+**Status:** `[~]` In Progress — Phases 1 & 2 Complete (`2026-12-21`) · **Impact:** Very High · **Effort:** Medium–High  
 **Why it matters:** Audit across Core (`App.tsx`) and all 12 standalone shells showed inconsistent headers/exit labels, missing pause menus in 7 modes, speed controls in only 2 modes, missing `VolumeControlButton` in 9 shells, missing `reducedFlashing` wiring in 7 shells, and inconsistent tab-blur auto-pause and `document.body.dataset.state` updates. Grounded in Game Accessibility Guidelines (instant honest pause, `0.5×–2×` speed toggles decoupled from UI animation, clear focus rings) and arcade-hub UX (*Hades*, *Vampire Survivors*, *Balatro*: neutral archival chrome, generous negative space, adaptive mode accents, frictionless transitions).
-- [ ] **Phase 1 — Shared Mode Chrome & Pause/Escape Contract (`ModeShellHeader.tsx`, `ModePauseOverlay.tsx`):**
-  - Standardize one predictable top bar layout across all modes: left (`← Menu` + `Pause`), center (mode title + accent-tinted phase/wave/round badge), right (Speed toggle + `CpuAutoPlayToggle` + `VolumeControlButton` + `?` Controls).
-  - Build a unified `ModePauseOverlay` following the *Frictionless Exit* rule: **Resume**, **Game Speed (`0.5× / 0.75× / 1× / 1.5× / 2×`)**, **Audio / Reduced Flashing quick toggles**, **Restart**, and **Exit to Menu** (confirming only when abandoning an active run in progress).
-  - Enforce one universal `Escape` hierarchy (`close modal → pause/resume → exit prompt → menu`) and accurate `document.body.dataset.state` (`'title' | 'playing' | 'paused'`) across all 12 shells.
-- [ ] **Phase 2 — Universal Time Control & Auto-Pause Hook (`useGameClockControl.ts`):**
-  - Centralize `paused`, `togglePause()`, and `speedScale` (`0.5 | 0.75 | 1 | 1.5 | 2`) with safe `dt` clamping so resuming never spikes physics or teleports enemies.
-  - Add automatic pause on `visibilitychange` (`document.hidden`) and window `blur` during active play across standalone shells (with a calm "Paused — tab unfocused" return state).
-  - Roll out to real-time shells first (`CoreSiegeShell`, `BossPlayShell`, `VampireSurvivorsShell`, `VectorBrawlShell`, `RhythmBossShell`), then unify `DraftArenaShell` and `VectorChessShell`'s existing `speedMul` controls onto the same component.
+- [x] **Phase 1 — Shared Mode Chrome & Pause/Escape Contract (`modeShellChrome.ts`, `ModeShellHeader.tsx`, `ModePauseOverlay.tsx`):**
+  - Rolled out the Switch-glass 48px `ModeShellHeader` and `ModePauseOverlay` across all **10 playable standalone shells** (*Vampire Survivors*, *Mega & Sonic Boss Rush*, *Vectormon*, *Rhythm Boss Duel*, *Vector Chess*, *Be the Boss*, *Vector Brawl*, *Core Siege*, *Draft Arena*, *Vectormon PvP*) plus **Boss Training Lab** (`← Gallery`).
+  - Wired global `Master` / `Music` / `SFX` / Mute / `Next Track` and `Reduced Flashing` props through `App.tsx` and `BossGalleryModal.tsx`; kept `Vector Chess` `1× / 2×` live while persisting `0.5×–2×` preferences in `localStorage` elsewhere with honest `"Saved · Live timing in Phase 2"` status copy.
+  - Enforced universal `Escape` peeling (`close nested → cancel exit confirm → pause/resume → exit`), inline abandon confirmation only during active non-demo runs, simulation `pausedRef` guards in combat/rhythm/draft shells, and accurate `document.body.dataset.state` (`'title' | 'playing' | 'paused' | 'gameover'`). Verified with `src/game/modeShellChrome.test.ts` (`4/4` passing).
+- [x] **Phase 2 — Universal Time Control & Auto-Pause Hook (`useGameClockControl.ts`):**
+  - Extended `src/game/modeShellChrome.ts` with per-mode speed map persistence (`strikevector_mode_speeds_v1`, clean `1×` default per mode, strict preset sanitization), `speedSupport="locked"` enforcement, `shouldAutoPauseOnUnfocus`, and `runScaledSubsteps` (`maxRawDt = 0.05s`, safe sub-stepping at `1.5×/2×`, spiral-of-death cap). Verified with `src/game/modeShellChrome.test.ts` (`7/7` passing).
+  - Created `src/hooks/useGameClockControl.ts` listening to both `visibilitychange` (`document.hidden`) and guarded `window.blur` (`!document.hasFocus()`) during active non-demo play, keeping the Switch-glass Pause Overlay open with a calm **`Paused — tab unfocused`** note on return and clearing held movement/action key sets to prevent stuck keys after Alt-Tab.
+  - Upgraded `vampireSurvivorsEngine.ts`, `sideScrollEngine.ts`, and `vectormonEngine.ts` with live `setTimeScale` / `setPaused` (resetting timestamps & accumulators on resume), and wired all **10 playable shells** + **Boss Training Lab** (*Rhythm Boss Duel* locked strictly at **`1×`** for music sync with drift-free `pausedAtRef` shifting; *Vector Chess* expanded from `1×/2×` to full sub-stepped `0.5×–2×`; *Training Lab* accumulator-paced for slow-mo parry practice; *Vectormon PvP* & *Draft Arena* scaling AI delays).
 - [ ] **Phase 3 — Visual Feng Shui, Breathing Room & Mode Identity Harmony:**
   - Unify neutral dark surface tokens (`#070a12` frame, consistent border alpha, uniform `z-index` strata, consistent top bar height) while using one adaptive mode accent glow (preserving strict flat matte zero-glow styling in South Park).
   - Wire `reducedFlashing` into all remaining shells (`CoreSiegeShell`, `VectorChessShell`, `RhythmBossShell`, `BossPlayShell`, `VectorBrawlShell`, `VampireSurvivorsShell`, `ArenaForgeShell`).

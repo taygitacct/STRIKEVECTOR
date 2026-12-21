@@ -11,7 +11,7 @@
  *   guard), Prof. Mon, Gym Leaders, Rival Kai, and town NPCs.
  * - **Pooled 3D weather layer** (`Hd2dWeatherLayer`): rain/snow/ash/embers, dusk
  *   fireflies, rain wet-floor sheen, 3D boot footprints & tall-grass rustles.
- * - **Single-context 3D Flagship Boss Battles** (all 14 `FINALE_3D_BOSS_SPECS`
+ * - **Single-context 3D Flagship Boss Battles** (all 17 `FINALE_3D_BOSS_SPECS`
  *   mounted directly inside `DualPassRenderer` with silent `.glb` HEAD probe,
  *   Phase II enrage shockwave ring + pillar, and 3D Vector Ball throw arc).
  * - Optional **Tactical Battle Mode** overlay (`src/sim/tacticalCombat.ts`),
@@ -831,7 +831,7 @@ export function VectormonHd2dViewport({
               <div className="text-xs font-bold tracking-widest text-sky-300">HD-2D EDITION</div>
               <div className="text-2xl font-black tracking-tight text-white">VECTORMON</div>
               <div className="text-[11px] text-slate-400">
-                10 Towns · 42 Maps · 193 Bespoke Sprites · 14 3D Bosses
+                10 Towns · 42 Maps · 193 Bespoke Sprites · 17 3D Bosses
               </div>
             </div>
             <div className="space-y-2 text-sm font-bold">

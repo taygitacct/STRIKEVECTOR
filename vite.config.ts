@@ -61,6 +61,7 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('/src/game/vectormonSprites')) return 'data-sprites';
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('pixi.js')) return 'vendor-pixi';
             if (id.includes('/three/')) return 'vendor-three';

@@ -11,8 +11,8 @@ import {
 } from './finale3DBossManifest';
 
 describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
-  test('registers the 14 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
-    assert.equal(FINALE_3D_BOSS_LIST.length, 14);
+  test('registers the 17 flagship 3D encounters with relative .glb paths and bounded budgets', () => {
+    assert.equal(FINALE_3D_BOSS_LIST.length, 17);
     for (const spec of FINALE_3D_BOSS_LIST) {
       assert.ok(
         spec.modelPath.startsWith('./assets/models/') && spec.modelPath.endsWith('.glb'),
@@ -40,6 +40,9 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(FINALE_3D_BOSS_SPECS.sg_boss_eggman.maxTriangles, 24_000);
     assert.equal(FINALE_3D_BOSS_SPECS.hd_boss_hades.maxTriangles, 26_000);
     assert.equal(FINALE_3D_BOSS_SPECS.kny_boss_muzan.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.jjk_boss_mahoraga.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.bl_boss_ulquiorra.maxTriangles, 26_000);
+    assert.equal(FINALE_3D_BOSS_SPECS.jojo_boss_dio.maxTriangles, 26_000);
   });
 
   test('matches exact catalog IDs and boss names cleanly without false positives', () => {
@@ -61,6 +64,13 @@ describe('Finale 3D Boss Manifest & Gating (Section 3.8 + Overhaul)', () => {
     assert.equal(matchFinale3DBossId('sg_boss_eggman', 'DR. IVO EGGMAN'), 'sg_boss_eggman');
     assert.equal(matchFinale3DBossId('hd_boss_hades', 'LORD HADES'), 'hd_boss_hades');
     assert.equal(matchFinale3DBossId('kny_boss_muzan', 'MUZAN KIBUTSUJI'), 'kny_boss_muzan');
+    assert.equal(matchFinale3DBossId('jjk_boss_mahoraga', 'MAHORAGA (EIGHT-HANDLED)'), 'jjk_boss_mahoraga');
+    assert.equal(matchFinale3DBossId('bl_boss_ulquiorra', 'ULQUIORRA CIFER'), 'bl_boss_ulquiorra');
+    assert.equal(matchFinale3DBossId('jojo_boss_dio', 'DIO (THE WORLD)'), 'jojo_boss_dio');
+    assert.equal(matchFinale3DBossId('jojo_boss_kakyoin_dio', 'Kakyoin'), null);
+    assert.equal(matchFinale3DBossId('thrall', 'DIO Vampire Thrall'), null);
+    assert.equal(matchFinale3DBossId('hz_boss_alastor', 'Alastor (Radio Demon)'), null);
+    assert.equal(matchFinale3DBossId('videogamedunkey', 'VideoGameDunkey'), null);
     assert.equal(matchFinale3DBossId('nin_boss_kirby', 'Kirby'), null);
   });
 

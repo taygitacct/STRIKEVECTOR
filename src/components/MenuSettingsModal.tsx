@@ -1,10 +1,26 @@
-import { EyeOff, Monitor, Palette, Shuffle, SkipForward, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronRight,
+  EyeOff,
+  HardDrive,
+  Monitor,
+  Palette,
+  Shuffle,
+  SkipForward,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { GRAPHICS_QUALITY_PROFILES, type GraphicsQualityId } from '../rendering/graphicsQuality';
 import type { RenderEditionId } from '../rendering/renderEdition';
 import type { DisplaySettings } from '../game/displaySettings';
 import { getResolutionOption } from '../game/displaySettings';
 import type { MmtmSettings } from '../game/mmtm';
+import { SaveBackupHub } from './SaveBackupHub';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
+
+type SettingsSectionId = 'display' | 'audio' | 'visuals' | 'data';
 
 interface MenuSettingsModalProps {
   open: boolean;
@@ -35,9 +51,99 @@ interface MenuSettingsModalProps {
   children?: React.ReactNode;
 }
 
+const SIDEBAR_SECTIONS: ReadonlyArray<{
+  id: SettingsSectionId;
+  label: string;
+  subtitle: string;
+  icon: typeof Monitor;
+}> = [
+  { id: 'display', label: 'Display & Themes', subtitle: 'Screen, edition & accessibility', icon: Monitor },
+  { id: 'audio', label: 'Audio', subtitle: 'Volume mixer & track skip', icon: Volume2 },
+  { id: 'visuals', label: 'MMTM Visuals', subtitle: 'Audio-reactive backdrops', icon: Sparkles },
+  { id: 'data', label: 'Data Management', subtitle: 'Save backup, import & reset', icon: HardDrive },
+];
+
+interface SettingsRowButtonProps {
+  title: string;
+  description: string;
+  valueLabel: string;
+  active?: boolean;
+  disabled?: boolean;
+  showChevron?: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  accentTone?: 'sky' | 'amber' | 'emerald' | 'slate';
+}
+
+function SettingsRowButton({
+  title,
+  description,
+  valueLabel,
+  active = false,
+  disabled = false,
+  showChevron = false,
+  onClick,
+  icon,
+  accentTone = 'slate',
+}: SettingsRowButtonProps) {
+  const valueClass = active
+    ? accentTone === 'amber'
+      ? 'text-amber-300'
+      : accentTone === 'emerald'
+        ? 'text-emerald-300'
+        : 'text-sky-300'
+    : 'text-slate-300';
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`group flex w-full items-center justify-between gap-4 border-b border-slate-800/80 px-2 py-4 text-left transition-colors rounded-lg ${
+        disabled
+          ? 'cursor-not-allowed opacity-50'
+          : 'cursor-pointer hover:bg-slate-900/70'
+      }`}
+    >
+      <div className="flex items-center gap-3.5 min-w-0">
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+            active
+              ? accentTone === 'amber'
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                : accentTone === 'emerald'
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                  : 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+              : 'border-slate-800 bg-slate-900/90 text-slate-300 group-hover:border-slate-700'
+          }`}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm sm:text-[15px] font-semibold text-white leading-tight truncate">
+            {title}
+          </div>
+          <div className="mt-1 text-xs text-slate-400 truncate">
+            {description}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        <span className={`font-mono-num text-xs sm:text-sm font-semibold whitespace-nowrap ${valueClass}`}>
+          {valueLabel}
+        </span>
+        {showChevron && (
+          <ChevronRight className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-300" />
+        )}
+      </div>
+    </button>
+  );
+}
+
 /**
- * Unified console Settings modal consolidating Display, Graphics, Accessibility,
- * Theme, Audio volumes, Track Skip, and MMTM backdrops without duplicate Jukebox links.
+ * Nintendo Switch–inspired System Settings menu featuring a calm left navigation
+ * rail, hairline-divided setting rows, and integrated Save Data Management.
  */
 export function MenuSettingsModal({
   open,
@@ -67,27 +173,38 @@ export function MenuSettingsModal({
   onClose,
   children,
 }: MenuSettingsModalProps) {
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('display');
+  const prevOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setActiveSection('display');
+    }
+    prevOpenRef.current = open;
+  }, [open]);
+
   if (!open) return null;
+
+  const activeMeta =
+    SIDEBAR_SECTIONS.find((s) => s.id === activeSection) ?? SIDEBAR_SECTIONS[0];
+  const accentHex = isSouthParkActive ? '#e2e8f0' : '#38bdf8';
 
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0e1118] text-slate-100 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-slate-800 bg-slate-950/70 px-5 py-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-sky-500/35 bg-sky-500/15 text-sky-300">
+      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl">
+        {/* Switch-style Top Bar */}
+        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-sky-300">
               <SlidersHorizontal className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-2xl font-bold leading-tight text-white truncate">
-                Settings
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-none tracking-tight text-white truncate">
+                System Settings
               </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Display, graphics, audio mix, themes, and MMTM backdrops
-              </p>
             </div>
           </div>
 
@@ -95,196 +212,258 @@ export function MenuSettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close Settings"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white cursor-pointer"
+            title="Close (Esc / B)"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
-        </div>
+        </header>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            {/* Display & Visuals */}
-            <section className="space-y-2.5">
-              <h3 className="text-xs font-semibold text-slate-400">
-                Display & Accessibility
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
+        {/* Main Split Pane (Left Switch Sidebar + Right Hairline Content) */}
+        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+          {/* Left Category Rail */}
+          <nav
+            aria-label="Settings Categories"
+            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+          >
+            {SIDEBAR_SECTIONS.map((section) => {
+              const Icon = section.icon;
+              const isSelected = section.id === activeSection;
+              return (
                 <button
+                  key={section.id}
                   type="button"
-                  onClick={onCycleGraphicsQuality}
-                  title={GRAPHICS_QUALITY_PROFILES[graphicsQuality].description}
-                  className="flex h-11 items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/90 px-3 text-xs font-semibold text-slate-100 hover:border-sky-400/60 cursor-pointer"
-                >
-                  <Sparkles className="h-4 w-4 shrink-0 text-sky-300" />
-                  <span className="truncate">
-                    GFX: {GRAPHICS_QUALITY_PROFILES[graphicsQuality].shortLabel}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenDisplayModal}
-                  className={`flex h-11 items-center gap-2 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${
-                    displayModalOpen
-                      ? 'border-sky-400/70 bg-sky-500/20 text-sky-100'
-                      : 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-sky-400/60'
+                  data-gamepad-initial={isSelected ? 'true' : undefined}
+                  onClick={() => setActiveSection(section.id)}
+                  className={`relative flex shrink-0 md:w-full items-center gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-slate-900/95 text-white'
+                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                   }`}
                 >
-                  <Monitor className="h-4 w-4 shrink-0 text-slate-300" />
-                  <span className="truncate">
-                    {getResolutionOption(displaySettings.resolution).shortLabel} ·{' '}
-                    {displaySettings.borderless ? 'Borderless' : 'Framed'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleReducedFlashing}
-                  className={`flex h-11 items-center gap-2 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${
-                    isReducedFlashing
-                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                      : 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-slate-600'
-                  }`}
-                >
-                  <EyeOff className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    Flash: {isReducedFlashing ? 'Reduced' : 'Full'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenThemeModal}
-                  className={`flex h-11 items-center gap-2 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${
-                    themeModalOpen
-                      ? 'sv-tab-active'
-                      : 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-slate-600'
-                  }`}
-                >
-                  <Palette className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Menu Theme</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleRenderEdition}
-                  title={
-                    isSouthParkActive
-                      ? 'South Park mode is locked to Classic matte construction paper.'
-                      : 'Switch global rendering edition between Classic and HD-2D.'
-                  }
-                  className={`col-span-2 flex h-11 items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${
-                    !isSouthParkActive && renderEdition === 'hd2d'
-                      ? 'border-sky-400/70 bg-sky-500/20 text-sky-100'
-                      : 'border-slate-800 bg-slate-900/90 text-slate-100 hover:border-sky-400/60'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2 truncate">
-                    <Sparkles className="h-4 w-4 shrink-0 text-sky-300" />
-                    <span className="truncate">
-                      Edition:{' '}
-                      {isSouthParkActive
-                        ? 'Classic (Paper Lock)'
-                        : renderEdition === 'hd2d'
-                          ? 'HD-2D'
-                          : 'Classic'}
+                  {/* Signature Switch vertical active indicator bar */}
+                  {isSelected && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full"
+                      style={{ backgroundColor: accentHex }}
+                    />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 md:h-5 md:w-5 shrink-0 ${
+                      isSelected ? (isSouthParkActive ? 'text-slate-100' : 'text-sky-300') : 'text-slate-500'
+                    }`}
+                  />
+                  <span className="min-w-0 md:pl-1">
+                    <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                      {section.label}
+                    </span>
+                    <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                      {section.subtitle}
                     </span>
                   </span>
-                  <span className="font-mono-num text-[10px] opacity-75 shrink-0">
-                    {isSouthParkActive ? 'Locked' : renderEdition === 'hd2d' ? 'On' : 'Off'}
-                  </span>
                 </button>
-              </div>
-            </section>
+              );
+            })}
+          </nav>
 
-            {/* Audio */}
-            <section className="space-y-2.5">
-              <h3 className="text-xs font-semibold text-slate-400">
-                Audio Mix
-              </h3>
-              <div className="space-y-2">
-                <VolumeControlButton
-                  muted={muted}
-                  masterVolume={masterVolume}
-                  musicVolume={musicVolume}
-                  sfxVolume={sfxVolume}
-                  onToggleMute={onToggleMute}
-                  onChangeVolumes={onChangeVolumes}
-                  compact={false}
-                  label={muted ? 'Audio Muted' : 'Audio On'}
-                  className="h-11 w-full"
-                  buttonClassName="w-full bg-slate-900/90 border-slate-800 hover:border-slate-600 justify-between"
+          {/* Right Content Stage */}
+          <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5 sm:py-6">
+            <div className="mx-auto max-w-3xl space-y-5">
+              {/* Active Section Header */}
+              <div className="border-b border-slate-800/90 pb-3.5">
+                <h3 className="font-display text-2xl sm:text-3xl font-bold leading-none text-white">
+                  {activeMeta.label}
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-slate-400">
+                  {activeMeta.subtitle}
+                </p>
+              </div>
+
+              {activeSection === 'display' && (
+                <div className="space-y-0.5">
+                  <SettingsRowButton
+                    title="Graphics Quality"
+                    description={GRAPHICS_QUALITY_PROFILES[graphicsQuality].description}
+                    valueLabel={GRAPHICS_QUALITY_PROFILES[graphicsQuality].shortLabel}
+                    active={graphicsQuality !== 'classic'}
+                    accentTone="sky"
+                    onClick={onCycleGraphicsQuality}
+                    icon={<Sparkles className="h-5 w-5" />}
+                  />
+                  <SettingsRowButton
+                    title="Screen Resolution & Window"
+                    description="Adjust borderless fullscreen and target display resolution"
+                    valueLabel={`${getResolutionOption(displaySettings.resolution).shortLabel} · ${displaySettings.borderless ? 'Borderless' : 'Framed'}`}
+                    active={displayModalOpen}
+                    showChevron
+                    accentTone="sky"
+                    onClick={onOpenDisplayModal}
+                    icon={<Monitor className="h-5 w-5" />}
+                  />
+                  <SettingsRowButton
+                    title="Render Edition"
+                    description={
+                      isSouthParkActive
+                        ? 'South Park mode is locked to Classic matte construction paper'
+                        : 'Switch global rendering between Classic and HD-2D'
+                    }
+                    valueLabel={
+                      isSouthParkActive
+                        ? 'Classic (Paper)'
+                        : renderEdition === 'hd2d'
+                          ? 'HD-2D'
+                          : 'Classic'
+                    }
+                    active={!isSouthParkActive && renderEdition === 'hd2d'}
+                    accentTone="sky"
+                    onClick={onToggleRenderEdition}
+                    icon={<Sparkles className="h-5 w-5" />}
+                  />
+                  <SettingsRowButton
+                    title="Flashing & Motion Effects"
+                    description="Reduce bloom, shockwaves, RGB split, and UI pulse animations"
+                    valueLabel={isReducedFlashing ? 'Reduced' : 'Full'}
+                    active={isReducedFlashing}
+                    accentTone="amber"
+                    onClick={onToggleReducedFlashing}
+                    icon={<EyeOff className="h-5 w-5" />}
+                  />
+                  <SettingsRowButton
+                    title="Menu Color Theme"
+                    description="Customize console accent colors and palette styling"
+                    valueLabel="Customize"
+                    active={themeModalOpen}
+                    showChevron
+                    accentTone="sky"
+                    onClick={onOpenThemeModal}
+                    icon={<Palette className="h-5 w-5" />}
+                  />
+                </div>
+              )}
+
+              {activeSection === 'audio' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 px-2 py-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/90 text-emerald-300">
+                        <Volume2 className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-[15px] font-semibold text-white leading-tight">
+                          Volume Mixer & Mute
+                        </div>
+                        <div className="mt-1 text-xs text-slate-400">
+                          Fine-tune Master, Music, and SFX levels or mute audio
+                        </div>
+                      </div>
+                    </div>
+                    <VolumeControlButton
+                      muted={muted}
+                      masterVolume={masterVolume}
+                      musicVolume={musicVolume}
+                      sfxVolume={sfxVolume}
+                      onToggleMute={onToggleMute}
+                      onChangeVolumes={onChangeVolumes}
+                      compact={false}
+                      label={muted ? 'Audio Muted' : 'Audio On'}
+                      placement="bottom-end"
+                      className="h-10 shrink-0"
+                      buttonClassName="rounded-full bg-slate-900/95 border-slate-700/90 hover:border-slate-500"
+                    />
+                  </div>
+
+                  <SettingsRowButton
+                    title="Now Playing · Skip Track"
+                    description="Cycle to the next track in the current soundtrack bank"
+                    valueLabel={musicTrackTitle ?? 'Skip Track'}
+                    showChevron
+                    accentTone="sky"
+                    onClick={onNextMusicTrack}
+                    icon={<SkipForward className="h-5 w-5" />}
+                  />
+
+                  <p className="px-2 pt-2 text-xs text-slate-400 leading-relaxed">
+                    Open the <span className="font-semibold text-slate-200">Music</span> icon in the home screen dock to browse all 240 tracks and replay Splash Scenes.
+                  </p>
+                </div>
+              )}
+
+              {activeSection === 'visuals' && (
+                <div className="space-y-4">
+                  <div className="space-y-0.5">
+                    <SettingsRowButton
+                      title="MMTM Diffused Backdrops"
+                      description={
+                        isReducedFlashing
+                          ? 'Disabled while Flashing & Motion Effects is set to Reduced'
+                          : 'Audio-reactive diffused light overlays behind menus'
+                      }
+                      valueLabel={mmtmSettings.enabled && !isReducedFlashing ? 'On' : 'Off'}
+                      active={mmtmSettings.enabled && !isReducedFlashing}
+                      disabled={isReducedFlashing}
+                      accentTone="emerald"
+                      onClick={onToggleMmtm}
+                      icon={<Sparkles className="h-5 w-5" />}
+                    />
+                    <SettingsRowButton
+                      title="Dynamic Color Cycling"
+                      description="Automatically shift backdrop palettes during playback"
+                      valueLabel={
+                        mmtmSettings.enabled && mmtmSettings.dynamicMode && !isReducedFlashing
+                          ? 'On'
+                          : 'Off'
+                      }
+                      active={mmtmSettings.enabled && mmtmSettings.dynamicMode && !isReducedFlashing}
+                      disabled={isReducedFlashing}
+                      accentTone="sky"
+                      onClick={onToggleMmtmDynamic}
+                      icon={<Shuffle className="h-5 w-5" />}
+                    />
+                  </div>
+                  {children && (
+                    <div className="pt-2">
+                      {children}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeSection === 'data' && (
+                <SaveBackupHub
+                  isSouthParkActive={isSouthParkActive}
+                  isReducedFlashing={isReducedFlashing}
                 />
-                <button
-                  type="button"
-                  onClick={onNextMusicTrack}
-                  title={musicTrackTitle ? `Now Playing: ${musicTrackTitle}` : 'Skip track'}
-                  className="flex h-11 w-full items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/90 px-3 text-xs font-semibold text-sky-200 hover:border-sky-400/60 cursor-pointer"
-                >
-                  <SkipForward className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{musicTrackTitle ?? 'Skip Track'}</span>
-                </button>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Browse all soundtracks and splash scenes from the Music icon in the bottom dock.
-                </p>
-              </div>
-            </section>
-          </div>
-
-          {/* MMTM Visuals */}
-          <div className="space-y-3 border-t border-slate-800/90 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-100">MMTM Visuals</h3>
-                <p className="text-xs text-slate-400">
-                  Audio-reactive diffused backdrop overlays
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isReducedFlashing}
-                  onClick={onToggleMmtm}
-                  className={`h-9 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap ${
-                    isReducedFlashing
-                      ? 'cursor-not-allowed border-slate-800 bg-slate-900/60 text-slate-500'
-                      : mmtmSettings.enabled
-                        ? 'cursor-pointer border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
-                        : 'cursor-pointer border-slate-700 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  MMTM: {mmtmSettings.enabled && !isReducedFlashing ? 'On' : 'Off'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isReducedFlashing}
-                  onClick={onToggleMmtmDynamic}
-                  className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap ${
-                    isReducedFlashing
-                      ? 'cursor-not-allowed border-slate-800 bg-slate-900/60 text-slate-500'
-                      : mmtmSettings.enabled && mmtmSettings.dynamicMode
-                        ? 'cursor-pointer border-sky-400/70 bg-sky-500/20 text-sky-200'
-                        : 'cursor-pointer border-slate-700 bg-slate-900 text-slate-300'
-                  }`}
-                >
-                  <Shuffle className="h-3.5 w-3.5" />
-                  <span>
-                    Dynamic: {mmtmSettings.enabled && mmtmSettings.dynamicMode && !isReducedFlashing ? 'On' : 'Off'}
-                  </span>
-                </button>
-              </div>
+              )}
             </div>
-            {children}
-          </div>
+          </main>
         </div>
 
-        {/* Footer */}
-        <div className="flex justify-end border-t border-slate-800 bg-slate-950/70 px-5 py-3">
+        {/* Switch-style Bottom Console Legend Bar */}
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <div className="flex items-center gap-4 text-xs text-slate-400">
+            <span className="hidden sm:inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                A
+              </span>
+              <span>Select</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                B
+              </span>
+              <span>Back</span>
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="h-9 rounded-lg bg-slate-800 px-5 text-xs font-bold text-slate-100 transition-colors hover:bg-slate-700 cursor-pointer"
+            className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer"
           >
             Done
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

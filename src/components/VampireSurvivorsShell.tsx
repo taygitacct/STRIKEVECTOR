@@ -49,15 +49,30 @@ import {
   type VsRenderMode,
 } from '../game/vsRenderMode';
 import { VsTacticalMap } from './VsTacticalMap';
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 
 type VsMenuScreen = 'home' | 'characters' | 'stages' | 'powerups' | 'grimoire';
 
 interface VampireSurvivorsShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   demoMode?: boolean;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
   musicTrackTitle?: string;
   onNextTrack: () => void;
   onBossCompendiumUpdated?: () => void;
@@ -73,8 +88,14 @@ function formatClock(sec: number): string {
 export function VampireSurvivorsShell({
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   demoMode = false,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
   musicTrackTitle,
   onNextTrack,
   onBossCompendiumUpdated,
@@ -84,6 +105,12 @@ export function VampireSurvivorsShell({
   const [compendium, setCompendium] = useState<BossCompendiumState>(() => loadBossCompendium());
   const [menuScreen, setMenuScreen] = useState<VsMenuScreen>('home');
   const [inRun, setInRun] = useState(() => demoMode);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmRef = useRef(false);
+  exitConfirmRef.current = exitConfirmOpen;
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const statsModalRef = useRef(false);
+  statsModalRef.current = statsModalOpen;
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
   const [runNonce, setRunNonce] = useState(0);
   const [charFilter, setCharFilter] = useState<string>('all');
@@ -105,6 +132,23 @@ export function VampireSurvivorsShell({
     setRenderMode(next);
     engineRef.current?.setRenderMode(next);
   };
+
+  const vsIsRunning = Boolean(
+    inRun && hud && hud.state !== 'GAME_OVER' && hud.state !== 'VICTORY',
+  );
+  const clock = useGameClockControl({
+    modeId: 'vampire_survivors',
+    paused: hud?.state === 'PAUSED',
+    isRunActive: vsIsRunning,
+    demoMode,
+    onAutoPause: () => {
+      setStatsModalOpen(false);
+      engineRef.current?.setPaused(true);
+    },
+    onSpeedChange: (next) => {
+      engineRef.current?.setTimeScale(next);
+    },
+  });
 
   const selectedCharacterRef = useRef<VsCharacterDef>(null as unknown as VsCharacterDef);
   const selectedStageRef = useRef<VsStageDef>(null as unknown as VsStageDef);
@@ -218,6 +262,7 @@ export function VampireSurvivorsShell({
       },
     });
     engine.setCpuControl(cpuEnabled);
+    engine.setTimeScale(clock.speedRef.current);
     engineRef.current = engine;
 
     return () => {
@@ -251,18 +296,57 @@ export function VampireSurvivorsShell({
   menuScreenRef.current = menuScreen;
 
   useEffect(() => {
-    if (inRun) return;
+    const paused = hud?.state === 'PAUSED' || hud?.state === 'LEVEL_UP';
+    const isEnded = hud?.state === 'GAME_OVER' || hud?.state === 'VICTORY';
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: inRun && paused,
+        isGameOver: inRun && isEnded,
+        isRunActive: inRun,
+      }),
+    );
+  }, [inRun, hud?.state]);
+
+  useEffect(() => {
+    return () => applyBodyGameState('title');
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Escape' && e.key !== 'Escape') return;
-      if (menuScreenRef.current !== 'home') {
-        setMenuScreen('home');
-      } else {
+      if ((e.code !== 'Escape' && e.key !== 'Escape') || e.repeat) return;
+      if (!inRun) {
+        if (menuScreenRef.current !== 'home') {
+          setMenuScreen('home');
+        } else {
+          onExitToStickfighter();
+        }
+        return;
+      }
+      const action = resolveModeEscapeAction({
+        hasNestedOverlay: statsModalRef.current,
+        exitConfirmOpen: exitConfirmRef.current,
+        paused: hud?.state === 'PAUSED',
+        isRunActive: hud?.state !== 'GAME_OVER' && hud?.state !== 'VICTORY',
+        demoMode,
+      });
+      if (action === 'close_nested') {
+        e.preventDefault();
+        e.stopPropagation();
+        setStatsModalOpen(false);
+      } else if (action === 'cancel_exit_confirm') {
+        e.preventDefault();
+        e.stopPropagation();
+        setExitConfirmOpen(false);
+      } else if (action === 'exit') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleLeaveRunToVsMenu();
         onExitToStickfighter();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inRun, onExitToStickfighter]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [inRun, hud?.state, demoMode, onExitToStickfighter]);
 
   const handleSelectOrBuyCharacter = (c: VsCharacterDef) => {
     const isUnlocked =
@@ -322,7 +406,58 @@ export function VampireSurvivorsShell({
     const isEnded = hud?.state === 'GAME_OVER' || hud?.state === 'VICTORY';
 
     return (
-      <div className="fixed inset-0 z-40 bg-[#0b070a] text-slate-100 select-none overflow-hidden font-sans">
+      <div className="fixed inset-0 z-40 flex flex-col bg-[#0b070a] text-slate-100 select-none overflow-hidden font-sans">
+        <ModeShellHeader
+          modeTitle="Vampire Survivors"
+          phaseLabel={
+            hud
+              ? `Lv.${hud.level} · ${formatClock(hud.elapsedSeconds)} · ${hud.kills.toLocaleString()} KO`
+              : 'Survivors'
+          }
+          demoMode={demoMode}
+          paused={hud?.state === 'PAUSED'}
+          canPause={Boolean(hud && hud.state !== 'GAME_OVER' && hud.state !== 'VICTORY' && hud.state !== 'LEVEL_UP')}
+          onExit={() => {
+            if (!isEnded && !demoMode) {
+              if (hud?.state !== 'PAUSED') engineRef.current?.togglePause();
+              setExitConfirmOpen(true);
+              return;
+            }
+            handleLeaveRunToVsMenu();
+            onExitToStickfighter();
+          }}
+          onTogglePause={() => {
+            setStatsModalOpen(false);
+            engineRef.current?.togglePause();
+          }}
+          speedValue={clock.speed}
+          speedSupport={clock.speedSupport}
+          onSpeedClick={clock.cycleSpeed}
+          cpuAutoPlay={cpuEnabled}
+          onToggleCpuAutoPlay={setCpuEnabled}
+          cpuDisabled={demoMode}
+          muted={muted}
+          masterVolume={masterVolume}
+          musicVolume={musicVolume}
+          sfxVolume={sfxVolume}
+          onToggleMute={onToggleMute}
+          onChangeVolumes={onChangeVolumes}
+          extraRightSlot={
+            hud && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (hud.state !== 'PAUSED') engineRef.current?.togglePause();
+                  setStatsModalOpen((v) => !v);
+                }}
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/12 px-2.5 text-xs font-semibold text-amber-100 cursor-pointer hover:bg-amber-500/20 whitespace-nowrap"
+              >
+                <span>Stats / Map</span>
+              </button>
+            )
+          }
+        />
+        <div className="relative flex-1 min-h-0 overflow-hidden">
         <canvas
           ref={floorCanvasRef}
           className="absolute inset-0 w-full h-full pointer-events-none z-0"
@@ -341,7 +476,7 @@ export function VampireSurvivorsShell({
         />
 
         {/* Classic Vampire Survivors Top Full-Width XP Bar */}
-        <div className="fixed top-0 inset-x-0 z-20 pointer-events-none">
+        <div className="absolute top-0 inset-x-0 z-20 pointer-events-none">
           <div className="h-3.5 w-full bg-[#121629] border-b border-amber-400/50 relative overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-sky-600 via-cyan-400 to-sky-300 transition-[width] duration-100"
@@ -506,54 +641,12 @@ export function VampireSurvivorsShell({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <CpuAutoPlayToggle
-                  enabled={cpuEnabled}
-                  onToggle={setCpuEnabled}
-                  disabled={demoMode}
-                />
-                <button
-                  type="button"
-                  onClick={onNextTrack}
-                  title="Skip Music Track"
-                  className="h-8 px-2.5 rounded bg-black/80 border border-slate-700 hover:border-amber-400 text-[11px] text-slate-200 flex items-center gap-1 cursor-pointer"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline max-w-[120px] truncate">
-                    {musicTrackTitle ?? 'Track'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  className="h-8 w-8 rounded bg-black/80 border border-slate-700 hover:border-amber-400 text-slate-200 flex items-center justify-center cursor-pointer"
-                >
-                  {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.togglePause()}
-                  className="h-8 px-2.5 rounded bg-black/80 border border-amber-500/60 hover:bg-amber-500/20 text-xs font-bold text-amber-200 flex items-center gap-1 cursor-pointer"
-                >
-                  <Pause className="w-3.5 h-3.5" />
-                  <span>Pause</span>
-                </button>
                 <button
                   type="button"
                   onClick={handleLeaveRunToVsMenu}
                   className="h-8 px-2.5 rounded bg-black/80 border border-rose-500/60 hover:bg-rose-500/25 text-xs font-bold text-rose-200 cursor-pointer"
                 >
                   VS Menu
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleLeaveRunToVsMenu();
-                    onExitToStickfighter();
-                  }}
-                  className="h-8 px-2.5 rounded bg-slate-900/95 border border-slate-600 hover:border-amber-400 text-xs font-bold text-slate-100 flex items-center gap-1 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Stickfighter</span>
                 </button>
               </div>
             </div>
@@ -711,8 +804,47 @@ export function VampireSurvivorsShell({
           </div>
         )}
 
-        {/* PAUSE SCREEN WITH LIVE STATS, TACTICAL RADAR MAP & WEAPON BREAKDOWN */}
-        {hud?.state === 'PAUSED' && (
+        {/* Shared Pause Overlay (default) OR Live Tactical Radar & Stats Modal when requested */}
+        <ModePauseOverlay
+          open={hud?.state === 'PAUSED' && !statsModalOpen}
+          modeTitle="Vampire Survivors"
+          phaseLabel={
+            hud
+              ? `${hud.character.name} · Lv.${hud.level} · ${formatClock(hud.elapsedSeconds)}`
+              : undefined
+          }
+          isRunActive={true}
+          pauseReason={clock.pauseReason}
+          demoMode={demoMode}
+          exitConfirmOpen={exitConfirmOpen}
+          onExitConfirmChange={setExitConfirmOpen}
+          onResume={() => engineRef.current?.togglePause()}
+          onRestart={() => {
+            setStatsModalOpen(false);
+            engineRef.current?.quitRunToSummary();
+          }}
+          restartLabel="End & Bank Gold"
+          onExit={() => {
+            setStatsModalOpen(false);
+            setExitConfirmOpen(false);
+            setInRun(false);
+            onExitToStickfighter();
+          }}
+          speedValue={clock.speed}
+          speedSupport={clock.speedSupport}
+          onChangeSpeed={clock.setSpeed}
+          muted={muted}
+          masterVolume={masterVolume}
+          musicVolume={musicVolume}
+          sfxVolume={sfxVolume}
+          onToggleMute={onToggleMute}
+          onChangeVolumes={onChangeVolumes}
+          onNextTrack={onNextTrack}
+          reducedFlashing={reducedFlashing}
+          onToggleReducedFlashing={onToggleReducedFlashing}
+        />
+
+        {hud?.state === 'PAUSED' && statsModalOpen && (
           <div
             data-sv-menu-overlay="true"
             className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto"
@@ -801,7 +933,10 @@ export function VampireSurvivorsShell({
                 <div className="space-y-2 pt-3 border-t border-slate-800">
                   <button
                     type="button"
-                    onClick={() => engineRef.current?.togglePause()}
+                    onClick={() => {
+                      setStatsModalOpen(false);
+                      engineRef.current?.togglePause();
+                    }}
                     className="w-full h-10 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm uppercase cursor-pointer"
                   >
                     Resume Run
@@ -809,16 +944,19 @@ export function VampireSurvivorsShell({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => engineRef.current?.quitRunToSummary()}
+                      onClick={() => {
+                        setStatsModalOpen(false);
+                        engineRef.current?.quitRunToSummary();
+                      }}
                       className="h-9 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/60 text-xs font-bold text-rose-200 cursor-pointer"
                     >
-                      End Run & Bank Gold
+                      End Run &amp; Bank Gold
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setInRun(false);
-                        onExitToStickfighter();
+                        setStatsModalOpen(false);
+                        setExitConfirmOpen(true);
                       }}
                       className="h-9 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
                     >
@@ -951,6 +1089,7 @@ export function VampireSurvivorsShell({
             </div>
           </div>
         )}
+        </div>
       </div>
     );
   }
@@ -966,60 +1105,36 @@ export function VampireSurvivorsShell({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-30 bg-[#0d080c] text-slate-100 overflow-y-auto flex flex-col"
     >
-      {/* Gothic Top Header Bar with Go Back Button */}
-      <header className="border-b border-amber-500/35 bg-[#150d13]/95 backdrop-blur-md sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onExitToStickfighter}
-              className="h-10 px-3.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-xs font-extrabold text-amber-200 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Return to Stickfighter</span>
-            </button>
-            <div className="hidden sm:block">
-              <div className="text-[10px] font-black tracking-widest text-rose-400 uppercase">
-                1:1 Endless Auto-Battler Mode
-              </div>
-              <div className="font-display text-lg font-black tracking-tight text-white leading-none">
-                VAMPIRE SURVIVORS × STRIKEVECTOR
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono-num">
-            <div className="h-9 px-3 rounded bg-black/60 border border-amber-500/50 flex items-center gap-1.5 text-sm font-black text-amber-300">
-              <Coins className="w-4 h-4 text-amber-400" />
-              <span>{saveState.gold.toLocaleString()}</span>
-            </div>
-            <button
-              type="button"
-              onClick={onNextTrack}
-              className="h-9 px-3 rounded bg-black/60 border border-slate-700 hover:border-amber-400/70 text-xs font-sans font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer max-w-[200px]"
-            >
-              <SkipForward className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span className="truncate">{musicTrackTitle ?? 'Gothic OST'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleRenderMode}
-              className="h-9 px-3 rounded bg-black/60 border border-cyan-500/40 hover:border-cyan-400 text-[11px] font-sans font-bold text-cyan-200 cursor-pointer"
-              title="Switch Vampire Survivors enemy and XP gem renderer"
-            >
-              {renderMode === 'webgl_pixi' ? 'WebGL2' : 'Canvas 2D'}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="h-9 w-9 rounded bg-black/60 border border-slate-700 hover:border-amber-400/70 text-slate-200 flex items-center justify-center cursor-pointer"
-              aria-label="Toggle Audio"
-            >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-      </header>
+      <ModeShellHeader
+        modeTitle="Vampire Survivors"
+        phaseLabel={`${saveState.gold.toLocaleString()}g · ${musicTrackTitle ?? 'Gothic OST'}`}
+        demoMode={demoMode}
+        paused={false}
+        canPause={false}
+        onExit={onExitToStickfighter}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        extraRightSlot={
+          <button
+            type="button"
+            onClick={handleToggleRenderMode}
+            className="h-9 px-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400 text-[11px] font-bold text-sky-200 cursor-pointer whitespace-nowrap"
+            title="Switch Vampire Survivors enemy and XP gem renderer"
+          >
+            {renderMode === 'webgl_pixi' ? 'WebGL2' : 'Canvas 2D'}
+          </button>
+        }
+      />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 flex flex-col">

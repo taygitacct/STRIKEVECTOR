@@ -137,6 +137,43 @@ function DockIconButton({
   );
 }
 
+/** Scales hero headline size by character count so long titles stay single-line inside the locked hero slot. */
+function getHeroTitleSizeClass(title: string): string {
+  const len = title.trim().length;
+  if (len <= 12) {
+    return 'text-5xl sm:text-7xl lg:text-8xl';
+  }
+  if (len <= 17) {
+    return 'text-[2.45rem] sm:text-6xl lg:text-[4.5rem]';
+  }
+  if (len <= 22) {
+    return 'text-[1.95rem] sm:text-5xl lg:text-[3.5rem]';
+  }
+  if (len <= 27) {
+    return 'text-[1.6rem] sm:text-[2.45rem] lg:text-[2.875rem]';
+  }
+  return 'text-[1.35rem] sm:text-[2.1rem] lg:text-[2.5rem]';
+}
+
+/** Scales hero tagline slightly for longer descriptions so text fits cleanly inside the locked 2-line slot. */
+function getHeroTaglineSizeClass(tagline: string): string {
+  return tagline.trim().length > 56
+    ? 'text-sm sm:text-base lg:text-lg'
+    : 'text-base sm:text-lg lg:text-xl';
+}
+
+/** Scales Quick Launch card title text slightly for longer mode names to reduce awkward truncation. */
+function getShelfTitleSizeClass(title: string): string {
+  const len = title.trim().length;
+  if (len <= 15) {
+    return 'text-base sm:text-lg';
+  }
+  if (len <= 22) {
+    return 'text-sm sm:text-base';
+  }
+  return 'text-[13px] sm:text-[14px]';
+}
+
 /**
  * Nintendo Switch-inspired home screen combining a fullscreen active-mode hero
  * stage, horizontal recently-played launcher shelf, and labeled circular icon dock.
@@ -184,6 +221,26 @@ export function SwitchHomeMenu({
 }: SwitchHomeMenuProps) {
   const shelfRef = useRef<HTMLDivElement | null>(null);
   const accent = isSouthParkActive ? '#cbd5e1' : focusedMode.accentHex;
+
+  const focusedModeIdRef = useRef(focusedMode.id);
+  focusedModeIdRef.current = focusedMode.id;
+
+  // Sync the hero showcase immediately when gamepad navigation moves across Quick Launch tiles.
+  useEffect(() => {
+    const shelfEl = shelfRef.current;
+    if (!shelfEl || shortcutsDisabled) return;
+    const onGamepadFocus = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const shelfId = target?.getAttribute('data-shelf-id');
+      if (!shelfId || shelfId === focusedModeIdRef.current) return;
+      const nextMode = shelfModes.find((m) => m.id === shelfId);
+      if (nextMode) {
+        onFocusMode(nextMode);
+      }
+    };
+    shelfEl.addEventListener('sv-gamepad-focus', onGamepadFocus);
+    return () => shelfEl.removeEventListener('sv-gamepad-focus', onGamepadFocus);
+  }, [shortcutsDisabled, shelfModes, onFocusMode]);
 
   // ArrowLeft/Right cycles the home shelf; Enter launches the focused mode.
   useEffect(() => {
@@ -316,31 +373,41 @@ export function SwitchHomeMenu({
           </div>
         </header>
 
-        {/* Fullscreen Hero Stage (Scaled-Up Focal Anchor) */}
-        <section className="max-w-3xl shrink-0 pt-1 pb-1 sm:pt-2 sm:pb-2">
-          <div className="flex flex-wrap items-center gap-2.5 text-sm sm:text-base font-semibold text-slate-300">
-            <span style={{ color: accent }}>{focusedMode.groupLabel}</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>{focusedMode.meta}</span>
+        {/* Fullscreen Hero Stage (Fixed Vertical Rhythm so Quick Launch cards never resize) */}
+        <section className="max-w-3xl w-full shrink-0 pt-1 pb-1 sm:pt-2 sm:pb-2">
+          <div className="flex h-6 flex-nowrap items-center gap-2.5 overflow-hidden whitespace-nowrap text-sm sm:text-base font-semibold text-slate-300 leading-none">
+            <span className="shrink-0" style={{ color: accent }}>
+              {focusedMode.groupLabel}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
+            <span className="min-w-0 truncate">{focusedMode.meta}</span>
             {activeMutatorCount > 0 && focusedMode.hasCustomizeOptions && (
               <>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="text-amber-300 font-mono-num">
+                <span aria-hidden="true" className="shrink-0 text-slate-600">·</span>
+                <span className="shrink-0 text-amber-300 font-mono-num">
                   {activeMutatorCount} mutator{activeMutatorCount === 1 ? '' : 's'}
                 </span>
               </>
             )}
           </div>
 
-          <h2 className="mt-2 font-display text-6xl sm:text-7xl lg:text-8xl font-extrabold leading-[0.92] tracking-tight text-white [text-wrap:balance]">
-            {focusedMode.title}
-          </h2>
+          <div className="mt-2 flex h-[56px] sm:h-[76px] lg:h-[104px] items-end overflow-hidden">
+            <h2
+              className={`w-full pb-0.5 font-display font-extrabold leading-[1.05] tracking-tight text-white whitespace-nowrap truncate ${getHeroTitleSizeClass(focusedMode.title)}`}
+            >
+              {focusedMode.title}
+            </h2>
+          </div>
 
-          <p className="mt-3 max-w-xl text-base sm:text-lg lg:text-xl text-slate-200/90 leading-relaxed">
-            {focusedMode.tagline}
-          </p>
+          <div className="mt-3 flex h-[44px] sm:h-[52px] lg:h-[58px] max-w-2xl items-start overflow-hidden">
+            <p
+              className={`text-slate-200/90 leading-snug line-clamp-2 ${getHeroTaglineSizeClass(focusedMode.tagline)}`}
+            >
+              {focusedMode.tagline}
+            </p>
+          </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-3.5">
+          <div className="mt-4 sm:mt-5 flex h-14 flex-nowrap items-center gap-3 sm:gap-3.5 shrink-0">
             <button
               type="button"
               data-start="true"
@@ -378,7 +445,10 @@ export function SwitchHomeMenu({
               </span>
             </div>
 
-            <div className="flex flex-1 min-h-[168px] items-stretch gap-4">
+            <div
+              data-gamepad-scroll-row="true"
+              className="flex flex-1 min-h-[168px] items-stretch gap-4"
+            >
               <div
                 ref={shelfRef}
                 onWheel={(e) => {
@@ -388,15 +458,20 @@ export function SwitchHomeMenu({
                 }}
                 className="flex flex-1 min-w-0 items-stretch gap-4 overflow-x-auto pb-2 pt-1.5 px-0.5"
               >
-                {shelfModes.map((mode) => {
+                {shelfModes.map((mode, idx) => {
                   const isFocused = mode.id === focusedMode.id;
+                  const isInitialGamepadTarget =
+                    isFocused || (!shelfModes.some((m) => m.id === focusedMode.id) && idx === 0);
                   return (
                     <button
                       key={mode.id}
                       type="button"
                       data-shelf-id={mode.id}
-                      onClick={() => {
-                        if (isFocused) {
+                      data-gamepad-initial={isInitialGamepadTarget ? 'true' : undefined}
+                      onClick={(e) => {
+                        const isGamepadFocused =
+                          e.currentTarget.getAttribute('data-gamepad-focus') === 'true';
+                        if (isFocused || isGamepadFocused) {
                           onLaunchMode(mode);
                         } else {
                           onFocusMode(mode);
@@ -419,8 +494,10 @@ export function SwitchHomeMenu({
                         matte={mode.id === 'south_park'}
                         showSlotHint={false}
                       />
-                      <div className="shrink-0 px-4 py-3.5">
-                        <div className="truncate text-base sm:text-lg font-bold text-white leading-tight">
+                      <div className="flex h-[68px] sm:h-[72px] shrink-0 flex-col justify-center px-4">
+                        <div
+                          className={`truncate font-bold text-white leading-tight ${getShelfTitleSizeClass(mode.shortTitle)}`}
+                        >
                           {mode.shortTitle}
                         </div>
                         <div className="mt-1 truncate text-xs sm:text-sm text-slate-400">

@@ -62,9 +62,15 @@ import {
   hasBespokeBossSprite,
 } from '../rendering/bespokeBossSprite';
 
+import type { AudioVolumesPatch } from './VolumeControlButton';
+
 interface BossGalleryModalProps {
   open: boolean;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   compendium: BossCompendiumState;
   playingBossId: string | null;
   nowPlayingTitle: string;
@@ -75,6 +81,9 @@ interface BossGalleryModalProps {
   onLaunchRhythmDuel?: (bossId: string, bossName: string) => void;
   onLaunchBossPlay?: (bossId: string) => void;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onClose: () => void;
 }
 
@@ -102,6 +111,13 @@ export function BossGalleryModal({
   onLaunchRhythmDuel,
   onLaunchBossPlay,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   onClose,
 }: BossGalleryModalProps) {
   const [filter, setFilter] = useState<GalleryFilterId>('all');
@@ -140,7 +156,7 @@ export function BossGalleryModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || labOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -154,7 +170,7 @@ export function BossGalleryModal({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, inspectedId, onClose]);
+  }, [open, labOpen, inspectedId, onClose]);
 
   const counts = useMemo(() => {
     return {
@@ -401,6 +417,7 @@ export function BossGalleryModal({
     >
       <div className="flex h-full max-h-[92vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-xl border border-stone-700/80 bg-[#0c0c10] text-stone-100 shadow-2xl">
         {/* Museum Header */}
+        {!labOpen && (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-800/90 bg-gradient-to-b from-[#171512] to-[#0e0e12] px-6 py-4">
           <div className="flex min-w-0 items-center gap-3.5">
             {inspectedEntry ? (
@@ -514,6 +531,7 @@ export function BossGalleryModal({
             </button>
           </div>
         </div>
+        )}
 
         {/* Training Lab View (Live DPS & Frame Data Sandbox) */}
         {labOpen ? (
@@ -529,6 +547,16 @@ export function BossGalleryModal({
             availableBosses={unlockedEntries.length > 0 ? unlockedEntries : BOSS_CATALOG}
             onSelectBoss={(id) => setLabBossId(id)}
             onPlayTransformSfx={onPlayTransformSfx}
+            muted={muted}
+            masterVolume={masterVolume}
+            musicVolume={musicVolume}
+            sfxVolume={sfxVolume}
+            reducedFlashing={reducedFlashing}
+            onToggleMute={onToggleMute}
+            onChangeVolumes={onChangeVolumes}
+            onToggleReducedFlashing={onToggleReducedFlashing}
+            onNextTrack={onNextTrack}
+            onExitToGallery={() => setLabOpen(false)}
           />
         ) : inspectedEntry ? (
           <div className="flex-1 overflow-y-auto px-6 py-7">

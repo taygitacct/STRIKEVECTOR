@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Ban, Check, Crown, RotateCcw, Shield, Swords, Trophy, Users } from 'lucide-react';
+import { Ban, Check, Crown, RotateCcw, Shield, Swords, Trophy, Users } from 'lucide-react';
 import type { AudioEngine } from '../game/audio';
 import type { FighterAction } from '../game/types';
 import { RigCache, drawRigToCanvas } from '../rendering/canvas2dRigAdapter';
@@ -24,11 +24,29 @@ import {
   type DraftTeamSide,
 } from '../game/draftArenaLogic';
 
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+  runScaledSubsteps,
+} from '../game/modeShellChrome';
 
 interface DraftArenaShellProps {
   audio: AudioEngine | null;
+  muted?: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
   reducedFlashing?: boolean;
+  onToggleMute?: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExit: () => void;
   demoMode?: boolean;
 }
@@ -98,11 +116,25 @@ const GRAVITY = 1720;
 
 export function DraftArenaShell({
   audio,
+  muted = false,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
   reducedFlashing = false,
+  onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExit,
   demoMode = false,
 }: DraftArenaShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmRef = useRef(exitConfirmOpen);
+  exitConfirmRef.current = exitConfirmOpen;
   const [format, setFormat] = useState<DraftArenaFormat>('1v1');
   const [localTwoPlayer, setLocalTwoPlayer] = useState(false);
   const [phase, setPhase] = useState<DraftPhase>('setup');
@@ -120,14 +152,29 @@ export function DraftArenaShell({
   const audioRef = useRef(audio);
   const cpuEnabledRef = useRef(cpuEnabled);
   cpuEnabledRef.current = cpuEnabled;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   audioRef.current = audio;
   const reducedRef = useRef(reducedFlashing);
   reducedRef.current = reducedFlashing;
 
+  const isDraftActive = phase === 'ban' || phase === 'pick' || phase === 'fight';
+  const clock = useGameClockControl({
+    modeId: 'draft_arena',
+    paused,
+    isRunActive: isDraftActive,
+    demoMode,
+    onAutoPause: () => setPaused(true),
+  });
+  const speedRef = clock.speedRef;
+
   const currentStep = getCurrentDraftStep(board);
   const rankBadge = getRankBadgeForRating(records.rating);
+  const isRunActive = phase !== 'setup' && phase !== 'match_over';
 
   const startDraft = (nextFormat = format) => {
+    setPaused(false);
+    setExitConfirmOpen(false);
     setFormat(nextFormat);
     setBoard(createInitialDraftBoard());
     setBlueWins(0);
@@ -150,7 +197,7 @@ export function DraftArenaShell({
 
   // Auto-advance round/match overlays when CPU Auto-Play is active
   useEffect(() => {
-    if (!cpuEnabled) return;
+    if (!cpuEnabled || paused) return;
     if (phase === 'round_over') {
       const timer = window.setTimeout(() => {
         setRoundNumber((r) => r + 1);
@@ -164,11 +211,11 @@ export function DraftArenaShell({
       }, 2000);
       return () => window.clearTimeout(timer);
     }
-  }, [cpuEnabled, phase, format]);
+  }, [cpuEnabled, paused, phase, format]);
 
   // Auto-run CPU draft turns when Red is AI controlled (or both sides in CPU Auto-Play)
   useEffect(() => {
-    if (phase !== 'ban' && phase !== 'pick') return;
+    if (paused || (phase !== 'ban' && phase !== 'pick')) return;
     const step = getCurrentDraftStep(board);
     if (!step) {
       setPhase('fight');
@@ -188,9 +235,9 @@ export function DraftArenaShell({
       setBoard(next);
       const upcoming = getCurrentDraftStep(next);
       setPhase(upcoming ? upcoming.phase : 'fight');
-    }, cpuEnabled ? 360 : 520);
+    }, Math.max(180, Math.round((cpuEnabled ? 360 : 520) / clock.speed)));
     return () => window.clearTimeout(timer);
-  }, [board, cpuEnabled, localTwoPlayer, phase]);
+  }, [board, cpuEnabled, localTwoPlayer, paused, phase, clock.speed]);
 
   const handleSelectPerk = (perkId: DraftPerkId) => {
     const step = getCurrentDraftStep(board);
@@ -204,18 +251,44 @@ export function DraftArenaShell({
     setPhase(upcoming ? upcoming.phase : 'fight');
   };
 
-  // Escape exits cleanly
+  // Mirror body dataset state
+  useEffect(() => {
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: isRunActive && paused,
+        isGameOver: phase === 'match_over',
+        isRunActive,
+      }),
+    );
+  }, [isRunActive, paused, phase]);
+
+  useEffect(() => {
+    return () => applyBodyGameState('title');
+  }, []);
+
+  // Escape peels nested confirm -> pause/resume -> exit cleanly
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onExit();
+        const active = phaseRef.current !== 'setup' && phaseRef.current !== 'match_over';
+        const action = resolveModeEscapeAction({
+          hasNestedOverlay: false,
+          exitConfirmOpen: exitConfirmRef.current,
+          paused: pausedRef.current,
+          isRunActive: active,
+          demoMode,
+        });
+        if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+        else if (action === 'resume') setPaused(false);
+        else if (action === 'pause') setPaused(true);
+        else onExit();
       }
     };
     window.addEventListener('keydown', onKey, { capture: true });
     return () => window.removeEventListener('keydown', onKey, { capture: true });
-  }, [onExit]);
+  }, [demoMode, onExit]);
 
   // Imperative live Canvas 2D fight simulation
   useEffect(() => {
@@ -347,6 +420,7 @@ export function DraftArenaShell({
     let lastTs = performance.now();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (pausedRef.current) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -483,13 +557,15 @@ export function DraftArenaShell({
     };
 
     const tick = (ts: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
 
-      if (hitstop > 0) {
-        hitstop -= dt;
-      } else {
-        roundTimer = Math.max(0, roundTimer - dt);
+      const stepArena = (dt: number) => {
+        if (ended) return;
+        if (hitstop > 0) {
+          hitstop -= dt;
+        } else {
+          roundTimer = Math.max(0, roundTimer - dt);
 
         for (const f of fighters) {
           if (!f.alive) continue;
@@ -613,12 +689,21 @@ export function DraftArenaShell({
           finishRound('red');
           return;
         }
-        if (roundTimer <= 0) {
-          const bluePct = blueAlive.reduce((s, f) => s + f.hp / f.maxHp, 0);
-          const redPct = redAlive.reduce((s, f) => s + f.hp / f.maxHp, 0);
-          finishRound(bluePct >= redPct ? 'blue' : 'red');
-          return;
+          if (roundTimer <= 0) {
+            const bluePct = blueAlive.reduce((s, f) => s + f.hp / f.maxHp, 0);
+            const redPct = redAlive.reduce((s, f) => s + f.hp / f.maxHp, 0);
+            finishRound(bluePct >= redPct ? 'blue' : 'red');
+            return;
+          }
         }
+      };
+
+      let steppedDt = 0;
+      if (pausedRef.current) {
+        keys.clear();
+      } else {
+        steppedDt = runScaledSubsteps(rawDt, speedRef.current, 0.025, stepArena);
+        if (ended) return;
       }
 
       // Draw frame
@@ -703,7 +788,7 @@ export function DraftArenaShell({
           runPhase: performance.now() * 0.012,
           vy: f.vy,
           time: performance.now() * 0.001 + (isBlue ? 0 : 0.7),
-          dt,
+          dt: steppedDt,
           appearance: {
             ...fRig.appearance,
             reducedFlashing: reducedRef.current,
@@ -792,66 +877,51 @@ export function DraftArenaShell({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-50 bg-[#070b14] text-slate-100 flex flex-col overflow-hidden"
     >
-      {/* Top Bar */}
-      <header className="shrink-0 h-14 px-4 sm:px-6 border-b border-slate-800/90 bg-slate-950/90 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-semibold cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Exit
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold tracking-wide text-white truncate">
-              RANKED DRAFT ARENA · BEST OF 3
-            </h1>
-          </div>
-        </div>
-
-        {/* Bo3 Pips & Rank */}
-        <div className="flex items-center gap-4 shrink-0">
-          <div className="hidden sm:flex items-center gap-2 text-xs font-bold">
-            <span className="text-sky-400">BLUE</span>
-            <div className="flex gap-1">
-              {[0, 1].map((i) => (
-                <span
-                  key={`b${i}`}
-                  className={`w-3 h-3 rounded-full border ${
-                    i < blueWins ? 'bg-sky-400 border-sky-200' : 'bg-slate-800 border-slate-600'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-slate-500 px-1">R{roundNumber}</span>
-            <div className="flex gap-1">
-              {[0, 1].map((i) => (
-                <span
-                  key={`r${i}`}
-                  className={`w-3 h-3 rounded-full border ${
-                    i < redWins ? 'bg-rose-400 border-rose-200' : 'bg-slate-800 border-slate-600'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-rose-400">RED</span>
-          </div>
-          <CpuAutoPlayToggle
-            enabled={cpuEnabled}
-            onToggle={setCpuEnabled}
-            compact
-            disabled={demoMode}
-          />
-          <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 text-xs">
+      {/* Shared Switch-Glass Top Bar */}
+      <ModeShellHeader
+        modeTitle="Draft Arena"
+        phaseLabel={
+          phase === 'setup'
+            ? 'Best of 3'
+            : `Bo3 · R${roundNumber} (${blueWins}–${redWins})`
+        }
+        demoMode={demoMode}
+        paused={paused}
+        canPause={isRunActive}
+        onExit={() => {
+          if (isRunActive && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          onExit();
+        }}
+        onTogglePause={() => {
+          setExitConfirmOpen(false);
+          setPaused((v) => !v);
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={cpuEnabled}
+        onToggleCpuAutoPlay={setCpuEnabled}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute ?? (() => {})}
+        onChangeVolumes={onChangeVolumes}
+        extraRightSlot={
+          <div className="hidden sm:flex items-center gap-1.5 font-mono-num text-[11px] text-slate-300 px-1">
             <Trophy className="w-3.5 h-3.5" style={{ color: rankBadge.colorHex }} />
-            <span className="font-bold" style={{ color: rankBadge.colorHex }}>
+            <span className="font-semibold" style={{ color: rankBadge.colorHex }}>
               {rankBadge.label}
             </span>
-            <span className="font-mono text-slate-300">{records.rating}</span>
+            <span>{records.rating}</span>
           </div>
-        </div>
-      </header>
+        }
+      />
 
       {/* Main Content */}
       <main className="flex-1 overflow-auto p-4 sm:p-6 flex flex-col items-center justify-center">
@@ -1112,6 +1182,40 @@ export function DraftArenaShell({
           </div>
         )}
       </main>
+
+      <ModePauseOverlay
+        open={isRunActive && paused}
+        modeTitle="Draft Arena"
+        phaseLabel={`Bo3 · R${roundNumber} (${blueWins}–${redWins})`}
+        isRunActive={isRunActive}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => {
+          setExitConfirmOpen(false);
+          setPaused(false);
+        }}
+        onRestart={() => startDraft(format)}
+        restartLabel="New Draft"
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          onExit();
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute ?? (() => {})}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

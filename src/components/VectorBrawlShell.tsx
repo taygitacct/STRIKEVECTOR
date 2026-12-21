@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Crown,
   Gamepad2,
   Play,
@@ -9,8 +8,6 @@ import {
   Sparkles,
   Swords,
   Trophy,
-  Volume2,
-  VolumeX,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +17,16 @@ import { renderBrawlScene } from '../game/brawlRender';
 import { FIGHTER_COLORS } from '../game/colors';
 import { getActiveGamepadProfile, loadGamepadProfiles } from '../lib/gamepadProfiles';
 import { FixedTimestepAccumulator } from '../sim/simClock';
-import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
+import { useCpuAutoPlay } from './CpuAutoPlayToggle';
+import type { AudioVolumesPatch } from './VolumeControlButton';
+import { ModeShellHeader } from './ModeShellHeader';
+import { ModePauseOverlay } from './ModePauseOverlay';
+import { useGameClockControl } from '../hooks/useGameClockControl';
+import {
+  applyBodyGameState,
+  resolveBodyGameState,
+  resolveModeEscapeAction,
+} from '../game/modeShellChrome';
 import {
   BRAWL_ARCHETYPE_LIST,
   BRAWL_ARCHETYPES,
@@ -46,7 +52,14 @@ import {
 interface VectorBrawlShellProps {
   audio: AudioEngine | null;
   muted: boolean;
+  masterVolume?: number;
+  musicVolume?: number;
+  sfxVolume?: number;
+  reducedFlashing?: boolean;
   onToggleMute: () => void;
+  onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  onToggleReducedFlashing?: () => void;
+  onNextTrack?: () => void;
   onExitToMenu: () => void;
   demoMode?: boolean;
 }
@@ -82,11 +95,20 @@ function percentColor(pct: number): string {
 export function VectorBrawlShell({
   audio,
   muted,
+  masterVolume,
+  musicVolume,
+  sfxVolume,
+  reducedFlashing = false,
   onToggleMute,
+  onChangeVolumes,
+  onToggleReducedFlashing,
+  onNextTrack,
   onExitToMenu,
   demoMode = false,
 }: VectorBrawlShellProps) {
   const [cpuEnabled, setCpuEnabled] = useCpuAutoPlay(demoMode);
+  const [paused, setPaused] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [config, setConfig] = useState<BrawlMatchConfig>(() => createDefaultBrawlConfig());
   const [phase, setPhase] = useState<ShellPhase>('setup');
   const [records, setRecords] = useState<BrawlRecords>(() => loadBrawlRecords());
@@ -106,7 +128,9 @@ export function VectorBrawlShell({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 1280, h: 720 });
   const simRef = useRef<BrawlState | null>(null);
-  const simClockRef = useRef<FixedTimestepAccumulator>(new FixedTimestepAccumulator({ fixedDt: 1 / 60 }));
+  const simClockRef = useRef<FixedTimestepAccumulator>(
+    new FixedTimestepAccumulator({ fixedDt: 1 / 60, maxFrameDt: 0.12, maxStepsPerFrame: 8 }),
+  );
   const keysRef = useRef<Set<string>>(new Set());
   const queuedRef = useRef<Record<number, Partial<Record<'jump' | 'light' | 'heavy' | 'special' | 'dodge', boolean>>>>({
     0: {},
@@ -123,7 +147,25 @@ export function VectorBrawlShell({
   bossSkinMapRef.current = bossSkinMap;
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const exitConfirmRef = useRef(exitConfirmOpen);
+  exitConfirmRef.current = exitConfirmOpen;
+  const showControlsRef = useRef(showControls);
+  showControlsRef.current = showControls;
   const savedMatchRef = useRef(false);
+
+  const clock = useGameClockControl({
+    modeId: 'vector_brawl',
+    paused,
+    isRunActive: phase === 'playing',
+    demoMode,
+    onAutoPause: () => {
+      keysRef.current.clear();
+      simClockRef.current.reset();
+      setPaused(true);
+    },
+  });
 
   const activeCount = useMemo(
     () => config.slots.filter((s) => s.kind !== 'off').length,
@@ -156,11 +198,17 @@ export function VectorBrawlShell({
   }, []);
 
   useEffect(() => {
-    document.body.dataset.state = phase === 'playing' ? 'playing' : 'title';
+    applyBodyGameState(
+      resolveBodyGameState({
+        paused: phase === 'playing' && paused,
+        isGameOver: phase === 'results',
+        isRunActive: phase === 'playing',
+      }),
+    );
     return () => {
-      document.body.dataset.state = 'title';
+      applyBodyGameState('title');
     };
-  }, [phase]);
+  }, [phase, paused]);
 
   useEffect(() => {
     if (!audio) return;
@@ -182,6 +230,8 @@ export function VectorBrawlShell({
       const targetCfg = overrideCfg ?? config;
       if (targetCfg.slots.filter((s) => s.kind !== 'off').length < 2) return;
       savedMatchRef.current = false;
+      setPaused(false);
+      setExitConfirmOpen(false);
       const st = createBrawlState(targetCfg);
       simRef.current = st;
       simClockRef.current.reset();
@@ -277,14 +327,28 @@ export function VectorBrawlShell({
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
+        e.preventDefault();
         if (phaseRef.current === 'playing') {
-          setPhase('setup');
+          const action = resolveModeEscapeAction({
+            hasNestedOverlay: showControlsRef.current,
+            exitConfirmOpen: exitConfirmRef.current,
+            paused: pausedRef.current,
+            isRunActive: true,
+            demoMode,
+          });
+          if (action === 'close_nested') setShowControls(false);
+          else if (action === 'cancel_exit_confirm') setExitConfirmOpen(false);
+          else if (action === 'resume') setPaused(false);
+          else if (action === 'pause') setPaused(true);
+          else onExitToMenu();
+        } else if (showControlsRef.current) {
+          setShowControls(false);
         } else {
           onExitToMenu();
         }
         return;
       }
-      if (phaseRef.current !== 'playing') return;
+      if (phaseRef.current !== 'playing' || pausedRef.current) return;
       const gameKeys = new Set([
         'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyR', 'ShiftLeft', 'Space',
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyJ', 'KeyK', 'KeyL', 'Comma', 'Period', 'Slash', 'Semicolon', 'ShiftRight',
@@ -314,7 +378,7 @@ export function VectorBrawlShell({
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
     };
-  }, [onExitToMenu]);
+  }, [demoMode, onExitToMenu]);
 
   // Responsive canvas observer.
   useEffect(() => {
@@ -413,73 +477,75 @@ export function VectorBrawlShell({
     };
 
     const frame = (ts: number) => {
-      const rawDt = Math.min(0.08, Math.max(0, (ts - lastTs) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
       lastTs = ts;
       const st = simRef.current;
       const canvas = canvasRef.current;
       if (st && canvas) {
-        const clock = simClockRef.current;
-        const steps = clock.step(rawDt);
+        const clockObj = simClockRef.current;
         const a = audioRef.current;
+        if (!pausedRef.current) {
+          const steps = clockObj.step(rawDt * clock.speedRef.current);
 
-        for (let stepIdx = 0; stepIdx < steps; stepIdx++) {
-          stepBrawlState(st, readInputs(), clock.fixedDt);
+          for (let stepIdx = 0; stepIdx < steps; stepIdx++) {
+            stepBrawlState(st, readInputs(), clockObj.fixedDt);
 
-          if (a && !mutedRef.current && st.events.length > 0) {
-            for (const ev of st.events) {
-              if (ev === 'hit') a.playImpact(false, false);
-              else if (ev === 'heavy_hit') a.playImpact(true, false);
-              else if (ev === 'spike') a.playImpact(true, true);
-              else if (ev === 'jump') a.playJump(false);
-              else if (ev === 'double_jump') a.playJump(true);
-              else if (ev === 'dodge') a.playDash();
-              else if (ev === 'special') a.playSpecial();
-              else if (ev === 'shield_block') a.playShieldDeflect();
-              else if (ev === 'shield_break') a.playParry();
-              else if (ev === 'prop_hit') a.playImpact(false, false);
-              else if (ev === 'prop_break') a.playImpact(true, false);
-              else if (ev === 'barrel_explode') a.playImpact(true, true);
-              else if (ev === 'pickup_collect') a.playPickup('dmg');
-              else if (ev === 'ko') a.playWaveTransition(true);
-              else if (ev === 'go') a.playWaveTransition(false);
-              else if (ev === 'finish') a.playSymphonicVictory();
+            if (a && !mutedRef.current && st.events.length > 0) {
+              for (const ev of st.events) {
+                if (ev === 'hit') a.playImpact(false, false);
+                else if (ev === 'heavy_hit') a.playImpact(true, false);
+                else if (ev === 'spike') a.playImpact(true, true);
+                else if (ev === 'jump') a.playJump(false);
+                else if (ev === 'double_jump') a.playJump(true);
+                else if (ev === 'dodge') a.playDash();
+                else if (ev === 'special') a.playSpecial();
+                else if (ev === 'shield_block') a.playShieldDeflect();
+                else if (ev === 'shield_break') a.playParry();
+                else if (ev === 'prop_hit') a.playImpact(false, false);
+                else if (ev === 'prop_break') a.playImpact(true, false);
+                else if (ev === 'barrel_explode') a.playImpact(true, true);
+                else if (ev === 'pickup_collect') a.playPickup('dmg');
+                else if (ev === 'ko') a.playWaveTransition(true);
+                else if (ev === 'go') a.playWaveTransition(false);
+                else if (ev === 'finish') a.playSymphonicVictory();
+              }
             }
           }
-        }
 
-        // Dynamic tension stem when any fighter is on final stock at high percent.
-        if (a && st.phase === 'playing') {
-          const tense = st.fighters.some((f) => !f.eliminated && f.stocks === 1 && f.percent >= 80);
-          a.setAudioStemState(tense ? 'tension' : 'combat');
-        }
+          // Dynamic tension stem when any fighter is on final stock at high percent.
+          if (a && st.phase === 'playing') {
+            const tense = st.fighters.some((f) => !f.eliminated && f.stocks === 1 && f.percent >= 80);
+            a.setAudioStemState(tense ? 'tension' : 'combat');
+          }
 
-        // Save match records once finished.
-        if (st.phase === 'finished' && !savedMatchRef.current) {
-          savedMatchRef.current = true;
-          const p1 = st.fighters.find((f) => f.slot === 0);
-          const prevRec = loadBrawlRecords();
-          const nextRec: BrawlRecords = {
-            matchesPlayed: prevRec.matchesPlayed + 1,
-            p1Wins: prevRec.p1Wins + (st.winnerSlot === 0 ? 1 : 0),
-            totalKos: prevRec.totalKos + (p1?.kos ?? 0),
-            totalSpikes: prevRec.totalSpikes + (p1?.spikes ?? 0),
-            highestDamageDealt: Math.max(prevRec.highestDamageDealt, p1?.damageDealt ?? 0),
-          };
-          saveBrawlRecords(nextRec);
-          setRecords(nextRec);
-          setWinnerSlot(st.winnerSlot);
-          setHudFighters(buildHudSnap(st));
-          setTimeout(() => {
-            if (phaseRef.current === 'playing') setPhase('results');
-          }, 1250);
-        }
+          // Save match records once finished.
+          if (st.phase === 'finished' && !savedMatchRef.current) {
+            savedMatchRef.current = true;
+            const p1 = st.fighters.find((f) => f.slot === 0);
+            const prevRec = loadBrawlRecords();
+            const nextRec: BrawlRecords = {
+              matchesPlayed: prevRec.matchesPlayed + 1,
+              p1Wins: prevRec.p1Wins + (st.winnerSlot === 0 ? 1 : 0),
+              totalKos: prevRec.totalKos + (p1?.kos ?? 0),
+              totalSpikes: prevRec.totalSpikes + (p1?.spikes ?? 0),
+              highestDamageDealt: Math.max(prevRec.highestDamageDealt, p1?.damageDealt ?? 0),
+            };
+            saveBrawlRecords(nextRec);
+            setRecords(nextRec);
+            setWinnerSlot(st.winnerSlot);
+            setHudFighters(buildHudSnap(st));
+            setTimeout(() => {
+              if (phaseRef.current === 'playing') setPhase('results');
+            }, 1250);
+          }
 
-        // Throttled HUD sync.
-        hudTick += rawDt;
-        if (hudTick >= 0.06) {
-          hudTick = 0;
-          setTimeRemaining(st.timeRemaining);
-          setHudFighters(buildHudSnap(st));
+          // Throttled HUD sync.
+          hudTick += rawDt;
+          if (hudTick >= 0.06) {
+            hudTick = 0;
+            setTimeRemaining(st.timeRemaining);
+            setHudFighters(buildHudSnap(st));
+          }
         }
 
         // Render scaled 1920x1080 Smash arena with parallax, props, destructibles, articulated animations & boss skins.
@@ -512,71 +578,63 @@ export function VectorBrawlShell({
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#060912] text-slate-100 select-none overflow-hidden">
-      {/* Top Bar */}
-      <header className="h-14 shrink-0 px-4 border-b border-slate-800/90 bg-slate-950/90 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={phase === 'playing' ? () => setPhase('setup') : onExitToMenu}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-slate-500 bg-slate-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            {phase === 'playing' ? 'Setup' : 'Menu'}
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-sm font-black tracking-wide uppercase flex items-center gap-2">
-              <Zap className="w-4 h-4 text-sky-400" />
-              Vector Brawl
-            </h1>
-            <p className="text-[11px] text-slate-400 truncate">
-              1–4P Stock Fighter · Percent Knockback · Ring-Outs & Spikes
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {phase === 'playing' && timeRemaining > 0 && (
-            <span className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-amber-300">
-              {Math.floor(timeRemaining / 60)}:{String(Math.ceil(timeRemaining % 60)).padStart(2, '0')}
-            </span>
-          )}
-          <CpuAutoPlayToggle
-            enabled={demoMode ? true : config.slots[0].kind === 'cpu'}
-            onToggle={handleToggleCpuAutoPlay}
-            compact
-            disabled={demoMode}
-            label="P1 CPU"
-          />
+      {/* Shared Switch-Glass Top Bar */}
+      <ModeShellHeader
+        modeTitle="Vector Brawl"
+        phaseLabel={
+          phase === 'playing' && timeRemaining > 0
+            ? `${Math.floor(timeRemaining / 60)}:${String(Math.ceil(timeRemaining % 60)).padStart(2, '0')}`
+            : phase === 'setup'
+              ? `${activeCount}P Stock Fighter`
+              : 'Results'
+        }
+        exitLabel={phase === 'playing' ? 'Setup' : 'Menu'}
+        demoMode={demoMode}
+        paused={paused}
+        canPause={phase === 'playing'}
+        onExit={() => {
+          if (phase === 'playing' && !demoMode) {
+            setPaused(true);
+            setExitConfirmOpen(true);
+            return;
+          }
+          setPaused(false);
+          if (phase === 'playing' && !demoMode) setPhase('setup');
+          else onExitToMenu();
+        }}
+        onTogglePause={() => {
+          setExitConfirmOpen(false);
+          setPaused((v) => !v);
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onSpeedClick={clock.cycleSpeed}
+        cpuAutoPlay={demoMode ? true : config.slots[0].kind === 'cpu'}
+        onToggleCpuAutoPlay={handleToggleCpuAutoPlay}
+        cpuDisabled={demoMode}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onOpenHelp={() => setShowControls((v) => !v)}
+        helpLabel="Controls (Keyboard & Gamepad)"
+        extraRightSlot={
           <button
             type="button"
             onClick={() => setCalmShake((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+            className={`hidden sm:inline-flex h-9 items-center rounded-lg border px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
               calmShake
                 ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
-                : 'border-slate-700 hover:border-slate-500 bg-slate-900 text-slate-300'
+                : 'border-slate-700/90 hover:border-slate-500 bg-slate-900/90 text-slate-300'
             }`}
             title="Toggle camera shake intensity"
           >
-            {calmShake ? 'Shake: Off' : 'Shake: On'}
+            {calmShake ? 'Shake Off' : 'Shake On'}
           </button>
-          <button
-            type="button"
-            onClick={() => setShowControls((v) => !v)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-sky-500/70 bg-slate-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Gamepad2 className="w-3.5 h-3.5 text-sky-400" />
-            Controls
-          </button>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="p-2 rounded-lg border border-slate-700 hover:border-slate-500 bg-slate-900 cursor-pointer"
-            title={muted ? 'Unmute' : 'Mute'}
-          >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
-          </button>
-        </div>
-      </header>
+        }
+      />
 
       {/* Controls popover */}
       {showControls && (
@@ -1010,6 +1068,43 @@ export function VectorBrawlShell({
           </div>
         </div>
       )}
+
+      <ModePauseOverlay
+        open={phase === 'playing' && paused}
+        modeTitle="Vector Brawl"
+        phaseLabel={`${activeCount}P Stock Fighter`}
+        isRunActive={phase === 'playing'}
+        pauseReason={clock.pauseReason}
+        demoMode={demoMode}
+        exitLabel="Setup"
+        exitConfirmOpen={exitConfirmOpen}
+        onExitConfirmChange={setExitConfirmOpen}
+        onResume={() => {
+          setExitConfirmOpen(false);
+          simClockRef.current.reset();
+          setPaused(false);
+        }}
+        onRestart={() => startMatch()}
+        restartLabel="Rematch"
+        onExit={() => {
+          setPaused(false);
+          setExitConfirmOpen(false);
+          if (demoMode) onExitToMenu();
+          else setPhase('setup');
+        }}
+        speedValue={clock.speed}
+        speedSupport={clock.speedSupport}
+        onChangeSpeed={clock.setSpeed}
+        muted={muted}
+        masterVolume={masterVolume}
+        musicVolume={musicVolume}
+        sfxVolume={sfxVolume}
+        onToggleMute={onToggleMute}
+        onChangeVolumes={onChangeVolumes}
+        onNextTrack={onNextTrack}
+        reducedFlashing={reducedFlashing}
+        onToggleReducedFlashing={onToggleReducedFlashing}
+      />
     </div>
   );
 }

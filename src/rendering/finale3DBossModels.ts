@@ -24,6 +24,11 @@ import {
   buildHadesRig,
   buildMuzanRig,
 } from './finale3DBossModelsBatch2';
+import {
+  buildDioRig,
+  buildMahoragaRig,
+  buildUlquiorraRig,
+} from './finale3DBossModelsBatch3';
 
 export interface ProceduralBossRig {
   id: Finale3DBossId;
@@ -950,5 +955,11 @@ export function createProceduralFinale3DBoss(id: Finale3DBossId): ProceduralBoss
       return buildHadesRig(disposeObject3DTree);
     case 'kny_boss_muzan':
       return buildMuzanRig(disposeObject3DTree);
+    case 'jjk_boss_mahoraga':
+      return buildMahoragaRig(disposeObject3DTree);
+    case 'bl_boss_ulquiorra':
+      return buildUlquiorraRig(disposeObject3DTree);
+    case 'jojo_boss_dio':
+      return buildDioRig(disposeObject3DTree);
   }
 }

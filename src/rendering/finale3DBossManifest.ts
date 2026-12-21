@@ -12,7 +12,10 @@ export type Finale3DBossId =
   | 'db_boss_frieza'
   | 'sg_boss_eggman'
   | 'hd_boss_hades'
-  | 'kny_boss_muzan';
+  | 'kny_boss_muzan'
+  | 'jjk_boss_mahoraga'
+  | 'bl_boss_ulquiorra'
+  | 'jojo_boss_dio';
 
 export const FINALE_3D_STANDARD_CLIPS = [
   'idle',
@@ -287,6 +290,54 @@ export const FINALE_3D_BOSS_SPECS: Readonly<Record<Finale3DBossId, Finale3DBossS
     emissiveHex: 0xb91c1c,
     requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
     anchorNodes: ['BloodTorso', 'PaleCrown', 'WhipCluster'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
+  jjk_boss_mahoraga: {
+    id: 'jjk_boss_mahoraga',
+    label: 'Mahoraga (Eight-Handled)',
+    matchBossIds: ['jjk_boss_mahoraga', 'mahoraga'],
+    matchNameTokens: ['mahoraga'],
+    modelPath: './assets/models/jjk_boss_mahoraga.glb',
+    baseWorldHeight: 124,
+    yOffsetUnits: 0,
+    keyColorHex: 0xf8fafc,
+    rimColorHex: 0xfacc15,
+    emissiveHex: 0xeab308,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['MahoragaTorso', 'DharmaWheel', 'SwordOfExtermination'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
+  bl_boss_ulquiorra: {
+    id: 'bl_boss_ulquiorra',
+    label: 'Ulquiorra Cifer (Segunda Etapa)',
+    matchBossIds: ['bl_boss_ulquiorra', 'ulquiorra'],
+    matchNameTokens: ['ulquiorra'],
+    modelPath: './assets/models/bl_boss_ulquiorra.glb',
+    baseWorldHeight: 120,
+    yOffsetUnits: 12,
+    keyColorHex: 0xe2e8f0,
+    rimColorHex: 0x22c55e,
+    emissiveHex: 0x10b981,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['UlquiorraTorso', 'LanzaDelRelampago', 'UlquiorraFloatPivot'],
+    maxTriangles: 26_000,
+    maxFileSizeBytes: 3_200_000,
+  },
+  jojo_boss_dio: {
+    id: 'jojo_boss_dio',
+    label: 'DIO (The World)',
+    matchBossIds: ['jojo_boss_dio'],
+    matchNameTokens: ['dio_the_world', 'za_warudo'],
+    modelPath: './assets/models/jojo_boss_dio.glb',
+    baseWorldHeight: 120,
+    yOffsetUnits: 0,
+    keyColorHex: 0xfef08a,
+    rimColorHex: 0x10b981,
+    emissiveHex: 0xeab308,
+    requiredClips: ['idle', 'windup', 'attack', 'slam', 'hitstun', 'stagger'],
+    anchorNodes: ['DioForeground', 'TheWorldStand', 'TimeStopClockHalo'],
     maxTriangles: 26_000,
     maxFileSizeBytes: 3_200_000,
   },

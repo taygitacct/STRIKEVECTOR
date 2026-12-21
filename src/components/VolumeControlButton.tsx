@@ -121,18 +121,28 @@ export function VolumeControlButton({
 
   const mainLabel = label ?? (muted ? 'Muted' : 'Audio');
 
+  const isPill = buttonClassName.includes('rounded-full');
+  const leftRadius = hasMixer
+    ? isPill
+      ? 'rounded-l-full'
+      : 'rounded-l-lg'
+    : isPill
+      ? 'rounded-full'
+      : 'rounded-lg';
+  const rightRadius = isPill ? 'rounded-r-full' : 'rounded-r-lg';
+
   return (
     <div ref={rootRef} className={`relative inline-flex items-stretch shrink-0 ${className}`}>
       <div
-        className={`inline-flex items-stretch rounded-lg border border-slate-700 bg-slate-900/95 text-slate-200 overflow-hidden transition-colors hover:border-slate-500 ${buttonClassName}`}
+        className={`inline-flex items-stretch rounded-lg border border-slate-700 bg-slate-900/95 text-slate-200 overflow-visible transition-colors hover:border-slate-500 ${buttonClassName}`}
       >
         <button
           type="button"
           onClick={onToggleMute}
           aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
           title={muted ? 'Unmute Audio' : 'Mute Audio'}
-          className={`inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-800/80 transition-colors ${
-            compact ? 'h-full w-9 px-0' : 'h-full px-2.5 text-xs font-semibold whitespace-nowrap'
+          className={`inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-800/80 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 focus-visible:z-10 ${leftRadius} ${
+            compact ? 'h-full w-10 px-0' : 'h-full px-3 text-xs font-semibold whitespace-nowrap'
           }`}
         >
           <Icon className={`w-4 h-4 shrink-0 ${iconTone}`} />
@@ -146,12 +156,12 @@ export function VolumeControlButton({
             aria-label="Open Volume Controls"
             aria-expanded={open}
             title="Volume Mixer"
-            className={`inline-flex items-center justify-center w-5 border-l border-slate-700/80 cursor-pointer hover:bg-slate-800/90 text-slate-400 hover:text-slate-100 transition-colors ${
-              open ? 'bg-slate-800 text-sky-300' : ''
-            }`}
+            className={`inline-flex items-center justify-center border-l border-slate-700/80 cursor-pointer hover:bg-slate-800/90 text-slate-300 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 focus-visible:z-10 ${rightRadius} ${
+              compact ? 'h-full w-9' : 'h-full w-8'
+            } ${open ? 'bg-slate-800 text-sky-300' : ''}`}
           >
             <ChevronDown
-              className={`w-3 h-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+              className={`${compact ? 'w-4 h-4' : 'w-3.5 h-3.5'} transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
             />
           </button>
         )}

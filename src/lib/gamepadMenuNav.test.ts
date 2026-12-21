@@ -108,6 +108,43 @@ test('pickSpatialFocusCandidate navigates a 2x2 grid and wraps cleanly', () => {
   assert.equal(pickSpatialFocusCandidate(grid, 'tr', 'right'), 'tl');
 });
 
+test('pickSpatialFocusCandidate locks left/right navigation strictly to the same row', () => {
+  const layout: FocusableRect[] = [
+    { id: 'card0', left: 0, top: 100, right: 200, bottom: 260 },
+    { id: 'card1', left: 220, top: 104, right: 420, bottom: 264 },
+    { id: 'dock_closer_dx', left: 210, top: 280, right: 260, bottom: 330 },
+    { id: 'lone_top', left: 0, top: 0, right: 160, bottom: 40 },
+  ];
+
+  // Must pick card1 instead of closer dock item on a lower row
+  assert.equal(pickSpatialFocusCandidate(layout, 'card0', 'right'), 'card1');
+  // Must wrap within the same row (card1 -> card0), never jump down to dock or up to lone_top
+  assert.equal(pickSpatialFocusCandidate(layout, 'card1', 'right'), 'card0');
+  assert.equal(pickSpatialFocusCandidate(layout, 'card0', 'left'), 'card1');
+  // Lone element on its own row stays put on left/right
+  assert.equal(pickSpatialFocusCandidate(layout, 'lone_top', 'right'), 'lone_top');
+  assert.equal(pickSpatialFocusCandidate(layout, 'lone_top', 'left'), 'lone_top');
+});
+
+test('pickSpatialFocusCandidate skips same-row siblings on up/down even with -translate-y-1 offset', () => {
+  const layout: FocusableRect[] = [
+    // Focused card shifted up by 4px (-translate-y-1) relative to its sibling
+    { id: 'card0_focused', left: 48, top: 376, right: 308, bottom: 646 },
+    { id: 'card1_sibling', left: 324, top: 380, right: 584, bottom: 650 },
+    { id: 'dock0', left: 200, top: 680, right: 260, bottom: 740 },
+    { id: 'play_now', left: 48, top: 280, right: 210, bottom: 336 },
+  ];
+
+  // Down from focused card must go straight to dock0, never sideways to card1_sibling
+  assert.equal(pickSpatialFocusCandidate(layout, 'card0_focused', 'down'), 'dock0');
+  // Up from focused card must go straight to play_now
+  assert.equal(pickSpatialFocusCandidate(layout, 'card0_focused', 'up'), 'play_now');
+  // Up from unfocused card1_sibling must never step sideways to card0_focused
+  assert.equal(pickSpatialFocusCandidate(layout, 'card1_sibling', 'up'), 'play_now');
+  // Down from dock0 wraps to play_now (different row), never sideways
+  assert.equal(pickSpatialFocusCandidate(layout, 'dock0', 'down'), 'play_now');
+});
+
 test('cycleSelectOptionIndex wraps smoothly in both directions', () => {
   assert.equal(cycleSelectOptionIndex(0, 3, -1), 2);
   assert.equal(cycleSelectOptionIndex(2, 3, 1), 0);
