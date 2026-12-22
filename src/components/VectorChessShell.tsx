@@ -1561,6 +1561,8 @@ export function VectorChessShell({
       {/* How to Play Guide Modal */}
       {showHowToPlay && (
         <div
+          data-sv-menu-overlay="true"
+          data-gamepad-autofocus="true"
           className="fixed inset-0 z-50 bg-[#04070f]/80 flex items-center justify-center p-4"
           onClick={() => setShowHowToPlay(false)}
         >
@@ -1699,8 +1701,9 @@ export function VectorChessShell({
               </span>
               <button
                 type="button"
+                data-gamepad-initial="true"
                 onClick={() => setShowHowToPlay(false)}
-                className="h-9 px-5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black uppercase tracking-wide cursor-pointer"
+                className="sv-btn-bevel h-9 px-5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black uppercase tracking-wide cursor-pointer"
               >
                 Got It!
               </button>

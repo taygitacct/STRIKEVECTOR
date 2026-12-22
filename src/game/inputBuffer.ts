@@ -206,3 +206,48 @@ export const SIDESCROLL_INPUT_BUFFER_SEC = {
   attack: 0.15,
 } as const;
 
+/** Timed input buffer durations (seconds) for LATENT DRIFT (`LatentDriftShell`). */
+export const LATENT_DRIFT_BUFFER_SEC = {
+  jump: 0.16,
+  strike: 0.18,
+  pulse: 0.18,
+  dash: 0.16,
+} as const;
+
+export interface LatentDriftBufferedQueue {
+  jump: number;
+  strike: number;
+  pulse: number;
+  dash: number;
+}
+
+export function createLatentDriftBufferedQueue(): LatentDriftBufferedQueue {
+  return {
+    jump: 0,
+    strike: 0,
+    pulse: 0,
+    dash: 0,
+  };
+}
+
+export function resetLatentDriftBufferedQueue(q: LatentDriftBufferedQueue): void {
+  q.jump = 0;
+  q.strike = 0;
+  q.pulse = 0;
+  q.dash = 0;
+}
+
+export function decayLatentDriftBufferedQueue(
+  q: LatentDriftBufferedQueue,
+  dt: number,
+  locked: boolean,
+  frozen: boolean,
+): void {
+  if (frozen || dt <= 0) return;
+  q.jump = decayInputTimer(q.jump, dt, locked);
+  q.strike = decayInputTimer(q.strike, dt, locked);
+  q.pulse = decayInputTimer(q.pulse, dt, locked);
+  q.dash = decayInputTimer(q.dash, dt, locked);
+}
+
+

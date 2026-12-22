@@ -15,6 +15,7 @@ import {
   Sparkles,
   Swords,
   Users,
+  Waves,
   Zap,
 } from 'lucide-react';
 import type { ModeCatalogEntry, ModeIconKey } from '../game/modeCatalog';
@@ -62,6 +63,8 @@ export function ModeGlyph({
       return <Shield className={className} style={style} />;
     case 'compass':
       return <Compass className={className} style={style} />;
+    case 'waves':
+      return <Waves className={className} style={style} />;
     case 'layers':
     default:
       return <Layers className={className} style={style} />;
@@ -114,7 +117,7 @@ export function ModeArtSlot({
             alt=""
             referrerPolicy="no-referrer"
             onError={handleImgError}
-            className={`h-full w-full object-cover opacity-58 ${matte ? '' : 'sv-hero-fade-in'}`}
+            className={`h-full w-full object-cover opacity-44 ${matte ? '' : 'sv-hero-fade-in'}`}
           />
         )}
 
@@ -133,6 +136,7 @@ export function ModeArtSlot({
             }`}
           >
             <div
+              data-sv-hero-preview="true"
               className="relative hidden sm:flex h-[27%] sm:h-[29%] lg:h-[31%] min-h-[156px] max-h-[260px] aspect-[16/9] items-center justify-center rounded-2xl border-2 border-dashed opacity-95 transition-colors duration-500"
               style={{
                 borderColor: `${mode.accentHex}66`,
@@ -188,7 +192,7 @@ export function ModeArtSlot({
               ? { backgroundImage: 'linear-gradient(90deg, rgba(11,13,18,0.88) 0%, rgba(11,13,18,0.62) 55%, rgba(11,13,18,0.28) 100%)' }
               : {
                   backgroundImage:
-                    'linear-gradient(90deg, rgba(8,10,16,0.88) 0%, rgba(8,10,16,0.52) 48%, rgba(8,10,16,0.12) 100%)',
+                    'linear-gradient(90deg, rgba(8,10,16,0.9) 0%, rgba(8,10,16,0.56) 48%, rgba(8,10,16,0.16) 100%)',
                 }
           }
         />
@@ -199,10 +203,61 @@ export function ModeArtSlot({
               ? { backgroundImage: 'linear-gradient(0deg, rgba(11,13,18,0.92) 0%, transparent 52%, rgba(11,13,18,0.52) 100%)' }
               : {
                   backgroundImage:
-                    'linear-gradient(0deg, rgba(8,10,16,0.9) 0%, rgba(8,10,16,0.14) 48%, rgba(8,10,16,0.48) 100%)',
+                    'linear-gradient(0deg, rgba(8,10,16,0.92) 0%, rgba(8,10,16,0.18) 48%, rgba(8,10,16,0.5) 100%)',
                 }
           }
         />
+
+        {/* Crisp full-art 16:9 showcase frame in the upper right when hero PNG is present */}
+        {!failed && (
+          <div
+            key={`frame-${mode.id}`}
+            className={`absolute inset-0 flex items-start justify-end pt-[68px] sm:pt-[76px] lg:pt-[84px] pr-[4%] md:pr-[6%] ${
+              matte ? '' : 'sv-hero-fade-in'
+            }`}
+          >
+            <div
+              data-sv-hero-preview="true"
+              className="relative hidden sm:block h-[27%] sm:h-[29%] lg:h-[31%] min-h-[156px] max-h-[260px] aspect-[16/9] overflow-hidden rounded-2xl border-2 bg-[#070b14]"
+              style={{
+                borderColor: `${mode.accentHex}99`,
+                boxShadow: matte
+                  ? '0 20px 36px -14px rgba(0,0,0,0.85)'
+                  : `0 24px 52px -12px rgba(0,0,0,0.88), 0 0 32px -6px ${mode.accentHex}55`,
+              }}
+            >
+              <img
+                src={src}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+              {/* Centered mode name overlay */}
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/34 px-4">
+                <span className="font-display text-center text-lg sm:text-xl lg:text-2xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.92)]">
+                  {mode.title}
+                </span>
+              </div>
+              {/* Subtle corner brackets echoing the blueprint frame */}
+              <span
+                className="pointer-events-none absolute left-2 top-2 h-4 w-4 border-l-2 border-t-2"
+                style={{ borderColor: `${mode.accentHex}dd` }}
+              />
+              <span
+                className="pointer-events-none absolute right-2 top-2 h-4 w-4 border-r-2 border-t-2"
+                style={{ borderColor: `${mode.accentHex}dd` }}
+              />
+              <span
+                className="pointer-events-none absolute bottom-2 left-2 h-4 w-4 border-b-2 border-l-2"
+                style={{ borderColor: `${mode.accentHex}dd` }}
+              />
+              <span
+                className="pointer-events-none absolute bottom-2 right-2 h-4 w-4 border-b-2 border-r-2"
+                style={{ borderColor: `${mode.accentHex}dd` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }

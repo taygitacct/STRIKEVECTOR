@@ -11,7 +11,8 @@ export type MusicVoiceProfile =
   | 'one_piece_brass'
   | 'dragon_ball_rock'
   | 'matrix_acid'
-  | 'vampire_baroque';
+  | 'vampire_baroque'
+  | 'latent_glass';
 
 export type ArpStyle =
   | 'music_box'
@@ -23,6 +24,7 @@ export type ArpStyle =
   | 'bell'
   | 'fast_chip'
   | 'psg_square'
+  | 'glass_harp'
   | 'none';
 
 export interface MusicArrangementFields {
@@ -1955,4 +1957,5 @@ export const VOICE_PROFILE_BY_MODE: Record<string, MusicVoiceProfile> = {
   bleach: 'dragon_ball_rock',
   arcane: 'cyberpunk_synth',
   doom: 'xbox_soundstorm',
+  latent_drift: 'latent_glass',
 };

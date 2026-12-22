@@ -75,7 +75,8 @@ export type DemoTargetMode =
   | 'core_south_park'
   | 'draft_arena'
   | 'vectormon_pvp'
-  | 'vectormon';
+  | 'vectormon'
+  | 'latent_drift';
 
 export interface DemoSegmentDef {
   id: DemoTargetMode;
@@ -164,6 +165,12 @@ export const DEMO_PLAYLIST: DemoSegmentDef[] = [
     id: 'vectormon',
     label: 'Vectormon RPG',
     subtitle: 'Overworld Roam & Battles',
+    durationSec: 85,
+  },
+  {
+    id: 'latent_drift',
+    label: 'Latent Drift',
+    subtitle: 'Superposition & Harmonic Polygons',
     durationSec: 85,
   },
 ];

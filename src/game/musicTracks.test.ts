@@ -44,6 +44,7 @@ const VALID_PROFILES = new Set<MusicVoiceProfile>([
   'dragon_ball_rock',
   'matrix_acid',
   'vampire_baroque',
+  'latent_glass',
 ]);
 
 test('every track in THEMED_MUSIC_BANKS has valid metadata, voiceProfile, and multi-bar arrangement', () => {
@@ -235,9 +236,39 @@ test('vectormon soundtrack includes Main Theme, Boss Battle Theme, and 100 uniqu
   }
 });
 
-test('musicCatalog indexes all 240 tracks across 27 banks and wraps cleanly in both directions', () => {
-  assert.equal(MUSIC_BANK_META.length, 27);
-  assert.equal(ALL_MUSIC_CATALOG.length, 240);
+test('latent_drift soundtrack includes 5 original 8-bar AI-native tracks with latent_glass profile', () => {
+  const ldBank = THEMED_MUSIC_BANKS.latent_drift;
+  assert.equal(ldBank.length, 5);
+  assert.equal(VOICE_PROFILE_BY_MODE.latent_drift, 'latent_glass');
+
+  const expectedIds = [
+    'ld_quiet_embeddings',
+    'ld_attention_heads',
+    'ld_temperature_bloom',
+    'ld_margin_notes',
+    'ld_unfinished_sentence',
+  ];
+  assert.deepEqual(
+    ldBank.map((t) => t.id),
+    expectedIds,
+  );
+
+  for (const t of ldBank) {
+    assert.equal(t.theme, 'latent_drift');
+    assert.equal(t.voiceProfile, 'latent_glass');
+    assert.equal(t.arpStyle, 'glass_harp');
+    assert.equal(t.melodyNotes?.length, 128, `${t.id}: expected 128-step melody`);
+    assert.equal(t.counterNotes?.length, 128, `${t.id}: expected 128-step counter-melody`);
+    assert.equal(t.bassNotes?.length, 128, `${t.id}: expected 128-step bassline`);
+    assert.equal(t.chordVoicings?.length, 8, `${t.id}: expected 8-bar chordVoicings`);
+    assert.equal(t.rootProgression?.length, 8, `${t.id}: expected 8-bar rootProgression`);
+    assert.equal(t.drumPattern?.length, 16, `${t.id}: expected 16-step drumPattern`);
+  }
+});
+
+test('musicCatalog indexes all 245 tracks across 28 banks and wraps cleanly in both directions', () => {
+  assert.equal(MUSIC_BANK_META.length, 28);
+  assert.equal(ALL_MUSIC_CATALOG.length, 245);
 
   const metaIds = new Set(MUSIC_BANK_META.map((m) => m.id));
   for (const key of Object.keys(THEMED_MUSIC_BANKS)) {

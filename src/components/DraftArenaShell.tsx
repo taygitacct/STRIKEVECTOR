@@ -874,8 +874,13 @@ export function DraftArenaShell({
 
   return (
     <div
-      data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 bg-[#070b14] text-slate-100 flex flex-col overflow-hidden"
+      style={{
+        '--sv-hero-accent':
+          phase === 'ban' ? '#fb7185' : phase === 'pick' ? '#38bdf8' : '#10b981',
+        '--sv-hero-accent-2': '#6366f1',
+        '--sv-hero-base': '#070b14',
+      } as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-50 bg-[#070b14] text-slate-100 flex flex-col overflow-hidden"
     >
       {/* Shared Switch-Glass Top Bar */}
       <ModeShellHeader
@@ -928,7 +933,11 @@ export function DraftArenaShell({
       {/* Main Content */}
       <main className="flex-1 overflow-auto p-4 sm:p-6 flex flex-col items-center justify-center">
         {phase === 'setup' && (
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900/90 p-6 space-y-6">
+          <div
+            data-sv-menu-overlay="true"
+            data-gamepad-autofocus="true"
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border border-emerald-400/35 p-6 space-y-6"
+          >
             <div className="space-y-1">
               <h2 className="text-2xl font-black text-white">Pre-Round Perk Ban/Pick Arena</h2>
               <p className="text-sm text-slate-300">
@@ -992,8 +1001,9 @@ export function DraftArenaShell({
               </span>
               <button
                 type="button"
+                data-gamepad-initial="true"
                 onClick={() => startDraft(format)}
-                className="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                className="sv-btn-bevel px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
               >
                 Start Draft ({format.toUpperCase()})
               </button>
@@ -1001,103 +1011,160 @@ export function DraftArenaShell({
           </div>
         )}
 
-        {(phase === 'ban' || phase === 'pick') && (
-          <div className="w-full max-w-5xl space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 rounded-xl border border-slate-800 bg-slate-900/90">
-              <div className="flex items-center gap-3">
-                {currentStep?.phase === 'ban' ? (
-                  <Ban className="w-5 h-5 text-rose-400" />
-                ) : (
-                  <Shield className="w-5 h-5 text-sky-400" />
-                )}
-                <div>
-                  <div className="text-sm font-black tracking-wide text-white">
-                    {currentStep?.label ?? 'FINALIZING...'}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {currentStep?.side === 'red' && !localTwoPlayer
-                      ? 'Opponent selecting...'
-                      : currentStep?.phase === 'ban'
-                        ? 'Choose 1 perk to remove from both teams.'
-                        : 'Draft 1 perk to empower your fighter for this Bo3 match.'}
-                  </div>
-                </div>
-              </div>
-              <div className="text-xs font-mono text-slate-300">
-                STEP {Math.min(6, board.stepIndex + 1)} / 6
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {DRAFT_PERK_POOL.map((perk) => {
-                const banned = board.banned.includes(perk.id);
-                const bluePicked = board.bluePicks.includes(perk.id);
-                const redPicked = board.redPicks.includes(perk.id);
-                const unavailable = isPerkUnavailable(board, perk.id);
-                const disabled =
-                  unavailable || (currentStep?.side === 'red' && !localTwoPlayer);
-
-                return (
-                  <button
-                    key={perk.id}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => handleSelectPerk(perk.id)}
-                    className={`text-left p-4 rounded-xl border transition-colors flex flex-col gap-2 ${
-                      banned
-                        ? 'border-rose-900/80 bg-rose-950/30 opacity-50 cursor-not-allowed'
-                        : bluePicked
-                          ? 'border-sky-400 bg-sky-500/15 cursor-default'
-                          : redPicked
-                            ? 'border-rose-400 bg-rose-500/15 cursor-default'
-                            : disabled
-                              ? 'border-slate-800 bg-slate-900/60 opacity-70 cursor-wait'
-                              : 'border-slate-700 bg-slate-900/90 hover:border-white cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-extrabold text-white">{perk.name}</span>
-                      {banned && <span className="text-[10px] font-black text-rose-400">BANNED</span>}
-                      {bluePicked && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-sky-300">
-                          <Check className="w-3 h-3" /> BLUE
-                        </span>
-                      )}
-                      {redPicked && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-rose-300">
-                          <Check className="w-3 h-3" /> RED
-                        </span>
-                      )}
+        {(phase === 'ban' || phase === 'pick') && (() => {
+          const firstEnabledPerkId =
+            DRAFT_PERK_POOL.find(
+              (perk) =>
+                !isPerkUnavailable(board, perk.id) &&
+                !(currentStep?.side === 'red' && !localTwoPlayer),
+            )?.id ?? null;
+          const phaseAccent = currentStep?.phase === 'ban' ? '#fb7185' : '#38bdf8';
+          return (
+            <div
+              data-sv-menu-overlay="true"
+              data-gamepad-autofocus="true"
+              className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-5xl rounded-2xl border overflow-hidden"
+              style={{
+                borderColor: `${phaseAccent}4d`,
+                boxShadow: `0 26px 64px -20px rgba(0,0,0,0.9), 0 0 44px -22px ${phaseAccent}55`,
+              }}
+            >
+              <div
+                className="h-0.5 w-full"
+                style={{
+                  backgroundImage: `linear-gradient(90deg, transparent 0%, ${phaseAccent} 50%, transparent 100%)`,
+                }}
+                aria-hidden="true"
+              />
+              <div className="p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border border-slate-700/70 bg-slate-950/55">
+                  <div className="flex items-center gap-3">
+                    {currentStep?.phase === 'ban' ? (
+                      <Ban className="w-5 h-5 text-rose-400" />
+                    ) : (
+                      <Shield className="w-5 h-5 text-sky-400" />
+                    )}
+                    <div>
+                      <div className="text-sm font-black tracking-wide text-white">
+                        {currentStep?.label ?? 'FINALIZING...'}
+                      </div>
+                      <div className="text-xs text-slate-300">
+                        {currentStep?.side === 'red' && !localTwoPlayer
+                          ? 'Opponent selecting...'
+                          : currentStep?.phase === 'ban'
+                            ? 'Choose 1 perk to remove from both teams.'
+                            : 'Draft 1 perk to empower your fighter for this Bo3 match.'}
+                      </div>
                     </div>
-                    <div className="text-[11px] font-mono font-bold" style={{ color: perk.accentHex }}>
-                      {perk.tag}
-                    </div>
-                    <p className="text-xs text-slate-300">{perk.description}</p>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                  <div className="text-xs font-mono-num font-bold text-slate-200 px-2.5 py-1 rounded-full border border-slate-700/80 bg-slate-900/80 self-start sm:self-auto">
+                    STEP {Math.min(6, board.stepIndex + 1)} / 6
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl border border-sky-900/60 bg-sky-950/20">
-                <div className="font-bold text-sky-300 mb-1">BLUE DRAFT</div>
-                <div className="flex flex-wrap gap-2 text-slate-200">
-                  {board.bluePicks.length === 0
-                    ? '—'
-                    : board.bluePicks.map((id) => getDraftPerkById(id).name).join(' · ')}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {DRAFT_PERK_POOL.map((perk) => {
+                    const banned = board.banned.includes(perk.id);
+                    const bluePicked = board.bluePicks.includes(perk.id);
+                    const redPicked = board.redPicks.includes(perk.id);
+                    const unavailable = isPerkUnavailable(board, perk.id);
+                    const disabled =
+                      unavailable || (currentStep?.side === 'red' && !localTwoPlayer);
+
+                    return (
+                      <button
+                        key={perk.id}
+                        type="button"
+                        disabled={disabled}
+                        data-gamepad-initial={perk.id === firstEnabledPerkId ? 'true' : undefined}
+                        onClick={() => handleSelectPerk(perk.id)}
+                        style={
+                          !banned && !bluePicked && !redPicked && !disabled
+                            ? {
+                                borderColor: `${perk.accentHex}66`,
+                                backgroundColor: 'rgba(10, 14, 24, 0.84)',
+                                backgroundImage: `linear-gradient(155deg, ${perk.accentHex}1a 0%, rgba(10, 14, 24, 0.9) 62%)`,
+                              }
+                            : undefined
+                        }
+                        className={`sv-btn-bevel text-left p-4 rounded-xl border transition-[transform,border-color,box-shadow,background-color] duration-200 flex flex-col gap-2 ${
+                          banned
+                            ? 'border-rose-900/80 bg-rose-950/30 opacity-50 cursor-not-allowed'
+                            : bluePicked
+                              ? 'border-sky-400 bg-sky-500/18 cursor-default'
+                              : redPicked
+                                ? 'border-rose-400 bg-rose-500/18 cursor-default'
+                                : disabled
+                                  ? 'border-slate-800 bg-slate-900/60 opacity-70 cursor-wait'
+                                  : 'hover:-translate-y-0.5 cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-extrabold text-white">{perk.name}</span>
+                          {banned && <span className="text-[10px] font-black text-rose-400">BANNED</span>}
+                          {bluePicked && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-sky-300">
+                              <Check className="w-3 h-3" /> BLUE
+                            </span>
+                          )}
+                          {redPicked && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-rose-300">
+                              <Check className="w-3 h-3" /> RED
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono-num font-bold" style={{ color: perk.accentHex }}>
+                          {perk.tag}
+                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed">{perk.description}</p>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-              <div className="p-3 rounded-xl border border-rose-900/60 bg-rose-950/20">
-                <div className="font-bold text-rose-300 mb-1">RED DRAFT</div>
-                <div className="flex flex-wrap gap-2 text-slate-200">
-                  {board.redPicks.length === 0
-                    ? '—'
-                    : board.redPicks.map((id) => getDraftPerkById(id).name).join(' · ')}
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl border border-sky-500/35 bg-sky-950/25">
+                    <div className="font-bold text-sky-300 mb-1">BLUE DRAFT</div>
+                    <div className="flex flex-wrap gap-2 text-slate-200">
+                      {board.bluePicks.length === 0
+                        ? '—'
+                        : board.bluePicks.map((id) => getDraftPerkById(id).name).join(' · ')}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl border border-rose-500/35 bg-rose-950/25">
+                    <div className="font-bold text-rose-300 mb-1">RED DRAFT</div>
+                    <div className="flex flex-wrap gap-2 text-slate-200">
+                      {board.redPicks.length === 0
+                        ? '—'
+                        : board.redPicks.map((id) => getDraftPerkById(id).name).join(' · ')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-t border-slate-800/75 pt-3 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      D-Pad
+                    </span>
+                    <span>Browse</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      A
+                    </span>
+                    <span>{currentStep?.phase === 'ban' ? 'Ban Perk' : 'Pick Perk'}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      Start
+                    </span>
+                    <span>Pause</span>
+                  </span>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {(phase === 'fight' || phase === 'round_over' || phase === 'match_over') && (
           <div className="w-full max-w-5xl space-y-3">
@@ -1125,20 +1192,25 @@ export function DraftArenaShell({
               />
 
               {phase === 'round_over' && (
-                <div className="absolute inset-0 bg-slate-950/75 flex flex-col items-center justify-center gap-4">
+                <div
+                  data-sv-menu-overlay="true"
+                  data-gamepad-autofocus="true"
+                  className="absolute inset-0 bg-[#050812]/72 backdrop-blur-xs flex flex-col items-center justify-center gap-4"
+                >
                   <div className="text-3xl font-black tracking-wide text-white">
                     {roundWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} TAKES ROUND {roundNumber}!
                   </div>
-                  <div className="text-sm font-mono text-slate-300">
+                  <div className="text-sm font-mono-num text-slate-300">
                     SERIES: BLUE {blueWins} — {redWins} RED
                   </div>
                   <button
                     type="button"
+                    data-gamepad-initial="true"
                     onClick={() => {
                       setRoundNumber((r) => r + 1);
                       setPhase('fight');
                     }}
-                    className="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                    className="sv-btn-bevel px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
                   >
                     Next Round
                   </button>
@@ -1146,14 +1218,18 @@ export function DraftArenaShell({
               )}
 
               {phase === 'match_over' && (
-                <div className="absolute inset-0 bg-slate-950/85 flex flex-col items-center justify-center gap-4">
+                <div
+                  data-sv-menu-overlay="true"
+                  data-gamepad-autofocus="true"
+                  className="absolute inset-0 bg-[#050812]/80 backdrop-blur-xs flex flex-col items-center justify-center gap-4"
+                >
                   <Crown className="w-10 h-10 text-amber-400" />
                   <div className="text-4xl font-black text-white">
                     {matchWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} WINS {blueWins}–{redWins}!
                   </div>
                   {!localTwoPlayer && (
                     <div
-                      className={`text-sm font-mono font-bold ${
+                      className={`text-sm font-mono-num font-bold ${
                         lastEloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
@@ -1164,8 +1240,9 @@ export function DraftArenaShell({
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
+                      data-gamepad-initial="true"
                       onClick={() => startDraft(format)}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                      className="sv-btn-bevel inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4" />
                       New Draft
@@ -1173,7 +1250,7 @@ export function DraftArenaShell({
                     <button
                       type="button"
                       onClick={onExit}
-                      className="px-5 py-2.5 rounded-xl border border-slate-600 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm cursor-pointer"
+                      className="sv-btn-bevel px-5 py-2.5 rounded-xl border border-slate-600 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm cursor-pointer"
                     >
                       Back to Menu
                     </button>

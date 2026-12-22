@@ -579,6 +579,16 @@ export function ModeGalleryModal({
           >
             {tabs.map((tab) => {
               const isSelected = filter === tab.id;
+              const tabAccent =
+                tab.id === 'arcade'
+                  ? '#818cf8'
+                  : tab.id === 'special'
+                    ? '#f472b6'
+                    : tab.id === 'themed'
+                      ? '#fbbf24'
+                      : tab.id === 'core'
+                        ? '#38bdf8'
+                        : activeAccentHex;
               return (
                 <button
                   key={tab.id}
@@ -588,25 +598,40 @@ export function ModeGalleryModal({
                     setPage(1);
                     setCursorIndex(0);
                   }}
-                  className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                  style={
+                    isSelected && !isHighlightMatte
+                      ? {
+                          backgroundImage: `linear-gradient(90deg, ${tabAccent}24 0%, rgba(15, 23, 42, 0.88) 72%)`,
+                          borderColor: `${tabAccent}48`,
+                        }
+                      : undefined
+                  }
+                  className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 md:py-3.5 text-left transition-[background-color,border-color,color] duration-300 cursor-pointer whitespace-nowrap ${
                     isSelected
-                      ? 'bg-slate-900/95 text-white'
-                      : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                      ? 'border-slate-700/80 bg-slate-900/90 text-white'
+                      : 'border-transparent text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
                   }`}
                 >
                   {isSelected && (
                     <span
                       aria-hidden="true"
                       className="hidden md:block absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full transition-colors duration-300"
-                      style={{ backgroundColor: activeAccentHex }}
+                      style={{ backgroundColor: tabAccent }}
                     />
                   )}
-                  <span className="min-w-0 md:pl-1">
-                    <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
-                      {tab.label}
-                    </span>
-                    <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
-                      {tab.subtitle}
+                  <span className="flex min-w-0 items-center gap-2 md:pl-1">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full transition-opacity duration-300"
+                      style={{ backgroundColor: tabAccent, opacity: isSelected ? 1 : 0.6 }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs sm:text-sm font-bold leading-tight truncate">
+                        {tab.label}
+                      </span>
+                      <span className="hidden md:block mt-0.5 text-[11px] font-normal text-slate-400 truncate">
+                        {tab.subtitle}
+                      </span>
                     </span>
                   </span>
                   <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">
@@ -680,12 +705,15 @@ export function ModeGalleryModal({
                                   ? '0 14px 28px -14px rgba(0,0,0,0.8)'
                                   : `0 18px 34px -14px ${cardAccent}70, 0 0 0 1px ${cardAccent}45`,
                                 backgroundColor: isCardMatte ? '#1b2433' : 'rgba(13, 16, 23, 0.88)',
+                                backgroundImage: isCardMatte
+                                  ? undefined
+                                  : `linear-gradient(155deg, ${cardAccent}1a 0%, rgba(13, 16, 23, 0.9) 56%)`,
                               }
                             : isFocused
                               ? { borderColor: `${cardAccent}80` }
                               : undefined
                         }
-                        className={`group flex flex-col rounded-xl border bg-[#0d1017]/82 backdrop-blur-xs p-3 transition-all duration-200 ${
+                        className={`group flex flex-col rounded-xl border bg-[#0d1017]/82 backdrop-blur-xs p-3 transition-[transform,border-color,box-shadow,background-color] duration-300 ${
                           isActive
                             ? '-translate-y-1'
                             : isFocused

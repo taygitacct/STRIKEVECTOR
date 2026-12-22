@@ -632,7 +632,8 @@ export class AudioEngine {
     if (
       (this.musicTheme === 'cyberpunk' ||
         this.musicTheme === 'dragon_ball' ||
-        this.musicTheme === 'south_park') &&
+        this.musicTheme === 'south_park' ||
+        this.musicTheme === 'latent_drift') &&
       !this.menuMusicLocked &&
       bank.length > 1
     ) {
@@ -1262,7 +1263,8 @@ export class AudioEngine {
       } else if (
         (this.musicTheme === 'cyberpunk' ||
           this.musicTheme === 'dragon_ball' ||
-          this.musicTheme === 'south_park') &&
+          this.musicTheme === 'south_park' ||
+          this.musicTheme === 'latent_drift') &&
         !this.bossThemeOverride &&
         !this.menuMusicLocked &&
         this.symphonicLoopCycles >= 2
@@ -1402,6 +1404,30 @@ export class AudioEngine {
           sg.connect(bus);
           str.start(now);
           str.stop(now + padDur + 0.04);
+        });
+      } else if (profile === 'latent_glass') {
+        // Luminous fractal-cathedral glass-harmonica triad with slow breathing filter swell
+        chord.slice(0, 4).forEach((freq, idx) => {
+          if (!this.ctx) return;
+          const pad = this.ctx.createOscillator();
+          pad.type = idx % 2 === 0 ? 'sine' : 'triangle';
+          pad.frequency.setValueAtTime(freq * (idx === 3 ? 1.0 : 0.5), now);
+          pad.detune.value = (idx - 1.5) * 6.5;
+          const pf = this.ctx.createBiquadFilter();
+          pf.type = 'lowpass';
+          pf.Q.value = 1.4;
+          pf.frequency.setValueAtTime(480, now);
+          pf.frequency.linearRampToValueAtTime(1680, now + Math.min(0.65, padDur * 0.42));
+          pf.frequency.exponentialRampToValueAtTime(620, now + padDur);
+          const pg = this.ctx.createGain();
+          pg.gain.setValueAtTime(0.001, now);
+          pg.gain.linearRampToValueAtTime(idx === 3 ? 0.018 : 0.032, now + 0.16);
+          pg.gain.exponentialRampToValueAtTime(0.001, now + padDur);
+          pad.connect(pf);
+          pf.connect(pg);
+          pg.connect(this.panNode(bus, (idx - 1.5) * 0.22));
+          pad.start(now);
+          pad.stop(now + padDur + 0.05);
         });
       }
     }
@@ -1544,6 +1570,22 @@ export class AudioEngine {
       harp.stop(now + stepSec * 1.3);
     } else if (arpStyle === 'sparkle') {
       this.playMusicBoxNote(bus, now, arpFreq * (stepInBar % 4 === 3 ? 2 : 1), stepSec * 1.45, 0.042 * arpDuck);
+    } else if (arpStyle === 'glass_harp' || profile === 'latent_glass') {
+      // Plucked quartz-harp FM shimmer alternating gently across stereo field
+      const pan = stepInBar % 2 === 0 ? -0.32 : 0.32;
+      const harpOut = this.panNode(bus, pan);
+      const octLift = stepInBar % 4 === 3 ? 2 : 1;
+      this.playFmVoice(
+        harpOut,
+        now,
+        Math.min(3200, arpFreq * octLift),
+        stepSec * 2.1,
+        3.0,
+        0.95,
+        0.18,
+        0.042 * arpDuck,
+        'sine',
+      );
     } else if (arpStyle !== 'none') {
       const arp = this.ctx.createOscillator();
       arp.type = profile === 'nes_2a03' || arpStyle === 'psg_square' ? 'square' : stepInBar % 2 === 0 ? 'sawtooth' : 'triangle';
@@ -1631,6 +1673,34 @@ export class AudioEngine {
         bg.connect(bus);
         tri.start(now);
         tri.stop(now + stepSec * 1.65);
+      } else if (profile === 'latent_glass') {
+        // Spacious sub-sine pulse with a gentle warm fifth triangle undertone
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(bassFreq, now);
+        const fifth = this.ctx.createOscillator();
+        fifth.type = 'triangle';
+        fifth.frequency.setValueAtTime(bassFreq * 1.498, now);
+        const fg = this.ctx.createGain();
+        fg.gain.setValueAtTime(0.038 * beatDuck * stem.bassGain, now);
+        fg.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 1.7);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(420, now);
+        lp.frequency.exponentialRampToValueAtTime(160, now + stepSec * 1.9);
+        const bg = this.ctx.createGain();
+        bg.gain.setValueAtTime(0.001, now);
+        bg.gain.linearRampToValueAtTime(0.185 * beatDuck * stem.bassGain, now + 0.014);
+        bg.gain.exponentialRampToValueAtTime(0.002, now + stepSec * 2.1);
+        sub.connect(bg);
+        fifth.connect(fg);
+        fg.connect(lp);
+        lp.connect(bg);
+        bg.connect(bus);
+        sub.start(now);
+        fifth.start(now);
+        sub.stop(now + stepSec * 2.2);
+        fifth.stop(now + stepSec * 2.2);
       } else {
         const bass = this.ctx.createOscillator();
         bass.type = track.bassWave;
@@ -1840,6 +1910,45 @@ export class AudioEngine {
         vib.start(now);
         lead.stop(now + dur + 0.04);
         vib.stop(now + dur + 0.04);
+      } else if (profile === 'latent_glass') {
+        // Singing liquid-glass dual oscillator lead + delicate octave air partial + gentle vibrato
+        const core = this.ctx.createOscillator();
+        core.type = 'triangle';
+        core.frequency.setValueAtTime(leadFreq, now);
+        const air = this.ctx.createOscillator();
+        air.type = 'sine';
+        air.frequency.setValueAtTime(Math.min(3400, leadFreq * 2.002), now);
+        const vib = this.ctx.createOscillator();
+        vib.frequency.value = 4.6;
+        const vg = this.ctx.createGain();
+        vg.gain.value = 8.5;
+        vib.connect(vg);
+        vg.connect(core.detune);
+        vg.connect(air.detune);
+        const airGain = this.ctx.createGain();
+        airGain.gain.setValueAtTime(0.001, now);
+        airGain.gain.linearRampToValueAtTime(0.32, now + 0.03);
+        airGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.9);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.Q.value = 1.8;
+        lp.frequency.setValueAtTime(2600, now);
+        lp.frequency.exponentialRampToValueAtTime(1180, now + dur);
+        const lg = this.ctx.createGain();
+        lg.gain.setValueAtTime(0.001, now);
+        lg.gain.linearRampToValueAtTime(0.088 * beatDuck * stem.leadGain, now + 0.022);
+        lg.gain.exponentialRampToValueAtTime(0.002, now + dur + 0.06);
+        core.connect(lp);
+        air.connect(airGain);
+        airGain.connect(lp);
+        lp.connect(lg);
+        lg.connect(bus);
+        core.start(now);
+        air.start(now);
+        vib.start(now);
+        core.stop(now + dur + 0.09);
+        air.stop(now + dur + 0.09);
+        vib.stop(now + dur + 0.09);
       } else {
         const lead = this.ctx.createOscillator();
         lead.type = profile === 'nes_2a03' ? 'square' : track.leadWave;
@@ -2007,6 +2116,15 @@ export class AudioEngine {
           // Sleigh-bell shimmer
           this.playMusicBoxNote(bus, now, 2637, 0.08, 0.026);
         }
+      } else if (profile === 'latent_glass') {
+        // Luminous quartz rim chime accent echoing the track chord root
+        this.playMusicBoxNote(
+          this.panNode(bus, stepInBar % 4 === 0 ? -0.35 : 0.35),
+          now,
+          Math.min(3400, (chord[2] ?? 880) * 2),
+          0.22,
+          0.036 * stem.accentGain,
+        );
       }
     }
   }

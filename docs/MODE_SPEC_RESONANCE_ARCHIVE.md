@@ -1,8 +1,8 @@
 # Mode Spec — **LATENT DRIFT: The Resonance Archive**
 **Working Mode ID:** `latent_drift`  
-**Status:** Concept / Saved Design Spec (Not Yet Built)  
-**Genre:** Kinetic Meaning-Weaver · Geometric Action-Synthesis Arena  
-**Target Shell:** Standalone Canvas 2D / PixiJS mode using STRIKEVECTOR's shared `ModeShellHeader`, `inputBuffer`, `reducedFlashing`, and dynamic stem audio pipeline.
+**Status:** v1 Implemented (Phases 1–4 Complete) · **v2.0 AI-Native Overhaul Planned (Section 8 below)**  
+**Genre:** Kinetic Meaning-Weaver · Fractal Embedding-Space Action-Synthesis  
+**Target Shell:** Standalone mode (`LatentDriftShell`) with WebGL2/Canvas 2D hybrid fractal backdrop, shared `ModeShellHeader`, `ModePauseOverlay`, `inputBuffer`, `reducedFlashing`, `menuColorSystem`, and harmonic Web Audio cues.
 
 ---
 
@@ -28,7 +28,7 @@ Each run spans **3 Movements** (*I. Premise*, *II. Counterpoint*, *III. Resoluti
 
 ---
 
-## 3. Signature Mechanics
+## 3. Signature Mechanics (v1 Baseline — Currently Live)
 
 ### 3.1 Superposition Echoes (*Observation as Combat*)
 Enemies spawn as overlapping, shimmering dual-silhouettes cycling between two archetypes (for example: *Lancer / Sniper*, *Bulwark / Blinker*, *Swarm / Prism*).
@@ -83,40 +83,207 @@ A towering geometric monolith composed of orbiting glyphs, ribbon arcs, and mirr
 ## 4. Controls & Feel
 Built directly on STRIKEVECTOR's upgraded `inputBuffer` pipeline (capture-phase listeners, `0.16–0.18s` lock-aware buffers, `0.10s` coyote time, hitstop-frozen buffering, `blur`/`visibilitychange` clearing, and editable/dialog guards):
 
-| Action | Keyboard | Feel Target |
+| Action | Keyboard (v1) | Feel Target |
 | :--- | :--- | :--- |
-| Move / Aim | `A/D` or `Arrows` | Snappy air control + crisp turnarounds |
-| Jump | `W` / `Space` / `Up` | Coyote time + variable jump height |
+| Move / Aim | `A/D` or `Arrows` | Snappy air control + crisp turnarounds *(v2 upgrades to 360° glide)* |
+| Jump | `W` / `Space` / `Up` | Coyote time + variable jump height *(v2 replaces with vertical vector thrust / resonance brake)* |
 | Strike / Collapse | `J` / `Z` / Left Click | Fast 3-hit weave that drops Anchor Nodes |
-| Observation Pulse / Parry | `K` / `F` / Right Click | Crisp parry window; splits superpositions |
-| Thread Dash | `Shift` / `C` | Short invuln dash; preserves Attention Thread |
+| Observation Pulse / Parry | `K` / `F` / Right Click | Crisp parry window; splits superpositions & samples rare branches |
+| Thread Dash | `Shift` / `C` | Short invuln dash; preserves Attention Thread & overrides branch trajectories |
 | Temperature Dial | `Q` (cooler) / `E` (hotter) | Instant, zero-latency shift with harmonic crossfade |
 | Pause / Help | `Esc` / `?` | Uses shared `ModeShellHeader` & `ModeControlsPopover` |
 
 ---
 
-## 5. Visual & Audio Direction
-- **Palette:** Deep observatory indigo (`#070a14`) base transitioning seamlessly with the **Temperature Dial**—never harsh neon soup:
-  - Cold: alabaster (`#e2e8f0`), frost cyan (`#67e8f9`), hairline blueprint grids.
-  - Warm: cobalt (`#38bdf8`), soft gold (`#fbbf24`), crisp vector silhouettes.
-  - Hot: twilight plum (`#3b0764` tint), coral-magenta (`#f472b6`), prism highlights.
-- **Harmonic Audio:** The soundtrack isn't a fixed loop—it is a **live harmonic bed**:
-  - Each active **Anchor Node** adds a note to a pentatonic/Lydian arpeggio.
-  - Closing a **Triangle / Quad / Star** resolves the tension into a lush major-9th / suspended chord burst.
-  - **Crystal** isolates clean sine/marimba plucks; **Fracture** layers shimmering detuned pads and crisp percussion ticks.
-- **Accessibility:** Full `reducedFlashing` support (softens Collapse pulses, suppresses camera shake, clamps background color drift to calm linear tints) and crisp geometric differentiation so Cold/Warm/Hot states are readable by *shape and motion*, not color alone.
+## 5. Visual & Audio Direction (v1 Baseline)
+- **Palette:** Deep observatory indigo (`#070a14`) base transitioning seamlessly with the **Temperature Dial**—never harsh neon soup.
+- **Harmonic Audio:** Live pentatonic/Lydian arpeggio bed + major-9th/suspended chord bursts on polygon closures.
+- **Accessibility:** Full `reducedFlashing` support (softens Collapse pulses, suppresses camera shake, clamps background color drift to calm linear tints) and shape/motion readability alongside color.
 
 ---
 
 ## 6. Compact 3-Word Axiom Persistence & Replayability
 At the end of every run (win or lose), players stamp a **3-Word Axiom** into a tiny local archive (e.g., `QUIET · LOOPS · MIRROR`) encoded as a deterministic seed string.
-- Re-entering an Axiom replays the exact initial superposition deck and Relic pool.
-- Future expansion could optionally let players keep a personal **Constellation Wall** of their favorite solved sentences in the Gallery.
+- Re-entering an Axiom replays the exact initial superposition deck, embedding quadrant seeds, and Relic pool.
 
 ---
 
-## 7. Implementation Blueprint (If Built Later)
-1. **Pure Simulation Module:** `src/game/latentDriftLogic.ts` (zero DOM/Pixi imports; deterministic seeded RNG, superposition collapse rules, polygon closure detection via segment/node matching, Temperature dial parameters, 12s Mirror Ghost ring buffer, boss adaptation generator) + `src/game/latentDriftLogic.test.ts`.
-2. **Renderer & Shell:** `src/components/LatentDriftShell.tsx` (Canvas 2D vector renderer with shared `ModeShellHeader`, `ModePauseOverlay`, `reducedFlashing`, `useGameClockControl`, and `inputBuffer`).
-3. **Gallery & Quick-Launch Integration:** Register `latent_drift` in `modeShellChrome`, `modeControlsData`, and `menuColorSystem` with a prism-indigo accent (`#818cf8`).
-4. **Audio Layer:** Extend `AudioEngine` with lightweight node-pluck and chord-resolve synth triggers scaled to Temperature `T`.
+## 7. v1 Implementation Blueprint (Completed)
+1. **Pure Simulation Module:** `src/game/latentDriftLogic.ts` + `src/game/latentDriftLogic.test.ts`.
+2. **Renderer & Shell:** `src/rendering/latentDriftVisuals.ts`, `src/rendering/latentDriftRenderer.ts`, `src/components/LatentDriftShell.tsx`.
+3. **Gallery & Quick-Launch Integration:** Registered in `modeCatalog`, `modeShellChrome`, `modeControlsData`, `saveBackup`, `cpuAutoPlay`, and `App.tsx` with Switch-glass styling (`#818cf8`).
+4. **Audio Layer:** Node-pluck and chord-resolve synth triggers scaled to Temperature `T`.
+
+---
+
+## 8. v2.0 Amendment — **The True AI-Native Overhaul**
+> **Playtest Diagnosis:** v1 proved the shell, audio, Switch-glass menus, and deterministic Axiom seeds, *but* moment-to-moment play still feels too close to a standard side-view StrikeVector wave arena (static floor, jump/strike/parry, stat relics).  
+> **v2.0 Goal:** Break away structurally, mechanically, and visually so within **0.5 seconds** of launching, players know they are playing something no human action template produces—**a game about perplexity, probability sampling, spatial embeddings, habit prediction, and living recursive geometry.**
+
+**Visual Inspiration Reference:** `public/assets/aistudio/Recording_2026-12-21_202237_e19b724b.mp4`  
+*(4-fold/8-fold recursive Mandelbox/KIFS cathedral tunnel folding endlessly toward a luminous square central aperture, etched with micro-circuit lattice reliefs and swept by shifting iridescent dual-tone chromatic tides.)*
+
+---
+
+### 8.1 Core Shift — The Embedding-Space Arena (Zero Static Floor)
+**Ditch the side-view floor (`LATENT_FLOOR_Y`) and gravity jump loop entirely.**
+The arena becomes a **floating 2D/2.5D Continuous Embedding Manifold** suspended inside the glowing aperture of the infinite fractal cathedral.
+
+- **Movement Grammar:** Smooth 360° vector gliding (`WASD` / `Arrows` / Left Stick) with subtle harmonic drag, instant directional turnaround snap, and a **Vector Dash** (`Shift` / `C` / `B`/`RB`) that bends around your active Attention Threads.
+- **No Gravity, No Floors, No Platform Camping:** Instead of vertical jumps, `Space` triggers a **Resonance Brake / Phase Anchor** (briefly pins your momentum, expands your observation ring, and curves nearby Attention Threads taut).
+- **Spatial Coordinates Are Physics & Rules:** Where you fight on the plane continuously interpolates the laws of motion, palette, audio filter, and enemy behavior—**no hard tile borders, smooth cosine blending across axes:**
+
+| Region | Embedding Axis | Accent Pair | Physical Law & Combat Effect | Enemy Expression |
+| :--- | :--- | :--- | :--- | :--- |
+| **North (`-Y`)** | **Crystal Basin** | `#67e8f9` / `#e2e8f0` | Crisp low-friction glide, wider parry window (`+0.05s`), razor-straight projectiles. | Sharp folded octahedrons; narrow, honest telegraph beams. |
+| **South (`+Y`)** | **Gravity Well** | `#f59e0b` / `#fb7185` | Heavier inertia, curved orbital trajectories, `+35%` knockback & wall-slam impact. | Dense ring-collapsed Mandelbox cores; pulsing shock rings. |
+| **East (`+X`)** | **Mirror Lattice** | `#a78bfa` / `#38bdf8` | Symmetrical ricochet field—Attention Threads, sparks, and deflected shots bounce off fractal ribs. | Multi-slab prism walls; split-angle echo volleys. |
+| **West (`-X`)** | **Void Damping** | `#34d399` / `#94a3b8` | Mild bullet-time dilation inside your radius (`0.82×` enemy speed), stealthier collapse angles. | Hollow porous lattice cages; phase-blinking flankers. |
+| **Center (`0, 0`)** | **The Aperture (Origin)** | Live harmonic tide | High-risk focal square directly over the tunnel's vanishing core: **`+0.6×` synthesis rate**, faster polygon resonance, 360° converging pressure. | Constructs fold toward maximum symmetry & emit harmonic flares. |
+
+- **Live Mid-Flight Morphing:** Knocking, pulling, or baiting an enemy from one quadrant into another **morphs its geometry, movement law, and attack deck in real time** via continuous blend weights `(wCrystal, wGravity, wMirror, wVoid)`—zero sprite pop-in! Pushing a tough Gravity Core north into Crystal literally unfolds its heavy armor into fragile glassy facets.
+- **Boundary Containment:** Reaching the outer rim of the manifold gently folds you onto the curved cathedral balustrade with a soft elastic rebound and radial ripple down the tunnel walls (never ugly black walls or cheap ring-out deaths).
+
+---
+
+### 8.2 Signature Upgrade 1 — **Perplexity Combat (Anti-Repeat / Mode Collapse)**
+Every classic action game rewards finding one optimal loop and repeating it forever. **LATENT DRIFT v2 rewards surprise.**
+
+- **Rolling Action N-Gram Tracker:** Maintain a pure-simulation ring buffer of the player's last **14 semantic tokens**, categorized cleanly:
+  - `STRIKE`, `DASH`, `PARRY`, `BRAKE`, `POLY_CLOSE`, `TEMP_UP`, `TEMP_DOWN`, `BRANCH_RIDE`, plus directional quadrant transitions (`Q_N`, `Q_S`, `Q_E`, `Q_W`).
+- **Live Entropy / Perplexity Score (`H ∈ [0, 1]`):** Computed every action from bigram/trigram repetition frequency—**zero latency, fully deterministic, unit-testable.**
+- **Mode Collapse State (`H < 0.28`):**
+  - Attacks visibly **shrink and desaturate** (`0.68×` damage), and the living fractal backdrop drains toward monochrome blueprint concrete.
+  - Harmonic audio subtly flattens/detunes toward a narrow monotonous drone.
+  - Enemies gain a **Habit Shield**: if you repeat the same 2- or 3-token macro (e.g., `DASH → STRIKE → DASH → STRIKE`), targeted constructs anticipate your strike angle and auto-deflect `40%` of the hit with a crisp `"COLLAPSE"` ripple glyph.
+- **Perplexity Crit (`H > 0.72` + Novel Bigram):**
+  - Executing a fresh transition you haven't used in the last 8 tokens (e.g., `TEMP_UP → PARRY → BRANCH_RIDE`) snaps into a **Perplexity Crit**: `1.65×` damage, wider Attention Thread pull, iridescent chromatic flare radiating from the central aperture, and a lush extended Lydian/Maj9 chord swell.
+- **Readability Without Clutter:** No spreadsheet text! Communicate Perplexity directly via a **diegetic ring around the player rig** (smooth, wide glowing prismatic ring = high surprise; tight, dim, stuttering dashed circle = Mode Collapse) plus a compact numeric/bar cue on the minimal HUD.
+
+---
+
+### 8.3 Signature Upgrade 2 — **Live Branch Sampling ("Choose the Enemy's Next Token")**
+Instead of a single red telegraph arrow, every windup exposes a **live branching probability distribution** drawn straight across the Embedding plane.
+
+- **2–3 Translucent Probability Ghost Paths:** While a fractal construct charges an action, it fans out 2–3 projected outcome paths labeled subtly by stroke weight, opacity, pulse speed, and tiny compact percentage pips (e.g., **`62%` / `26%` / `12%`**):
+  - **Primary Branch (Top-P / Most Likely):** Bold, sharp-edged solid vector ray (e.g., direct lunge or sweeping laser).
+  - **Secondary Branch:** Medium-weight glowing dashed arc (e.g., blink flank or radial burst).
+  - **Tail / Rare Branch ("Temperature Surprise"):** Thin shimmering iridescent dotted thread (e.g., **misfire into nearby ally**, **overheat self-stagger**, **split into 2 fragile prism shards**, or **drop a Resonance Charge**).
+- **Coupled Directly to Temperature (`Q` / `E`):**
+  - **Crystal (`T = 0.0–0.35`):** Distribution sharpens (`~88% / 10% / 2%`). Combat feels like clean theorem-proving—you know with near certainty what fires next.
+  - **Flow (`T = 0.40–0.85`):** Balanced multi-branching (`~58% / 28% / 14%`). Ideal for intentional branch-riding.
+  - **Fracture (`T = 0.90–1.50`):** Flat high-entropy sampling (`~40% / 33% / 27%`). Rare wild outcomes appear frequently and pay massive multipliers when intercepted!
+- **Active Intervention (Branch Override / "Forced Sample"):**
+  - Normally, when windup hits `100%`, the construct samples one branch using the live temperature-weighted RNG.
+  - **If the player dashes through, parries, or places an Attention Thread across a *secondary or rare ghost path* during windup**, reality **locks onto that branch immediately**—rewarding a **`BRANCH RIDE`** Perplexity token, instant harmonic snap, and letting skilled players *trick enemies into sabotaging themselves*.
+- **Clean Visual Hierarchy:** Cap simultaneously rendered branch trees to the **3 closest winding-up constructs** (background enemies show only their top ray) so the arena never turns into spaghetti.
+
+---
+
+### 8.4 Signature Upgrade 3 — **Habit-Predicting Finale Boss (`THE UNFINISHED SENTENCE v2`)**
+Replace the v1 preset-based boss adaptation with a **genuine lightweight online habit predictor** trained invisibly on *your actual run* during Movements I–II.
+
+- **Online Markov Transition Model (`habitPredictor`):**
+  - Pure JS/TS table (`Map<StateKey, Float32Array>` with Laplace smoothing & recency decay—tiny memory footprint, `< 0.05ms` per update).
+  - Tracks real player habits:
+    - Post-parry reaction (`dash_left`, `dash_right`, `strike`, `brake`, `shift_temp`).
+    - Threat-evasion bias (preferred quadrant escape vector, clockwise vs. counter-clockwise orbit).
+    - Preferred Temperature band (`crystal`, `flow`, `fracture`) and average Perplexity.
+- **In-World Prediction Ghost (Movement III):**
+  - The boss projects a **faint silver-indigo dashed outline of *where it expects you to be in 0.45s***—along with the attack geometry angled straight at that predicted spot.
+  - It **literally plays against you, not a canned script**: if you always orbit clockwise and dash outward after a parry, its sweeping beams pre-lead that exact arc!
+- **Counterplay — Feint the Prediction:**
+  - Commit toward the boss's prediction ghost for a split second, then **snap off-prediction** (reverse vector, brake, or swap Temperature) just as it locks fire: triggers **`WEIGHT MISMATCH`**, briefly exposes the boss's central fractal aperture, shatters one of its 4 orbiting habit-bastions, and drops a high-value Anchor Node toward the final **5-node Star**.
+- **Adaptive Phase Shift:**
+  - Every `25%` HP lost, the boss runs a brief **"Re-Weighting..."** sweep across the cathedral tunnel—absorbing your latest tricks from the previous phase and morphing its outer architecture between the 4 Embedding quadrants you *avoided most*.
+- **Ending the Sentence:** Victory isn't just draining HP to zero—once the core hits the fracture threshold (`<= 8% HP`), the boss expands into an open harmonic pentagram across the central aperture. Closing a final **5-node Star** resolves its dissonance into silence and prints a crisp **Run Habit Axiom** summarizing *how you played* (e.g., `ORBIT · RARE-RIDE · CRYSTAL`).
+
+---
+
+### 8.5 Living Fractal Stage & Backdrop ("The Infinite Manifold Cathedral")
+Directly inspired by `public/assets/aistudio/Recording_2026-12-21_202237_e19b724b.mp4`, the background becomes a **living, depth-breathing recursive architectural tunnel** centered behind the Embedding plane.
+
+- **Architectural Anatomy:**
+  1. **4-Fold / 8-Fold Recursive Vaulting:** Symmetrical tiered pillars, recessed square coffers, and interlocking lattice arches repeating infinitely down the Z-axis toward a luminous square focal core (`Origin`).
+  2. **Etched Micro-Circuit Reliefs:** Crisp geometric stair-stepped sub-blocks and hairline cathedral ribbing—echoing library stacks, silicon die maps, and sacred geometry fused together.
+  3. **Chromatic Tide Waves:** Dual-tone iridescent energy sweeps traveling radially outward from the glowing core (mirroring the reference video's shifting harmonic moods: **teal/indigo**, **violet/chartreuse**, **crimson/gold**, **emerald/cobalt**, **sapphire/amber**).
+- **Reactive Stage Coupling (Never Just Wallpaper):**
+  - **Depth Velocity:** Slow hypnotic drift in Crystal, brisk rhythmic forward glide in Flow, surging cathedral zoom on Fracture and big closures (capped cleanly under `reducedFlashing`).
+  - **Player Parallax Tilt:** Subtle camera vanishing-point tilt (`±3.5°`) follows the player's Embedding coordinates, grounding the floating plane inside a vast 3D space.
+  - **Event Echoes Down the Tunnel:**
+    - *Attention Polygon Close* → luminous geometric frame stamp expands backward into the tunnel walls like a standing chord wave.
+    - *Perplexity Crit* → brief warm-to-iridescent chromatic inversion sweep radiating from the aperture.
+    - *Mode Collapse* → depth halts, chromatic tides flatten into austere slate-grey concrete ribs.
+    - *Boss Re-Weight* → entire cathedral rotates `45°` along the Z-axis smoothly over `1.1s`.
+- **Rendering Architecture (Performance + Fallback Safety):**
+  - **Tier A — WebGL2 Fragment Shader Layer (Primary):** Single full-screen quad running a lightweight, bounded-iteration **2D/3D KIFS Mandelbox-style raymarch / domain-folded distance field** rendered at `0.5×–0.75×` internal resolution (bilinear upscaled softly behind crisp foreground vectors) so it hits **locked 60 FPS** even on mid-tier laptops and mirrors the reference video's lush volumetric depth & micro-relief!
+  - **Tier B — Procedural Canvas 2D Fractal Tunnel Fallback:** Deterministic multi-ring recursive coffered tunnel (stacked 4-fold/8-fold perspective vaults, subtle etched sub-grids, dual-tone gradient rim glows, vanishing-point parallax) when WebGL2 is unavailable, software-rendered, or under low-power mode.
+  - **Strict Foreground Contrast / Anti-Soup Rule:** Clamp backdrop luminance beneath a deep atmospheric vignette floor (`~#080c18`–`#1a1026`, `max backdrop brightness <= 38%` outside the tiny central core) so foreground players, fractal constructs, Attention Threads, and Probability Ghost Rays **always read effortlessly at high speed.**
+  - **Accessibility (`reducedFlashing`):** Freeze chromatic wave speed to gentle linear crossfades (`<= 0.12 Hz`), lock zoom velocity to a calm breathing drift, disable Z-axis roll snaps, and suppress white full-screen flashes.
+
+---
+
+### 8.6 Enemy Design Overhaul — **Fractal Constructs ("Living Folded Glyphs")**
+Enemies abandon generic stick-fighter silhouettes and become **sculpted recursive geometric lifeforms** built from the exact visual language of the uploaded video:
+
+- **Shared Visual DNA:** Dark matte inner body (`#0b1020`), bold outer crisp rim (matching STRIKEVECTOR readability), recessed glowing inner aperture square, and 4-fold/8-fold folded corner plates etched with micro-filigree lines.
+- **4 Core Construct Families (Morphable Across Quadrants):**
+  1. **Oktas (`Crystal` Native — Precision Needle):** Multi-tiered diamond cathedral spire with floating corner shards; rotates sharply before firing crisp beam rays.
+  2. **Torsion Core (`Gravity` Native — Heavy Mandelbox):** Chunky nested cubic lattice with orbital iron-gold stabilizer rings; swells and slams curved shock arcs.
+  3. **Shatter Prism (`Mirror` Native — Ricochet Slab):** Floating mirrored cross-frame flanked by 4 recursive mini-cubes; splits beams along symmetrical 45° diagonals.
+  4. **Hollow Loom (`Void` Native — Phase Cage):** Open wireframe sanctuary cube whose inner face blinks between dimensions; stretches slowing tether nets across the plane.
+- **Diegetic State Readability (Shape + Motion, Never Color Alone):**
+  - *Unobserved Superposition:* Two nested wireframe shells counter-rotating slightly out of phase, flickering delicately between archetype silhouettes.
+  - *Collapsed (Fragile):* Outer plates unfold wide, exposing a bright pulsing hollow core (clean shatter feel).
+  - *Collapsed (Armored / Dissonant):* Corner plates clamp tight around the core into jagged interlocking battlements.
+  - *Quadrant Morphing:* Crossing from South → North visibly smooth-lerps shell bevels, facet count, orbital radius, and filigree hue over `0.35s`.
+  - *Boss — **The Unfinished Sentence**:* A towering **4-bastion Cathedral Mandala** hovering directly in front of the tunnel's glowing aperture. Each bastion is a mini-Mandelbox cluster linked by humming harmonic struts; its central recessed window reveals the *live prediction ghost* glyph and expands into an intricate folding flower when staggered.
+- **Player Vessels (3 Custom Selectable AI-Native Sprites — Live Now):** Replace the generic stick fighter with 3 bespoke, animated non-humanoid vessels (persisted via `selectedVessel` and selectable on the Pre-Run Axiom Wall with Switch-glass preview cards + generated portraits):
+  1. **The Synapse Loom** (*Attention Weaver* — `#67e8f9` / `#fbbf24`): Double-diamond obsidian shuttle clasped by 4 detached ivory-gold calligraphic needles laced with cyan filament curves and a braided flowing light tapestry ribbon.
+  2. **The Probability Bell** (*Superposition Vessel* — `#c084fc` / `#f472b6`): Hollow slate-amethyst cathedral bell encircled by 3 tilted graduated probability rings whose angle tracks live Temperature, housing a pendulum core that splits into 2 ghost futures as you drift.
+  3. **The Marginalia Moth** (*Recursive Interpreter* — `#6ee7b7` / `#fcd34d`): Layered mint-emerald & obsidian origami wing plates etched with gold filigree, twin curling serif antennae, and a glowing square aperture core mirroring the cathedral vanishing point.
+  - The **Mirror Ghost** also echoes whichever vessel you chose so you truly duet with your own past self!
+
+---
+
+### 8.7 Living Cathedral Audio Direction
+Echo the hypnotic, resonant, meditative-yet-electric tone of the uploaded reference clip:
+- **Sub-Harmonic Manifold Drone:** Continuous soft dual-oscillator pad whose low-pass cutoff widens as you move toward the **Origin Aperture** and shifts timbre across the 4 Embedding quadrants (glassy bell in Crystal, warm sub-bass hum in Gravity, shimmering chorus in Mirror, airy filtered noise in Void).
+- **Perplexity & Collapse Feedback:**
+  - *Mode Collapse:* Gentle downward pitch-detune + tight band-pass clamping (you *hear* the loop going stale before reading anything!).
+  - *Perplexity Crit:* Crisp crystalline major-9th harmonic chime + stereo shimmer tail.
+  - *Branch Override:* Taut plucked harmonic string + ascending fifth confirming you bent reality.
+  - *Boss Prediction Feint:* Glass-fracture resonance chord followed by a brief `0.15s` breath of cathedral silence.
+
+---
+
+### 8.8 v2.0 Implementation Phases (Pure Simulation First)
+1. **Phase A — Pure AI-Native Simulation Core (`src/game/latentDriftLogic.ts` + tests):**
+   - Replace `LATENT_FLOOR_Y` gravity/jump physics with 360° Embedding-Space gliding, soft manifold containment, and `sampleEmbeddingWeights(x, y)` cosine blending across the 4 quadrants + Origin Aperture.
+   - Add pure testable subsystems:
+     - `perplexityTracker` (14-token ring buffer, bigram/trigram entropy `H`, Mode Collapse & Perplexity Crit detection).
+     - `branchSampler` (temperature-scaled 2–3 branch distributions + override collision math).
+     - `habitPredictor` (lightweight online Markov transition table + `0.45s` prediction ghost target + feint/mismatch detection).
+   - Add mid-flight construct morphing and the updated `Unfinished Sentence v2` multi-bastion boss phase flow.
+   - Keep existing 3-Word Axiom seeds, Synthesis Relics (updating relic wording where needed for 360° glide & branch overrides), Context Window Mirror Ghost, and `saveBackup` compatibility intact.
+2. **Phase B — WebGL2 Fractal Cathedral Shader + Canvas 2D Fallback (`src/rendering/latentDriftBackdrop.ts` & `latentDriftVisuals.ts`):**
+   - Build the low-res upscaled WebGL2 KIFS/Mandelbox cathedral tunnel shader (`0.5×–0.75×` DPR cap, locked 60 FPS, parallax tilt, chromatic tides, tunnel shock-waves, `reducedFlashing` safe mode).
+   - Build matching procedural Canvas 2D fallback tunnel for non-WebGL2 environments.
+   - Upgrade `latentDriftRenderer.ts` with the **Weaver** kite rig + Perplexity Halo, the 4 morphable **Fractal Construct** silhouettes, probability branch ghost trees (capped to 3 nearest windups), Mirror Ghost ribbon duet, boss prediction ghost, and the **Cathedral Mandala** finale boss.
+3. **Phase C — Controls, Diegetic HUD & Switch-Glass Shell Polish (`LatentDriftShell.tsx`):**
+   - Update keyboard/gamepad controls (`WASD`/Left Stick 360° glide, `Space`/`LB` Resonance Brake, `Q/E`/bumpers Temperature, `J`/`X` Strike, `K`/`Y` Parry/Pulse, `Shift`/`B` Thread Dash).
+   - Add ultra-minimal Switch-glass HUD accents: subtle Quadrant Compass dot, Perplexity breath ring/strip, compact Branch-Ride counter, and boss Prediction Mismatch badge—keeping `>= 85%` of the viewport pure living art.
+   - Preserve all existing Switch-glass overlays, immediate gamepad autofocus, `inputBuffer`, and `ModePauseOverlay` integration.
+4. **Phase D — Cathedral Audio Synthesis (`src/game/audio.ts`):**
+   - Add ambient radial-aperture drone modulation, Mode Collapse detune, Perplexity Crit chord swells, Branch Override plucks, and Boss Feint glass resonance (all respectful of master mute/volume settings).
+5. **Phase E — Catalog Copy, Docs, Tests & Visual Verification:**
+   - Update `modeControlsData.ts`, `modeCatalog.ts` tagline/summary, unit tests covering all new pure modules (`perplexityTracker`, `branchSampler`, `habitPredictor`, `sampleEmbeddingWeights`, visual palette & `reducedFlashing` clamps), plus `compile_applet`, `lint_applet`, and live visual browser check.
+
+---
+
+### 8.9 Acceptance Criteria (How We Know v2.0 Succeeds)
+- **0.5-Second Distinctiveness:** A screenshot or 3-second clip looks and moves *nothing* like any grounded stick-fighter mode in STRIKEVECTOR—zero floor, infinite recursive cathedral depth, folded fractal constructs, and iridescent shifting tides.
+- **Unmistakably AI-Native Play:** Players naturally feel (1) **breaking their own habits** for Perplexity Crits, (2) **riding rare enemy ghost branches** at high Temperature, (3) **steering enemies across Embedding quadrants** to morph and crack them, and (4) **feinting the boss's live prediction ghost**.
+- **Razor Readability & 60 FPS:** Foreground silhouette contrast never gets swallowed by the fractal cathedral background, `reducedFlashing` cleanly calms motion and palette sweeps, WebGL2 falls back cleanly to Canvas 2D, and controller/Switch-glass menus remain flawless.
+- **Zero Regression to Existing Infra:** Seeded 3-Word Axioms, localStorage backup merge, CPU demo attract mode, `inputBuffer` guards, and all existing tests stay green.
+

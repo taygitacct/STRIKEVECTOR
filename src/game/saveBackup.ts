@@ -64,7 +64,7 @@ export const SAVE_BACKUP_CATEGORIES: readonly SaveBackupCategoryDef[] = [
   {
     id: 'arcade',
     label: 'Arcade & Side Modes',
-    description: 'Vampire Survivors, Mega & Sonic ghosts, Rhythm Duel, Chess, Brawl, Siege & Forge',
+    description: 'Vampire Survivors, Mega & Sonic, Rhythm Duel, Chess, Brawl, Siege, Forge & Latent Drift',
     accentHex: '#a78bfa',
     keys: [
       'strikevector_vampire_survivors_v1',
@@ -76,6 +76,7 @@ export const SAVE_BACKUP_CATEGORIES: readonly SaveBackupCategoryDef[] = [
       'strikevector_core_siege_v1',
       'strikevector_draft_arena_v1',
       'strikevector_arena_forge_v1',
+      'strikevector_latent_drift_v1',
     ],
   },
   {
@@ -523,6 +524,49 @@ function smartMergeEntryValue(key: string, localRaw: string, incomingRaw: string
       ...primary,
       totalClicks: Math.max(localClicks, incomingClicks),
       ...(mergedUnlocked.length > 0 ? { unlockedCosmetics: mergedUnlocked } : {}),
+    });
+  }
+
+  if (key === 'strikevector_latent_drift_v1') {
+    const num = (obj: Record<string, unknown>, k: string) =>
+      typeof obj[k] === 'number' && Number.isFinite(obj[k]) ? (obj[k] as number) : 0;
+    const axiomMap = new Map<string, Record<string, unknown>>();
+    const ingest = (rawList: unknown) => {
+      if (!Array.isArray(rawList)) return;
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const seedCode = typeof rec.seedCode === 'string' ? rec.seedCode : '';
+        if (!seedCode) continue;
+        const existing = axiomMap.get(seedCode);
+        if (!existing) {
+          axiomMap.set(seedCode, rec);
+          continue;
+        }
+        const recScore = num(rec, 'score');
+        const exScore = num(existing, 'score');
+        const recVictory = Boolean(rec.victory);
+        const exVictory = Boolean(existing.victory);
+        if (recScore > exScore || (recScore === exScore && recVictory && !exVictory)) {
+          axiomMap.set(seedCode, { ...rec, victory: recVictory || exVictory });
+        } else if (recVictory && !exVictory) {
+          axiomMap.set(seedCode, { ...existing, victory: true });
+        }
+      }
+    };
+    ingest(localJson.axioms);
+    ingest(incomingJson.axioms);
+    const mergedAxioms = Array.from(axiomMap.values())
+      .sort((a, b) => num(b, 'score') - num(a, 'score'))
+      .slice(0, 12);
+    return JSON.stringify({
+      bestScore: Math.max(num(localJson, 'bestScore'), num(incomingJson, 'bestScore')),
+      bestMovement: Math.max(num(localJson, 'bestMovement'), num(incomingJson, 'bestMovement')),
+      totalRuns: Math.max(num(localJson, 'totalRuns'), num(incomingJson, 'totalRuns')),
+      totalClears: Math.max(num(localJson, 'totalClears'), num(incomingJson, 'totalClears')),
+      totalPolygons: Math.max(num(localJson, 'totalPolygons'), num(incomingJson, 'totalPolygons')),
+      totalHarmonics: Math.max(num(localJson, 'totalHarmonics'), num(incomingJson, 'totalHarmonics')),
+      axioms: mergedAxioms,
     });
   }
 

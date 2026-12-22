@@ -199,3 +199,47 @@ test('inspectLocalSaveSnapshot, formatSaveBytes, and buildBackupFilename report 
   assert.equal(formatSaveBytes(2 * 1024 * 1024), '2.00 MB');
   assert.equal(buildBackupFilename('2026-12-21T19:00:00.000Z'), 'strikevector-backup-2026-12-21.json');
 });
+
+test('merges strikevector_latent_drift_v1 stats and deduplicates axioms keeping best runs', () => {
+  const local = createMemoryStorage({
+    strikevector_latent_drift_v1: JSON.stringify({
+      bestScore: 4200,
+      bestMovement: 3,
+      totalRuns: 4,
+      totalClears: 1,
+      totalPolygons: 18,
+      totalHarmonics: 9,
+      axioms: [
+        { seedCode: 'LD-AAA111', axiomWords: ['QUIET', 'CHORD', 'ECHO'], score: 4200, movementReached: 3, victory: false, polygonsClosed: 10, harmonicsTriggered: 5, savedAtIso: '2026-12-20T00:00:00.000Z' },
+        { seedCode: 'LD-BBB222', axiomWords: ['SOLAR', 'PULSE', 'DAWN'], score: 1500, movementReached: 2, victory: false, polygonsClosed: 4, harmonicsTriggered: 2, savedAtIso: '2026-12-20T01:00:00.000Z' },
+      ],
+    }),
+  });
+  const incoming = createMemoryStorage({
+    strikevector_latent_drift_v1: JSON.stringify({
+      bestScore: 6800,
+      bestMovement: 4,
+      totalRuns: 6,
+      totalClears: 2,
+      totalPolygons: 12,
+      totalHarmonics: 14,
+      axioms: [
+        { seedCode: 'LD-AAA111', axiomWords: ['QUIET', 'CHORD', 'ECHO'], score: 6800, movementReached: 4, victory: true, polygonsClosed: 15, harmonicsTriggered: 8, savedAtIso: '2026-12-21T00:00:00.000Z' },
+        { seedCode: 'LD-CCC333', axiomWords: ['GLASS', 'THREAD', 'RESOLVE'], score: 3100, movementReached: 3, victory: false, polygonsClosed: 7, harmonicsTriggered: 4, savedAtIso: '2026-12-21T01:00:00.000Z' },
+      ],
+    }),
+  });
+  const env = createSaveBackupEnvelope(incoming, ['arcade']);
+  applySaveBackupEnvelope(local, env, 'merge', ['arcade']);
+  const merged = JSON.parse(local.getItem('strikevector_latent_drift_v1')!);
+  assert.equal(merged.bestScore, 6800);
+  assert.equal(merged.bestMovement, 4);
+  assert.equal(merged.totalRuns, 6);
+  assert.equal(merged.totalClears, 2);
+  assert.equal(merged.totalPolygons, 18);
+  assert.equal(merged.totalHarmonics, 14);
+  assert.equal(merged.axioms.length, 3);
+  assert.equal(merged.axioms[0].seedCode, 'LD-AAA111');
+  assert.equal(merged.axioms[0].score, 6800);
+  assert.equal(merged.axioms[0].victory, true);
+});

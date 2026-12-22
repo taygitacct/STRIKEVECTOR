@@ -51,6 +51,7 @@ const ORDERED_BANK_DEFS: Array<{
   { id: 'south_park', label: 'South Park Mode', shortLabel: 'South Park', category: 'Special Modes' },
   { id: 'vampire_survivors', label: 'Vampire Survivors Mode', shortLabel: 'Survivors', category: 'Special Modes' },
   { id: 'mega_sonic', label: 'Mega & Sonic Boss Rush', shortLabel: 'Mega & Sonic', category: 'Special Modes' },
+  { id: 'latent_drift', label: 'Latent Drift (Resonance Archive)', shortLabel: 'Latent Drift', category: 'Special Modes' },
   // Themed Universes
   { id: 'cyberpunk', label: 'Cyberpunk 2077 & Edgerunners', shortLabel: 'Cyberpunk', category: 'Themed Universes' },
   { id: 'dragon_ball', label: 'Dragon Ball Universe', shortLabel: 'Dragon Ball', category: 'Themed Universes' },
@@ -108,7 +109,7 @@ export function getBankTrackEntries(theme: MusicThemeId): MusicCatalogEntry[] {
   }));
 }
 
-/** Flat ordered catalog containing EVERY track across Arcade MP3s + all 26 themed banks. */
+/** Flat ordered catalog containing EVERY track across Arcade MP3s + all 27 themed banks. */
 export const ALL_MUSIC_CATALOG: MusicCatalogEntry[] = ORDERED_BANK_DEFS.flatMap((def) =>
   getBankTrackEntries(def.id),
 );

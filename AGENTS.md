@@ -95,9 +95,10 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `dailyChallenges.ts` | Seeded daily mission generator, 60-day history archive, and 3-reel casino gacha reward payouts (`localStorage`) |
 | `gamepad.ts` / `keyBindings.ts` / `displaySettings.ts` | XInput/Gamepad polling, customizable keyboard bindings, and persisted display/resolution presets |
 | `menuTheme.ts` / `mmtm.ts` / `storage.ts` | Menu palette themes, MMTM visualizer settings, user preferences, per-mode best records, and local run history (`localStorage`) |
-| `cpuAutoPlay.ts` | Shared `localStorage`-persisted CPU Auto-Play toggle (`strikevector_cpu_autoplay_v1`), subscriber hook state, active Demo Mode guard (`isDemoModeActive`/`setDemoModeActive` blocking boss unlocks in `recordBossDefeat`), and 13-mode **Arcade Demo Mode** playlist (`DEMO_PLAYLIST`, `75–90s` each) with Fisher-Yates shuffled queue helpers (`buildShuffledDemoOrder`, `advanceDemoQueue`, `cpuAutoPlay.test.ts`) |
-| `modeShellChrome.ts` | Pure shared chrome helpers for all 10 playable standalone shells + Training Lab: universal `Escape` peeling (`resolveModeEscapeAction`), active-run exit confirm gating (`shouldConfirmModeExit`), `0.5×–2×` speed persistence (`strikevector_mode_speed_v1`), exit labels, and `document.body.dataset.state` syncing (`modeShellChrome.test.ts`) |
-| `modeCatalog.ts` & `menuColorSystem.ts` | Single canonical **39-mode** catalog (`MODE_CATALOG`: 6 Core, 5 Special, 9 Arcade, 19 Themed), concise 1-line taglines, relative drop-in PNG slots (`./assets/modes/<id>.png` & `<id>-hero.png`), `localStorage` recent-shelf ordering (`strikevector_home_shelf_v1`, `modeCatalog.test.ts`), and dual-tone `@property` color-shift / dock accent definitions |
+| `cpuAutoPlay.ts` | Shared `localStorage`-persisted CPU Auto-Play toggle (`strikevector_cpu_autoplay_v1`), subscriber hook state, active Demo Mode guard (`isDemoModeActive`/`setDemoModeActive` blocking boss unlocks in `recordBossDefeat`), and 14-mode **Arcade Demo Mode** playlist (`DEMO_PLAYLIST`, `75–90s` each) with Fisher-Yates shuffled queue helpers (`buildShuffledDemoOrder`, `advanceDemoQueue`, `cpuAutoPlay.test.ts`) |
+| `modeShellChrome.ts` | Pure shared chrome helpers for all 11 playable standalone shells + Training Lab: universal `Escape` peeling (`resolveModeEscapeAction`), active-run exit confirm gating (`shouldConfirmModeExit`), `0.5×–2×` speed persistence (`strikevector_mode_speeds_v1`), exit labels, and `document.body.dataset.state` syncing (`modeShellChrome.test.ts`) |
+| `modeCatalog.ts` & `menuColorSystem.ts` | Single canonical **40-mode** catalog (`MODE_CATALOG`: 6 Core, 5 Special, 10 Arcade, 19 Themed), concise 1-line taglines, relative drop-in PNG slots (`./assets/modes/<id>.png` & `<id>-hero.png`), `localStorage` recent-shelf ordering (`strikevector_home_shelf_v1`, `modeCatalog.test.ts`), and dual-tone `@property` color-shift / dock accent definitions |
+| `latentDriftLogic.ts` | **LATENT DRIFT: The Resonance Archive** deterministic 3-movement simulation (`strikevector_latent_drift_v1`, incl. persisted `selectedVessel`), 3-Word Axiom seed wall, Temperature Dial & Auto-Drift, superposition collapse, Attention Thread polygons, Mirror Ghost duet playback, 5 Synthesis Relics, and *The Unfinished Sentence* boss prism (`latentDriftLogic.test.ts`); paired with `src/rendering/latentDriftPlayerModels.ts` (**3 custom AI-native vessels**: *Synapse Loom*, *Probability Bell*, *Marginalia Moth*), `latentDriftRenderer.ts`, `latentDriftVisuals.ts` (`latentDriftVisuals.test.ts`), and v2.0 overhaul spec (`docs/MODE_SPEC_RESONANCE_ARCHIVE.md`) |
 | `cheats.ts` | **The Cheat** hidden cheat console state (`strikevector_the_cheat_v1`), reversible Vault backup key (`strikevector_the_cheat_boss_backup_v1`), 6 toggle metadata defs (*Unlock All Bosses*, *God Mode*, *Infinite Energy/Stamina*, *One-Hit KO*, *Moon Gravity*, *Turbo Speed*), and `getActiveCheatCount()` |
 | `bongoBossLogic.ts` & `bongoCosmeticsCatalog.ts` | **Bongo Boss** companion clicker logic (`strikevector_bongo_boss_v1`), **209 unique cosmetics** (52 Desks / 53 Props / 52 Hats / 52 Click FX), 28 click milestones up to `1,000,000+` clicks, shout/action pickers, save sanitization, and zero-spoiler boss roster (`bongoBossLogic.test.ts`); shared procedural Canvas 2D renderer in `src/rendering/bongoCosmeticRenderer.ts` |
 | `splashScreenData.ts` | Cold-launch **Splash Screen** data pools synced with `docs/TITLES.md` (**12** favorite main titles, **42** four-category taglines, **38 parody scenes** at `24–30s` each: 33 2D + 5 HD 3D), replay session helpers (`createSplashSessionForScene`, `createRandomSplashSession`), and zero-spoiler `castSplashActors()` (`splashScreenData.test.ts`); modular renderers in `src/rendering/splashSceneShared.ts`, `splashSceneRenderer.ts`, `splashScenesExtraA.ts` (13 movies/TV), `splashScenesExtraB.ts` (12 anime/sci-fi/cinema), `splashScenesHd.ts` (5 HD 3D PBR backdrops using lazy `Finale3DBossLayer`), and overlay in `src/components/SplashScreenOverlay.tsx` (`docs/SPLASHSCREEN.md`) |
@@ -143,6 +144,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `CpuAutoPlayToggle.tsx` | Shared `useCpuAutoPlay(forceOn)` hook and `CpuAutoPlayToggle` button wired into Core Arena (`App.tsx`) and all 10 playable standalone mode shells |
 | `ModeShellHeader.tsx`, `ModePauseOverlay.tsx`, `ModeControlsPopover.tsx` & `useGameClockControl.ts` | Shared Switch-glass 48px header (with adaptive `accentHex` hairline, `tabular-nums`, and built-in `?` quick-help popover driven by `src/game/modeControlsData.ts`), pause overlay (`Paused — tab unfocused`), live per-mode `0.5×–2×` speed (`strikevector_mode_speeds_v1`, safe sub-stepping, *Rhythm Boss Duel* locked `1×`), global Audio mixer + live `reducedFlashing` VFX gating across all shells, and `visibilitychange`/guarded `window.blur` auto-pause |
 | `BongoBossShell.tsx` / `BongoBossPet.tsx` / `BongoBossWardrobeModal.tsx` | **Bongo Boss** desktop companion mode (`BongoBossShell` web stage + `BongoBossDesktopOverlay` transparent `?bongoPet=1` Electron tray window), animated Canvas pet widget with centered right-click menu & matte-paper South Park shouts, and self-contained 4-tab Wardrobe modal |
+| `LatentDriftShell.tsx` | Full-viewport **LATENT DRIFT: The Resonance Archive** shell with Switch-glass temperature-reactive atmosphere, 3-card custom AI vessel selector with portrait previews (`src/assets/images/vessel_*.jpg`), capture-phase `inputBuffer` controls, immediate gamepad autofocus (no `role="dialog"` on inline phase overlays so `Escape` and `1–3` hotkeys stay live), CPU demo support, Auto-Drift toggle, Pre-Run Axiom Wall, Relic Picker, and Run Summary with inline Copy Seed |
 | `AboutEasterEggModal.tsx`, `TheCheatMenu.tsx` & `ErrorBoundary.tsx` | Hidden title-click transmission modal (clickable heading plays `audio.playTheCheatUnlock()` to reveal **The Cheat** silhouette button & cheat console pop-up) and React error boundary |
 
 ### Networking, Shared Libs, Database & Release Scripts
@@ -151,7 +153,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `src/server/multiplayer.ts` & `src/shared/multiplayer-types.ts` | Authoritative WebSocket room manager (`createRoom`, `joinRoom`, `startMatch`, tick relay) and shared message types |
 | `src/lib/multiplayer.ts` | Browser `OnlineClient` WebSocket wrapper |
 | `src/lib/crossModeProfile.ts` | Unified Mastery Level/XP, Rank Title, 14 trophies, and 6 cross-mode perks (incl. Vectormon Shiny Charm) read from local saves |
-| `src/lib/gamepadMenuNav.ts` | Active-controller spatial menu navigation hook (`useGamepadMenuController`), `data-sv-menu-overlay="true"` topmost-overlay scoping, `Start`-as-`Escape` dispatching |
+| `src/lib/gamepadMenuNav.ts` | Active-controller spatial menu navigation hook (`useGamepadMenuController`), `data-sv-menu-overlay="true"` topmost-overlay scoping, silent initial autofocus (`data-gamepad-autofocus="true"` / `data-gamepad-initial="true"`), and `Start`-as-`Escape` dispatching across all upgrade/relic/draft/modal menus |
 | `src/lib/leaderboardLogic.ts` | Pure unit-tested leaderboard sorting/formatting/validation helpers (incl. optional `cheatsEnabled` flag bypassing combat plausibility caps when explicitly flagged) |
 | `src/lib/api.ts` / `firebase.ts` / `firebase-admin.ts` / `firestoreLeaderboard.ts` | REST/Firestore client (only defaults online when `VITE_ENABLE_GLOBAL_LEADERBOARD=true` or Postgres is configured), `cheatsEnabled` persistence/rules support (`firestore.rules`), and Firebase Auth client/admin token helpers |
 | `src/middleware/auth.ts` | Express middleware attaching authenticated Firebase UID to requests |
@@ -186,7 +188,7 @@ npm run build
 # Server bundle check (required whenever editing server.ts or src/server/)
 npm run build:server
 
-# Run all 33 unit & security rule test suites
+# Run all unit & security rule test suites
 npx --yes tsx --test \
   firestore.rules.test.ts \
   src/game/arenaForgeLogic.test.ts \
@@ -200,9 +202,14 @@ npx --yes tsx --test \
   src/game/coreSiegeLogic.test.ts \
   src/game/coreUpgrades.test.ts \
   src/game/cpuAutoPlay.test.ts \
+  src/game/inputBuffer.test.ts \
+  src/game/latentDriftLogic.test.ts \
   src/game/modeCatalog.test.ts \
+  src/game/modeControlsData.test.ts \
+  src/game/modeShellChrome.test.ts \
   src/game/musicTracks.test.ts \
   src/game/packValidator.test.ts \
+  src/game/saveBackup.test.ts \
   src/game/sideScrollLogic.test.ts \
   src/game/southParkExtras.test.ts \
   src/game/splashScreenData.test.ts \
@@ -221,7 +228,8 @@ npx --yes tsx --test \
   src/lib/summaryCard.test.ts \
   src/rendering/entityAtlasRegistry.test.ts \
   src/rendering/environmentalWeather.test.ts \
-  src/rendering/finale3DBossManifest.test.ts
+  src/rendering/finale3DBossManifest.test.ts \
+  src/rendering/latentDriftVisuals.test.ts
 
 # Preview Electron desktop shell locally (run with npm run dev in another terminal)
 STRIKEVECTOR_URL=http://localhost:3000 npm run electron:preview

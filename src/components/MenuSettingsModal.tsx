@@ -392,7 +392,7 @@ export function MenuSettingsModal({
                   />
 
                   <p className="px-2 pt-2 text-xs text-slate-400 leading-relaxed">
-                    Open the <span className="font-semibold text-slate-200">Music</span> icon in the home screen dock to browse all 240 tracks and replay Splash Scenes.
+                    Open the <span className="font-semibold text-slate-200">Music</span> icon in the home screen dock to browse all 245 tracks and replay Splash Scenes.
                   </p>
                 </div>
               )}

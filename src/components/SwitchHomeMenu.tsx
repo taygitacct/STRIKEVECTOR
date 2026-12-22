@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   Frame,
@@ -20,7 +20,7 @@ import {
   deriveSecondaryAccent,
 } from '../game/menuColorSystem';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
-import { ModeArtSlot } from './ModeArtSlot';
+import { ModeArtSlot, ModeGlyph } from './ModeArtSlot';
 import { TheCheatButton } from './TheCheatMenu';
 
 interface SwitchHomeMenuProps {
@@ -238,6 +238,71 @@ export function SwitchHomeMenu({
 
   const focusedModeIdRef = useRef(focusedMode.id);
   focusedModeIdRef.current = focusedMode.id;
+  const launchTimerRef = useRef<number | null>(null);
+  const launchingRef = useRef(false);
+  const [launchAnim, setLaunchAnim] = useState<{
+    mode: ModeCatalogEntry;
+    rect: { top: number; left: number; width: number; height: number };
+    expanded: boolean;
+    heroFailed: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (launchTimerRef.current !== null) {
+        window.clearTimeout(launchTimerRef.current);
+        launchTimerRef.current = null;
+      }
+      launchingRef.current = false;
+    };
+  }, []);
+
+  const triggerLaunch = (mode: ModeCatalogEntry) => {
+    if (launchingRef.current) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (isReducedFlashing || prefersReduced || mmtmEnabled) {
+      onLaunchMode(mode);
+      return;
+    }
+
+    const previewEl = document.querySelector<HTMLElement>('[data-sv-hero-preview="true"]');
+    const rect = previewEl?.getBoundingClientRect();
+    if (!previewEl || !rect || rect.width < 40 || rect.height < 40) {
+      onLaunchMode(mode);
+      return;
+    }
+
+    const heroImg = previewEl.querySelector<HTMLImageElement>('img');
+    const heroFailed = !heroImg || !heroImg.complete || heroImg.naturalWidth === 0;
+
+    launchingRef.current = true;
+    setLaunchAnim({
+      mode,
+      rect: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      },
+      expanded: false,
+      heroFailed,
+    });
+
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setLaunchAnim((prev) => (prev ? { ...prev, expanded: true } : null));
+      });
+    });
+
+    launchTimerRef.current = window.setTimeout(() => {
+      launchTimerRef.current = null;
+      launchingRef.current = false;
+      setLaunchAnim(null);
+      onLaunchMode(mode);
+    }, 390);
+  };
 
   // Sync the hero showcase immediately when gamepad navigation moves across Quick Launch tiles.
   useEffect(() => {
@@ -289,12 +354,12 @@ export function SwitchHomeMenu({
         }
       } else if (e.key === 'Enter' && target === document.body) {
         e.preventDefault();
-        onLaunchMode(focusedMode);
+        triggerLaunch(focusedMode);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutsDisabled, shelfModes, focusedMode, onFocusMode, onLaunchMode, isReducedFlashing]);
+  }, [shortcutsDisabled, shelfModes, focusedMode, onFocusMode, onLaunchMode, isReducedFlashing, mmtmEnabled]);
 
   return (
     <div
@@ -442,7 +507,7 @@ export function SwitchHomeMenu({
             <button
               type="button"
               data-start="true"
-              onClick={() => onLaunchMode(focusedMode)}
+              onClick={() => triggerLaunch(focusedMode)}
               className="flex h-14 items-center gap-3 rounded-xl px-9 text-base font-bold text-slate-950 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               style={{
                 backgroundColor: isSouthParkActive ? '#e2e8f0' : accent,
@@ -507,7 +572,7 @@ export function SwitchHomeMenu({
                         const isGamepadFocused =
                           e.currentTarget.getAttribute('data-gamepad-focus') === 'true';
                         if (isFocused || isGamepadFocused) {
-                          onLaunchMode(mode);
+                          triggerLaunch(mode);
                         } else {
                           onFocusMode(mode);
                         }
@@ -678,6 +743,88 @@ export function SwitchHomeMenu({
           </nav>
         </div>
       </div>
+      {/* Preview-Box Launch Zoom Portal */}
+      {launchAnim && (
+        <div
+          aria-hidden="true"
+          className="sv-launch-portal pointer-events-none fixed z-[120] overflow-hidden bg-[#070b14]"
+          style={
+            launchAnim.expanded
+              ? {
+                  top: 0,
+                  left: 0,
+                  width: '100vw',
+                  height: '100vh',
+                  borderRadius: 0,
+                  borderWidth: 0,
+                  borderStyle: 'solid',
+                  borderColor: 'transparent',
+                  boxShadow: 'none',
+                }
+              : {
+                  top: `${launchAnim.rect.top}px`,
+                  left: `${launchAnim.rect.left}px`,
+                  width: `${launchAnim.rect.width}px`,
+                  height: `${launchAnim.rect.height}px`,
+                  borderRadius: '1rem',
+                  borderWidth: '2px',
+                  borderStyle: 'solid',
+                  borderColor: `${launchAnim.mode.accentHex}cc`,
+                  boxShadow: isSouthParkActive
+                    ? '0 20px 36px -14px rgba(0,0,0,0.85)'
+                    : `0 24px 52px -12px rgba(0,0,0,0.88), 0 0 36px -4px ${launchAnim.mode.accentHex}66`,
+                }
+          }
+        >
+          {!launchAnim.heroFailed ? (
+            <img
+              src={launchAnim.mode.heroPath}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div
+              className="relative flex h-full w-full flex-col items-center justify-center gap-3"
+              style={
+                isSouthParkActive
+                  ? { backgroundColor: '#171f2b' }
+                  : {
+                      backgroundImage: `radial-gradient(80% 90% at 50% 50%, ${launchAnim.mode.accentHex}28 0%, #090d16 74%)`,
+                    }
+              }
+            >
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+                viewBox="0 0 160 100"
+                preserveAspectRatio="none"
+              >
+                <line x1="0" y1="0" x2="160" y2="100" stroke={launchAnim.mode.accentHex} strokeWidth="0.6" />
+                <line x1="160" y1="0" x2="0" y2="100" stroke={launchAnim.mode.accentHex} strokeWidth="0.6" />
+              </svg>
+              <ModeGlyph
+                icon={launchAnim.mode.icon}
+                className="h-16 w-16 opacity-90"
+                style={{ color: launchAnim.mode.accentHex }}
+              />
+            </div>
+          )}
+          <div
+            className="absolute inset-0 flex items-center justify-center transition-opacity duration-300"
+            style={{
+              backgroundColor: launchAnim.expanded ? 'rgba(6, 9, 18, 0.22)' : 'rgba(0, 0, 0, 0.34)',
+            }}
+          >
+            <span
+              className={`font-display text-center font-extrabold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.92)] transition-transform duration-300 ${
+                launchAnim.expanded ? 'scale-125 text-4xl sm:text-5xl lg:text-6xl' : 'text-lg sm:text-xl lg:text-2xl'
+              }`}
+            >
+              {launchAnim.mode.title}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

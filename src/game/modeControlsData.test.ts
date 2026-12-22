@@ -15,6 +15,7 @@ const ALL_MODE_IDS: readonly ModeSpeedId[] = [
   'draft_arena',
   'rhythm_boss',
   'training_lab',
+  'latent_drift',
 ];
 
 describe('modeControlsData', () => {

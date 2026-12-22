@@ -10,6 +10,9 @@ import {
 } from './musicArrangements';
 import { FANDOM_MUSIC_BANKS } from './musicFandoms';
 import {
+  LATENT_DRIFT_MUSIC_BANK,
+} from './musicLatentDrift';
+import {
   VECTORMON_BOSS_THEME,
   VECTORMON_BOSS_THEME_INDEX,
   VECTORMON_MAIN_THEME,
@@ -22,6 +25,7 @@ import {
 } from './musicVectormon';
 
 export {
+  LATENT_DRIFT_MUSIC_BANK,
   VECTORMON_BOSS_THEME,
   VECTORMON_BOSS_THEME_INDEX,
   VECTORMON_MAIN_THEME,
@@ -43,6 +47,7 @@ export type MusicThemeId =
   | 'vampire_survivors'
   | 'mega_sonic'
   | 'vectormon'
+  | 'latent_drift'
   | ThemedUniverseId;
 
 export type ProceduralMusicTheme = Exclude<MusicThemeId, 'arcade'>;
@@ -1917,6 +1922,7 @@ export const THEMED_MUSIC_BANKS: Record<ProceduralMusicTheme, ArcadeTrackDef[]> 
     },
   ],
   vectormon: VECTORMON_MUSIC_BANK,
+  latent_drift: LATENT_DRIFT_MUSIC_BANK,
   ...FANDOM_MUSIC_BANKS,
 };
 

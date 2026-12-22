@@ -13,7 +13,7 @@
 - **Themed Universes:** `19` universes powering Core, Gallery, Training Lab, and side modes
 - **Secrets & Integrity:** Hidden **The Cheat** console (unlocked via **About STRIKEVECTOR** + custom chime) with 6 live toggles & `cheatsEnabled` leaderboard flag (`Cheat` badge on Global/Local tables; DB/Firestore rules updated — redeploy backend rules/schema before relying on live server)
 - **Boss Vault Browsing:** **Boss Gallery**, **Boss Avatar Selector**, and **All Modes Gallery** paginated at **8 per page** (`BossPaginationBar` + shared `paginateItems()` helpers)
-- **Console Home UI:** Nintendo Switch–style home shelf + fullscreen hero stage + single-home circular bottom icon dock (`MODE_CATALOG` 39 modes, wireframe PNG drop-in slots ready at `public/assets/modes/<id>.png` & `<id>-hero.png`)
+- **Console Home UI:** Nintendo Switch–style home shelf + fullscreen hero stage + single-home circular bottom icon dock (`MODE_CATALOG` 40 modes incl. **LATENT DRIFT**, wireframe PNG drop-in slots ready at `public/assets/modes/<id>.png` & `<id>-hero.png`)
 
 ## Status Legend
 - `[x]` Complete & verified
@@ -191,6 +191,21 @@
 - [ ] **M0.3 — Core Combat, Physics & Economy Loop:** Reuse `FixedTimestepAccumulator` & `createSimRngStreams` (`src/sim/simClock.ts`) for inertia, gravity/Zero-G drag, EN/heat/stagger, swept hit detection, resource harvesting, and build queues.
 - [ ] **M0.4 — Faction AI, Save Schema & 100-Unit Bench:** Autonomous unit/commander AI, versioned `strikevector_gundam_save_v1`, and `< 4 ms/tick` headless benchmark.
 - [ ] **M1 — 3D Sandbox, Dual-Camera Cockpit & 3rd-Person Toggle:** Procedural socketed *RX-78-2* vs. *Zaku II* kitbash rigs in Three.js, true FPS cockpit + `F5`/`Y` chase camera, wired into the existing Mode Dropdown.
+
+---
+
+### 12. LATENT DRIFT: v2.0 AI-Native Overhaul & Custom Vessels
+**Status:** `[~]` In Progress — v1 Live, 3 Custom Vessels & Controller/Switch-Glass Overhaul Complete (`2026-12-21`); v2.0 Spec Amended · **Impact:** Very High · **Effort:** High (Phases A–E)  
+**Doc:** [`docs/MODE_SPEC_RESONANCE_ARCHIVE.md`](./MODE_SPEC_RESONANCE_ARCHIVE.md) (Section 8)  
+**Why it matters:** Moves **LATENT DRIFT** decisively beyond grounded side-view wave combat into an unmistakably AI-native experience built around spatial embeddings, perplexity, probability sampling, habit prediction, and recursive Mandelbox/KIFS cathedral geometry.
+- [x] **Cross-Mode Controller & Switch-Glass Upgrade Menus (`gamepadMenuNav.ts`, `LatentDriftShell`, `VampireSurvivorsShell`, `DraftArenaShell`, `SideScrollShell`, `VectorChessShell`, `App.tsx`):** Silent initial auto-focus (`data-gamepad-autofocus="true"` / `data-gamepad-initial="true"`), overlay scoping fixes, preserved `Escape`/`1–3` hotkeys, and cohesive Switch-glass styling across relic/level-up/draft/stage menus.
+- [x] **3 Custom AI-Native Player Vessels (`src/rendering/latentDriftPlayerModels.ts`, `src/assets/images/vessel_*.jpg`):** *The Synapse Loom*, *The Probability Bell*, and *The Marginalia Moth* — bespoke 1:1 portraits on the Pre-Run Axiom Wall selector + live animated Canvas 2D vector sprites (mirrored by Mirror Ghost, `reducedFlashing`-safe, persisted via `selectedVessel`).
+- [x] **v2.0 Spec Amendment (`docs/MODE_SPEC_RESONANCE_ARCHIVE.md` §8):** Locked design for zero-floor Embedding-Space Arena, Perplexity Combat, Live Branch Sampling, Habit-Predicting Finale Boss, and fractal cathedral visuals inspired by `public/assets/aistudio/Recording_2026-12-21_202237_e19b724b.mp4`.
+- [ ] **Phase A — Pure Simulation Core:** 360° Embedding-Space gliding & `sampleEmbeddingWeights`, `perplexityTracker`, `branchSampler`, `habitPredictor`, and mid-flight construct morphing (+ unit tests).
+- [ ] **Phase B — WebGL2 Fractal Cathedral Shader + Canvas 2D Fallback:** Low-res KIFS/Mandelbox tunnel backdrop (`0.5×–0.75×` DPR, `reducedFlashing` safe), 4 morphable Fractal Construct enemy families, probability ghost rays, boss prediction ghost, and Cathedral Mandala finale boss.
+- [ ] **Phase C — Controls & Minimal Diegetic HUD:** 360° glide + `Space` Resonance Brake, Quadrant Compass dot, Perplexity halo/bar, Branch-Ride counter, and Prediction Mismatch badge.
+- [ ] **Phase D — Cathedral Audio Synthesis:** Sub-harmonic radial-aperture drone, Mode Collapse detune, Perplexity Crit swells, Branch Override plucks, and Boss Feint glass resonance.
+- [ ] **Phase E — Copy, Docs, Tests & Visual Verification:** Update `modeControlsData.ts` & `modeCatalog.ts`, add pure subsystem unit tests, and run full visual/build verification.
 
 ---
 

@@ -12,7 +12,8 @@ export type StandaloneArcadeModeId =
   | 'core_siege'
   | 'draft_arena'
   | 'vectormon_pvp'
-  | 'bongo_boss';
+  | 'bongo_boss'
+  | 'latent_drift';
 
 export type InlineSelectableModeId =
   | 'survival'
@@ -45,7 +46,8 @@ export type ModeIconKey =
   | 'hammer'
   | 'shield'
   | 'layers'
-  | 'compass';
+  | 'compass'
+  | 'waves';
 
 export interface ModeCatalogEntry {
   id: CatalogModeId;
@@ -151,6 +153,8 @@ function pickModeIcon(id: string, group: ModeGroupId): ModeIconKey {
       return 'users';
     case 'bongo_boss':
       return 'smile';
+    case 'latent_drift':
+      return 'waves';
     default:
       return group === 'themed' ? 'layers' : 'sparkles';
   }
@@ -381,9 +385,22 @@ const ARCADE_MODE_ENTRIES: ModeCatalogEntry[] = [
     launchKind: 'standalone',
     hasCustomizeOptions: false,
   }),
+  buildEntry({
+    id: 'latent_drift',
+    group: 'arcade',
+    groupLabel: 'Arcade Mode',
+    title: 'LATENT DRIFT',
+    shortTitle: 'Latent Drift',
+    monogram: 'LD',
+    tagline: 'Collapse dual-state echoes and weave harmonic polygons.',
+    meta: '3-Movement · Resonance',
+    accentHex: '#818cf8',
+    launchKind: 'standalone',
+    hasCustomizeOptions: false,
+  }),
 ];
 
-/** Canonical unified catalog covering all 39 playable modes (38 on static itch builds). */
+/** Canonical unified catalog covering all 40 playable modes (39 on static itch builds). */
 export const MODE_CATALOG: readonly ModeCatalogEntry[] = [
   ...CORE_MODE_ENTRIES,
   ...NON_STANDARD_ENTRIES.filter((m) => m.group === 'special'),

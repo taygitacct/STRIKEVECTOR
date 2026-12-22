@@ -330,7 +330,7 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
       }
     };
 
-    const applyFocus = (next: HTMLElement | null, scroll = true) => {
+    const applyFocus = (next: HTMLElement | null, scroll = true, silent = false) => {
       if (focusedEl === next) return;
       if (focusedEl) {
         focusedEl.removeAttribute('data-gamepad-focus');
@@ -338,7 +338,7 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
       focusedEl = next;
       if (focusedEl) {
         focusedEl.setAttribute('data-gamepad-focus', 'true');
-        if (lastPadIdx !== null) {
+        if (!silent && lastPadIdx !== null) {
           triggerGamepadRumble('ui_tick', { padIndex: lastPadIdx, intensityScale: 0.55 });
         }
         if (scroll) {
@@ -484,6 +484,12 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
       if (overlay !== lastOverlay) {
         lastOverlay = overlay;
         clearFocusAttr();
+        if (overlay.getAttribute('data-gamepad-autofocus') === 'true') {
+          const initFocusables = collectFocusableElements(overlay);
+          if (initFocusables.length > 0) {
+            applyFocus(pickInitialFocusable(initFocusables), true, true);
+          }
+        }
       }
 
       const canNavigate =

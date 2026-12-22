@@ -453,6 +453,7 @@ export interface LatentDriftArchive {
   totalPolygons: number;
   totalHarmonics: number;
   axioms: SavedAxiomRecord[];
+  selectedVessel?: string;
 }
 
 export const EMPTY_ARCHIVE: LatentDriftArchive = {
@@ -1592,6 +1593,7 @@ export function loadLatentDriftArchive(storage?: Pick<Storage, 'getItem'>): Late
       totalPolygons: typeof parsed.totalPolygons === 'number' ? parsed.totalPolygons : 0,
       totalHarmonics: typeof parsed.totalHarmonics === 'number' ? parsed.totalHarmonics : 0,
       axioms,
+      selectedVessel: typeof parsed.selectedVessel === 'string' ? parsed.selectedVessel : undefined,
     };
   } catch {
     return { ...EMPTY_ARCHIVE, axioms: [] };
@@ -1644,5 +1646,6 @@ export function recordLatentDriftRun(
     totalPolygons: prev.totalPolygons + state.polygonsClosed,
     totalHarmonics: prev.totalHarmonics + state.harmonicsTriggered,
     axioms: nextAxioms.slice(0, MAX_SAVED_AXIOMS),
+    selectedVessel: prev.selectedVessel,
   };
 }

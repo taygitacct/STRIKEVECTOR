@@ -29,7 +29,8 @@ export type ModeSpeedId =
   | 'core_siege'
   | 'draft_arena'
   | 'training_lab'
-  | 'rhythm_boss';
+  | 'rhythm_boss'
+  | 'latent_drift';
 
 export type ModeSpeedSupport = 'live' | 'locked' | 'saved_phase2';
 

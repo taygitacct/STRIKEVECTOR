@@ -127,6 +127,9 @@ const VectormonPvpShell = lazy(() =>
 const BongoBossShell = lazy(() =>
   import('./components/BongoBossShell').then((m) => ({ default: m.BongoBossShell })),
 );
+const LatentDriftShell = lazy(() =>
+  import('./components/LatentDriftShell').then((m) => ({ default: m.LatentDriftShell })),
+);
 const VectorChessShell = lazy(() =>
   import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
 );
@@ -1088,6 +1091,7 @@ export default function App() {
   const [draftArenaActive, setDraftArenaActive] = useState<boolean>(false);
   const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
   const [bongoBossActive, setBongoBossActive] = useState<boolean>(false);
+  const [latentDriftActive, setLatentDriftActive] = useState<boolean>(false);
   const [bongoWardrobeInitOpen, setBongoWardrobeInitOpen] = useState<boolean>(false);
   const [splashActive, setSplashActive] = useState<boolean>(() => {
     if (typeof window === 'undefined' || hasBootSplashCompleted()) return false;
@@ -1913,7 +1917,7 @@ export default function App() {
 
   // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive || latentDriftActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1923,7 +1927,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive, latentDriftActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2417,6 +2421,7 @@ export default function App() {
     setDraftArenaActive(false);
     setVectormonPvpActive(false);
     setBongoBossActive(false);
+    setLatentDriftActive(false);
     setBongoWardrobeInitOpen(false);
   }, []);
 
@@ -2519,6 +2524,9 @@ export default function App() {
         } else if (seg.id === 'vectormon') {
           setMenuTab('survival');
           setVectormonActive(true);
+        } else if (seg.id === 'latent_drift') {
+          setMenuTab('survival');
+          setLatentDriftActive(true);
         }
       }
     },
@@ -3762,6 +3770,29 @@ export default function App() {
           }}
         />
       )}
+      {/* LATENT DRIFT: The Resonance Archive */}
+      {!shutdownComplete && latentDriftActive && (
+        <LatentDriftShell
+          demoMode={demoActive}
+          audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
+          onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
+            setLatentDriftActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
       {/* Vectormon PvP Bridge (Hot-Seat 2P / AI / SVTM1 Import) */}
       {!shutdownComplete && vectormonPvpActive && (
         <VectormonPvpShell
@@ -3851,7 +3882,7 @@ export default function App() {
       )}
 
       {/* Title Screen — Nintendo Switch Home Shelf + Fullscreen Hero + Circular Icon Dock */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && (() => {
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && !latentDriftActive && (() => {
         const allCatalogModes = getCatalogModes(IS_STATIC_ITCH);
         const focusedMode =
           getModeCatalogEntry(focusedModeId) ??
@@ -3909,6 +3940,9 @@ export default function App() {
               return;
             case 'bongo_boss':
               handleLaunchBongoBoss();
+              return;
+            case 'latent_drift':
+              setLatentDriftActive(true);
               return;
             case 'vampire_survivors':
               setMenuTab('vampire_survivors');
@@ -5906,91 +5940,165 @@ export default function App() {
 
       {/* Roguelike Level-Up Draft Modal (or Waiting for Online Partner) */}
       {gameState === 'DRAFT_PICK' && !hud.draftPrompt && hud.draftWaitingSlot && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-black/65 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-[#0e1118] border border-slate-800 rounded-xl p-6 text-center shadow-2xl">
-            <p className="text-xs font-semibold text-sky-400">
+        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#050812]/68 backdrop-blur-sm">
+          <div className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md border border-sky-400/35 rounded-2xl p-6 text-center">
+            <p className="text-[11px] font-mono-num font-bold tracking-[0.2em] uppercase text-sky-300">
               Level {hud.level} Upgrade
             </p>
             <h2 className="font-display text-3xl font-extrabold text-white mt-1">
               Player {hud.draftWaitingSlot} Selecting Upgrade
             </h2>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-slate-300">
               Combat resumes once your partner picks a Tome, Relic, or Technique.
             </p>
           </div>
         </div>
       )}
 
-      {gameState === 'DRAFT_PICK' && hud.draftPrompt && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-black/75 backdrop-blur-sm">
-          <div className="sv-surface-glass sv-panel-enter w-full max-w-3xl bg-[#0e1118]/95 border border-slate-700/80 rounded-2xl p-6 md:p-7">
-            <div className="flex items-baseline justify-between border-b border-slate-800 pb-4">
-              <div>
-                <p
-                  className="text-xs font-semibold tracking-wide"
-                  style={{ color: hud.draftPrompt.playerColorHex }}
-                >
-                  Player {hud.draftPrompt.playerSlot} ({hud.draftPrompt.playerColorName}) · Level {hud.draftPrompt.level}
-                </p>
-                <h2 className="font-display text-3xl font-extrabold text-white mt-0.5">
-                  Choose an Upgrade
-                </h2>
-              </div>
-              <span className="text-xs text-slate-400 font-mono-num">
-                Press 1, 2, 3, D-Pad + A, or click
-              </span>
-            </div>
+      {gameState === 'DRAFT_PICK' && hud.draftPrompt && (() => {
+        const focusedOpt = hud.draftPrompt.options[draftCursor] ?? hud.draftPrompt.options[0];
+        const focusedSynergy = focusedOpt
+          ? findCandidateSynergy(
+              hud.draftPrompt.ownedPerks ?? {},
+              focusedOpt.perk.id,
+              hud.draftPrompt.evolvedSynergies ?? [],
+            )
+          : null;
+        const draftAccent = focusedSynergy
+          ? '#facc15'
+          : focusedOpt
+            ? RARITY_COLORS[focusedOpt.rarity]
+            : hud.draftPrompt.playerColorHex;
+        return (
+          <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-[#050812]/72 backdrop-blur-sm">
+            <div
+              style={{
+                '--sv-hero-accent': draftAccent,
+                '--sv-hero-accent-2': hud.draftPrompt.playerColorHex,
+                '--sv-hero-base': '#0a0e18',
+                borderColor: `${draftAccent}58`,
+                boxShadow: `0 26px 64px -20px rgba(0,0,0,0.92), 0 0 44px -22px ${draftAccent}66`,
+              } as React.CSSProperties}
+              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-3xl overflow-hidden border rounded-2xl transition-[border-color,box-shadow] duration-300"
+            >
+              <div
+                className="h-0.5 w-full transition-colors duration-300"
+                style={{
+                  backgroundImage: `linear-gradient(90deg, transparent 0%, ${draftAccent} 50%, transparent 100%)`,
+                }}
+                aria-hidden="true"
+              />
+              <div className="p-5 sm:p-6 md:p-7">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/80 pb-4">
+                  <div>
+                    <p
+                      className="text-[11px] font-mono-num font-bold tracking-[0.18em] uppercase"
+                      style={{ color: hud.draftPrompt.playerColorHex }}
+                    >
+                      Player {hud.draftPrompt.playerSlot} ({hud.draftPrompt.playerColorName}) · Level {hud.draftPrompt.level}
+                    </p>
+                    <h2 className="font-display text-3xl font-extrabold tracking-tight text-white mt-0.5">
+                      Choose an Upgrade
+                    </h2>
+                  </div>
+                  <span className="text-[11px] text-slate-300 font-mono-num px-2.5 py-1 rounded-full border border-slate-700/80 bg-slate-950/60">
+                    1–3 · ←/→ + A
+                  </span>
+                </div>
 
-            <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-              {hud.draftPrompt.options.map((opt, idx) => {
-                const rarityCol = RARITY_COLORS[opt.rarity];
-                const isFocused = draftCursor === idx;
-                const readySynergy = findCandidateSynergy(
-                  hud.draftPrompt?.ownedPerks ?? {},
-                  opt.perk.id,
-                  hud.draftPrompt?.evolvedSynergies ?? [],
-                );
-                return (
-                  <button
-                    key={opt.perk.id}
-                    type="button"
-                    onMouseEnter={() => setDraftCursor(idx as 0 | 1 | 2)}
-                    onClick={() => engineRef.current?.selectDraftChoice(idx)}
-                    className={`sv-surface-card sv-btn-bevel text-left bg-slate-900/85 hover:bg-slate-800/90 border rounded-xl p-4 flex flex-col justify-between cursor-pointer ${
-                      isFocused ? 'ring-2 ring-white/80 bg-slate-800/90' : ''
-                    } ${readySynergy ? 'shadow-[0_0_22px_rgba(250,204,21,0.22)]' : ''}`}
-                    style={{ borderColor: readySynergy ? '#facc15' : rarityCol }}
-                  >
-                    <div>
-                      {readySynergy && (
-                        <div className="mb-2 rounded-md border border-amber-400/60 bg-amber-500/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
-                          Synergy Ready: {readySynergy.name} ({readySynergy.bonusLabel})
+                <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  {hud.draftPrompt.options.map((opt, idx) => {
+                    const rarityCol = RARITY_COLORS[opt.rarity];
+                    const isFocused = draftCursor === idx;
+                    const readySynergy = findCandidateSynergy(
+                      hud.draftPrompt?.ownedPerks ?? {},
+                      opt.perk.id,
+                      hud.draftPrompt?.evolvedSynergies ?? [],
+                    );
+                    const cardAccent = readySynergy ? '#facc15' : rarityCol;
+                    return (
+                      <button
+                        key={opt.perk.id}
+                        type="button"
+                        data-gamepad-focus={isFocused ? 'true' : undefined}
+                        onMouseEnter={() => setDraftCursor(idx as 0 | 1 | 2)}
+                        onClick={() => engineRef.current?.selectDraftChoice(idx)}
+                        className="sv-surface-card sv-btn-bevel text-left border rounded-xl p-4 flex flex-col justify-between cursor-pointer transition-[transform,border-color,box-shadow,background-color] duration-200 hover:-translate-y-1"
+                        style={{
+                          borderColor: isFocused ? cardAccent : `${cardAccent}66`,
+                          backgroundColor: isFocused
+                            ? 'rgba(13, 18, 30, 0.92)'
+                            : 'rgba(9, 13, 24, 0.82)',
+                          backgroundImage: `linear-gradient(155deg, ${cardAccent}${isFocused ? '28' : '16'} 0%, rgba(9, 13, 24, 0.9) 62%)`,
+                          boxShadow: readySynergy
+                            ? '0 0 24px rgba(250, 204, 21, 0.24)'
+                            : undefined,
+                        }}
+                      >
+                        <div>
+                          {readySynergy && (
+                            <div className="mb-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                              Synergy Ready: {readySynergy.name} ({readySynergy.bonusLabel})
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] font-mono-num font-bold uppercase tracking-wider mb-2.5">
+                            <span className="inline-flex items-center gap-1.5" style={{ color: rarityCol }}>
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: rarityCol }}
+                                aria-hidden="true"
+                              />
+                              {opt.rarity}
+                            </span>
+                            <span className="text-slate-400">
+                              {opt.perk.category} · Lv.{opt.nextLevel}
+                            </span>
+                          </div>
+                          <h3 className="font-display text-xl font-bold text-white leading-tight">
+                            {opt.perk.name}
+                          </h3>
+                          <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+                            {opt.formattedDescription}
+                          </p>
                         </div>
-                      )}
-                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider mb-2">
-                        <span style={{ color: rarityCol }}>{opt.rarity}</span>
-                        <span className="text-slate-400">
-                          {opt.perk.category} · Lv.{opt.nextLevel}
-                        </span>
-                      </div>
-                      <h3 className="font-display text-xl font-bold text-white leading-tight">
-                        {opt.perk.name}
-                      </h3>
-                      <p className="mt-2 text-xs text-slate-300 leading-relaxed">
-                        {opt.formattedDescription}
-                      </p>
-                    </div>
-                    <div className="mt-4 pt-2.5 border-t border-slate-800 flex items-center justify-between text-xs font-mono-num">
-                      <span className="text-slate-400">[{idx + 1}] Select</span>
-                      <span style={{ color: rarityCol }}>Equip</span>
-                    </div>
-                  </button>
-                );
-              })}
+                        <div className="mt-4 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono-num">
+                          <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900/90 px-1.5 text-[10px] font-bold text-slate-200">
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold" style={{ color: cardAccent }}>
+                            Equip
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-t border-slate-800/75 pt-3 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      ←/→
+                    </span>
+                    <span>Browse</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      A
+                    </span>
+                    <span>Equip</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      1–3
+                    </span>
+                    <span>Quick Pick</span>
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Stage Clear Banner */}
       {gameState === 'STAGE_CLEAR' && !hud.activeReward && (

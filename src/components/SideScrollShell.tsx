@@ -628,9 +628,10 @@ export function SideScrollShell({
       {hud?.state === 'STAGE_CLEAR' && hud.lastClear && (
         <div
           data-sv-menu-overlay="true"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/75"
+          data-gamepad-autofocus="true"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/72 backdrop-blur-sm"
         >
-          <div className="w-full max-w-lg rounded-xl bg-[#0e1526] border border-sky-500/60 p-6 shadow-2xl space-y-4">
+          <div className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border border-sky-400/50 p-6 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-sky-400">
@@ -706,8 +707,9 @@ export function SideScrollShell({
             <button
               type="button"
               data-start="true"
+              data-gamepad-initial="true"
               onClick={() => engineRef.current?.advanceToNextStage()}
-              className="w-full py-3 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+              className="sv-btn-bevel w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
             >
               <Play className="w-4 h-4" />
               <span>Next Boss Stage (Act {hud.stageNumber + 1}) · Space / Enter</span>
@@ -755,11 +757,12 @@ export function SideScrollShell({
       {(hud?.state === 'GAME_OVER' || hud?.state === 'VICTORY') && (
         <div
           data-sv-menu-overlay="true"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/80"
+          data-gamepad-autofocus="true"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/78 backdrop-blur-sm"
         >
           <div
-            className="w-full max-w-lg rounded-xl bg-[#0e1526] border p-6 shadow-2xl space-y-4"
-            style={{ borderColor: hud.victory ? '#facc15' : '#ef4444' }}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border p-6 shadow-2xl space-y-4"
+            style={{ borderColor: hud.victory ? 'rgba(250, 204, 21, 0.55)' : 'rgba(248, 113, 113, 0.5)' }}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -843,8 +846,9 @@ export function SideScrollShell({
               <button
                 type="button"
                 data-start="true"
+                data-gamepad-initial="true"
                 onClick={() => setRunNonce((n) => n + 1)}
-                className="py-3 px-4 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="sv-btn-bevel py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Run Again</span>
@@ -865,11 +869,12 @@ export function SideScrollShell({
       {hud && weaponWheelOpen && hud.stolenWeaponCount > 0 && hud.state === 'RUNNING' && (
         <div
           data-sv-menu-overlay="true"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+          data-gamepad-autofocus="true"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#050812]/66 backdrop-blur-sm p-4"
           onClick={() => setWeaponWheelOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[#0b1222]/96 border border-sky-400/50 p-5 shadow-2xl space-y-3"
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border border-sky-400/50 p-5 shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -892,6 +897,7 @@ export function SideScrollShell({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
               <button
                 type="button"
+                data-gamepad-initial={hud.activeStolenIdx === -1 ? 'true' : undefined}
                 onClick={() => {
                   engineRef.current?.selectStolenWeapon(-1);
                   setWeaponWheelOpen(false);
@@ -912,6 +918,7 @@ export function SideScrollShell({
                 <button
                   key={wep.id}
                   type="button"
+                  data-gamepad-initial={hud.activeStolenIdx === idx ? 'true' : undefined}
                   onClick={() => {
                     engineRef.current?.selectStolenWeapon(idx);
                     setWeaponWheelOpen(false);

@@ -669,85 +669,140 @@ export function VampireSurvivorsShell({
         {hud?.state === 'LEVEL_UP' && (
           <div
             data-sv-menu-overlay="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            data-gamepad-autofocus="true"
+            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/72 backdrop-blur-sm"
           >
-            <div className="w-full max-w-2xl bg-[#161019] border-2 border-amber-400/80 rounded-lg p-5 shadow-2xl">
-              <div className="flex items-center justify-between border-b border-amber-500/30 pb-3 mb-4">
-                <div>
-                  <h2 className="font-display text-2xl font-black tracking-wide text-amber-300 uppercase">
-                    Level Up · Level {hud.level}
-                  </h2>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Select a weapon or passive upgrade ({hud.weapons.length}/6 Weapons ·{' '}
-                    {hud.passives.length}/6 Passives)
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={hud.rerollsLeft <= 0}
-                    onClick={() => engineRef.current?.rerollDraft()}
-                    className="h-8 px-3 rounded border border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/30 disabled:opacity-40 text-xs font-bold text-sky-200 cursor-pointer"
-                  >
-                    Reroll ({hud.rerollsLeft})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={hud.skipsLeft <= 0}
-                    onClick={() => engineRef.current?.skipDraft()}
-                    className="h-8 px-3 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold text-slate-200 cursor-pointer"
-                  >
-                    Skip ({hud.skipsLeft})
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {hud.draftOptions.map((opt, idx) => (
-                  <button
-                    key={`${opt.title}-${idx}`}
-                    type="button"
-                    onClick={() => engineRef.current?.pickDraftOption(idx)}
-                    className="w-full text-left p-3.5 rounded-md bg-[#201725] hover:bg-[#2a1e32] border border-amber-500/35 hover:border-amber-300 transition-colors flex items-start gap-3.5 cursor-pointer group"
-                  >
-                    <div
-                      className="w-12 h-12 rounded border-2 flex flex-col items-center justify-center shrink-0 font-black text-xs"
-                      style={{
-                        borderColor: opt.color,
-                        backgroundColor: 'rgba(10, 7, 13, 0.9)',
-                        color: opt.color,
-                      }}
+            <div
+              style={{
+                '--sv-hero-accent': '#f59e0b',
+                '--sv-hero-accent-2': '#ef4444',
+                '--sv-hero-base': '#120c14',
+                borderColor: 'rgba(251, 191, 36, 0.45)',
+                boxShadow:
+                  '0 26px 64px -20px rgba(0,0,0,0.92), 0 0 44px -22px rgba(245, 158, 11, 0.5)',
+              } as React.CSSProperties}
+              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl overflow-hidden rounded-2xl border"
+            >
+              <div
+                className="h-0.5 w-full"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, transparent 0%, #f59e0b 50%, transparent 100%)',
+                }}
+                aria-hidden="true"
+              />
+              <div className="p-5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-3.5 mb-4">
+                  <div>
+                    <p className="text-[11px] font-mono-num font-bold tracking-[0.2em] text-amber-300 uppercase">
+                      Level Up · Level {hud.level}
+                    </p>
+                    <h2 className="font-display text-3xl font-extrabold tracking-tight text-white leading-tight">
+                      Choose an Upgrade
+                    </h2>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      {hud.weapons.length}/6 Weapons · {hud.passives.length}/6 Passives
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={hud.rerollsLeft <= 0}
+                      onClick={() => engineRef.current?.rerollDraft()}
+                      className="sv-btn-bevel h-8 px-3 rounded-lg border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-xs font-bold text-sky-200 cursor-pointer"
                     >
-                      <span>{opt.iconText}</span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-base font-extrabold text-white group-hover:text-amber-200">
-                          [{idx + 1}] {opt.title}
-                        </span>
-                        <span
-                          className="px-2 py-0.5 rounded text-[11px] font-black uppercase tracking-wider shrink-0"
-                          style={{
-                            backgroundColor: 'rgba(250, 204, 21, 0.16)',
-                            color: opt.badge === 'NEW!' ? '#fde047' : opt.color,
-                            border: `1px solid ${opt.color}`,
-                          }}
-                        >
-                          {opt.badge}
-                        </span>
+                      Reroll ({hud.rerollsLeft})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={hud.skipsLeft <= 0}
+                      onClick={() => engineRef.current?.skipDraft()}
+                      className="sv-btn-bevel h-8 px-3 rounded-lg border border-slate-700 bg-slate-900/85 hover:bg-slate-800 disabled:opacity-40 text-xs font-bold text-slate-200 cursor-pointer"
+                    >
+                      Skip ({hud.skipsLeft})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {hud.draftOptions.map((opt, idx) => (
+                    <button
+                      key={`${opt.title}-${idx}`}
+                      type="button"
+                      data-gamepad-initial={idx === 0 ? 'true' : undefined}
+                      onClick={() => engineRef.current?.pickDraftOption(idx)}
+                      style={{
+                        borderColor: `${opt.color}66`,
+                        backgroundColor: 'rgba(11, 14, 22, 0.84)',
+                        backgroundImage: `linear-gradient(110deg, ${opt.color}1a 0%, rgba(11, 14, 22, 0.9) 55%)`,
+                      }}
+                      className="sv-surface-card sv-btn-bevel w-full text-left p-3.5 rounded-xl border hover:-translate-y-0.5 transition-[transform,border-color,box-shadow,background-color] duration-200 flex items-start gap-3.5 cursor-pointer group"
+                    >
+                      <div
+                        className="w-12 h-12 rounded-xl border flex flex-col items-center justify-center shrink-0 font-black text-xs"
+                        style={{
+                          borderColor: `${opt.color}aa`,
+                          backgroundColor: `${opt.color}18`,
+                          color: opt.color,
+                        }}
+                      >
+                        <span>{opt.iconText}</span>
                       </div>
-                      <div className="text-[11px] font-semibold text-amber-300/90 mt-0.5">
-                        {opt.subtitle}
-                      </div>
-                      <p className="text-xs text-slate-300 mt-1">{opt.description}</p>
-                      {opt.catalystName && (
-                        <div className="text-[11px] text-fuchsia-300 mt-1">
-                          Evolution Catalyst: {opt.catalystName}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-base font-extrabold text-white group-hover:text-amber-200 transition-colors">
+                            {opt.title}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider"
+                              style={{
+                                backgroundColor: `${opt.color}22`,
+                                color: opt.badge === 'NEW!' ? '#fde047' : opt.color,
+                                border: `1px solid ${opt.color}88`,
+                              }}
+                            >
+                              {opt.badge}
+                            </span>
+                            <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-300">
+                              {idx + 1}
+                            </span>
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  </button>
-                ))}
+                        <div className="text-[11px] font-semibold mt-0.5" style={{ color: opt.color }}>
+                          {opt.subtitle}
+                        </div>
+                        <p className="text-xs text-slate-300 mt-1">{opt.description}</p>
+                        {opt.catalystName && (
+                          <div className="text-[11px] text-fuchsia-300 mt-1">
+                            Evolution Catalyst: {opt.catalystName}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-t border-slate-800/75 pt-3 text-[11px] text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      ↑/↓
+                    </span>
+                    <span>Browse</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      A
+                    </span>
+                    <span>Equip</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex h-5 items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                      1–4
+                    </span>
+                    <span>Quick Pick</span>
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -757,56 +812,85 @@ export function VampireSurvivorsShell({
         {hud?.state === 'CHEST_OPENING' && (
           <div
             data-sv-menu-overlay="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            data-gamepad-autofocus="true"
+            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/76 backdrop-blur-sm"
           >
-            <div className="w-full max-w-lg bg-[#1c1317] border-2 border-amber-400 rounded-lg p-6 shadow-2xl text-center">
-              <div className="inline-flex items-center gap-2 text-amber-300 text-xs font-extrabold tracking-widest uppercase mb-1">
-                <Trophy className="w-4 h-4" />
-                <span>
-                  {hud.chestTier === 5
-                    ? 'Penta Jackpot Treasure Chest!'
-                    : hud.chestTier === 3
-                      ? 'Triple Arcana Treasure Chest!'
-                      : 'Treasure Chest Found!'}
-                </span>
-              </div>
-              <h2 className="font-display text-3xl font-black text-white mb-4">
-                BOSS SPOILS UNLOCKED
-              </h2>
+            <div
+              style={{
+                '--sv-hero-accent': '#f59e0b',
+                '--sv-hero-accent-2': '#f472b6',
+                '--sv-hero-base': '#140e16',
+                borderColor: 'rgba(251, 191, 36, 0.55)',
+                boxShadow:
+                  '0 26px 64px -20px rgba(0,0,0,0.92), 0 0 48px -20px rgba(245, 158, 11, 0.55)',
+              } as React.CSSProperties}
+              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg overflow-hidden rounded-2xl border text-center"
+            >
+              <div
+                className="h-0.5 w-full"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(90deg, transparent 0%, #fbbf24 50%, transparent 100%)',
+                }}
+                aria-hidden="true"
+              />
+              <div className="p-6">
+                <div className="inline-flex items-center gap-2 text-amber-300 text-[11px] font-mono-num font-bold tracking-[0.2em] uppercase mb-1">
+                  <Trophy className="w-4 h-4" />
+                  <span>
+                    {hud.chestTier === 5
+                      ? 'Penta Jackpot Chest'
+                      : hud.chestTier === 3
+                        ? 'Triple Arcana Chest'
+                        : 'Treasure Chest Found'}
+                  </span>
+                </div>
+                <h2 className="font-display text-3xl font-extrabold text-white mb-4">
+                  Boss Spoils Unlocked
+                </h2>
 
-              <div className="space-y-2.5 text-left mb-5">
-                {hud.chestRewards.map((r, i) => (
-                  <div
-                    key={i}
-                    className={`p-3 rounded border flex items-center gap-3 ${
-                      r.kind === 'evolution'
-                        ? 'bg-gradient-to-r from-amber-950/80 to-rose-950/80 border-amber-300'
-                        : 'bg-black/45 border-amber-500/40'
-                    }`}
-                  >
+                <div className="space-y-2.5 text-left mb-5">
+                  {hud.chestRewards.map((r, i) => (
                     <div
-                      className="w-11 h-11 rounded border-2 flex items-center justify-center font-black text-xs shrink-0"
-                      style={{ borderColor: r.color, color: r.color }}
+                      key={i}
+                      style={{
+                        borderColor: r.kind === 'evolution' ? 'rgba(252, 211, 77, 0.7)' : `${r.color}55`,
+                        backgroundImage:
+                          r.kind === 'evolution'
+                            ? 'linear-gradient(120deg, rgba(245, 158, 11, 0.22) 0%, rgba(190, 24, 93, 0.16) 100%)'
+                            : `linear-gradient(120deg, ${r.color}18 0%, rgba(10, 13, 20, 0.85) 60%)`,
+                      }}
+                      className="p-3 rounded-xl border flex items-center gap-3"
                     >
-                      {r.iconText}
-                    </div>
-                    <div>
-                      <div className="font-extrabold text-sm text-white">{r.title}</div>
-                      <div className="text-xs font-semibold" style={{ color: r.color }}>
-                        {r.subtitle}
+                      <div
+                        className="w-11 h-11 rounded-lg border flex items-center justify-center font-black text-xs shrink-0"
+                        style={{
+                          borderColor: `${r.color}aa`,
+                          backgroundColor: `${r.color}18`,
+                          color: r.color,
+                        }}
+                      >
+                        {r.iconText}
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-sm text-white">{r.title}</div>
+                        <div className="text-xs font-semibold" style={{ color: r.color }}>
+                          {r.subtitle}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
 
-              <button
-                type="button"
-                onClick={() => engineRef.current?.closeChestModal()}
-                className="w-full h-11 rounded bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black text-sm uppercase tracking-wider cursor-pointer"
-              >
-                Collect Rewards (Space / Enter)
-              </button>
+                <button
+                  type="button"
+                  data-gamepad-initial="true"
+                  onClick={() => engineRef.current?.closeChestModal()}
+                  className="sv-btn-bevel w-full h-11 rounded-xl border border-amber-300/80 bg-amber-400/90 hover:bg-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider cursor-pointer"
+                >
+                  Collect Rewards (A / Enter)
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -987,9 +1071,18 @@ export function VampireSurvivorsShell({
         {isEnded && hud?.summary && (
           <div
             data-sv-menu-overlay="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+            data-gamepad-autofocus="true"
+            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/80 backdrop-blur-md"
           >
-            <div className="w-full max-w-2xl bg-[#140d13] border-2 border-amber-400/80 rounded-lg p-6 shadow-2xl">
+            <div
+              style={{
+                '--sv-hero-accent': hud.summary.victory ? '#fbbf24' : '#fb7185',
+                '--sv-hero-accent-2': '#a855f7',
+                '--sv-hero-base': '#120b12',
+                borderColor: hud.summary.victory ? 'rgba(251, 191, 36, 0.5)' : 'rgba(251, 113, 133, 0.45)',
+              } as React.CSSProperties}
+              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border p-6 shadow-2xl"
+            >
               <div className="text-center border-b border-amber-500/30 pb-4 mb-4">
                 <div
                   className={`text-xs font-black tracking-widest uppercase ${
@@ -1067,8 +1160,9 @@ export function VampireSurvivorsShell({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
+                  data-gamepad-initial="true"
                   onClick={handleStartRun}
-                  className="h-11 rounded bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white font-black text-sm uppercase cursor-pointer"
+                  className="sv-btn-bevel h-11 rounded-xl bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white font-black text-sm uppercase cursor-pointer"
                 >
                   Run Again
                 </button>

@@ -169,6 +169,21 @@ export const MODE_CONTROLS_GUIDES: Readonly<Record<ModeSpeedId, ModeControlsGuid
     gamepad: 'Stick move · A jump · X attack · LB/RB parry/dodge · Start pause',
     tip: 'Drop speed to 0.5× to study boss windup silhouettes and parry windows.',
   },
+  latent_drift: {
+    id: 'latent_drift',
+    title: 'LATENT DRIFT',
+    goal: 'Collapse dual-state echoes, weave Attention Thread polygons, and finish the Sentence.',
+    keyboard: [
+      { action: 'Move / Jump', binding: 'A/D or ←/→ · W/Space' },
+      { action: 'Strike / Collapse', binding: 'J / Z / Left Click' },
+      { action: 'Pulse / Parry', binding: 'K / F / Right Click' },
+      { action: 'Thread Dash', binding: 'Shift / C' },
+      { action: 'Temperature Dial', binding: 'Q (cooler) · E (hotter) · Wheel' },
+      { action: 'Pause / Relic Pick', binding: 'Esc · 1–3' },
+    ],
+    gamepad: 'Stick move · A jump · X strike · Y parry · B/RT dash · LB/RB temp · Start pause',
+    tip: 'Drop to Crystal to parry volleys, then crank to Fracture before closing a Star.',
+  },
 };
 
 export function getModeControlsGuide(modeId: ModeSpeedId): ModeControlsGuide {
