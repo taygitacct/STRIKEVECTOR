@@ -4,6 +4,7 @@
  * Chainsaw Man, JoJo, Bleach, Hollow Knight, Hades, Arcane, and DOOM.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import { drawRezeBombUpgraded } from './vectormonSpritesBatch17';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -302,31 +303,7 @@ function drawDarknessDevil(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalett
   }
 }
 
-function drawRezeBomb(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 3.8) * 1.2;
-  const steel = pal.shiny ? '#64748b' : '#334155';
-  const spark = pal.shiny ? '#38bdf8' : '#facc15';
-
-  // Explosive fuse sparks
-  const sp = Math.sin(t * 14) > 0 ? 2 : 0;
-  r(ctx, -16, -8 + b - sp, 4, 4, '#f97316');
-  r(ctx, 14, -4 + b + sp, 4, 4, spark);
-  // Torpedo fin apron skirt
-  tri(ctx, [[-10, 0 + b], [10, 0 + b], [16, 17 + b], [4, 12 + b], [-4, 16 + b], [-16, 17 + b]], '#1e293b');
-  box(ctx, -8, -10 + b, 16, 12, '#0f172a');
-  // Arm fuses
-  box(ctx, -14, -8 + b, 6, 12, '#475569');
-  box(ctx, 8, -8 + b, 6, 12, '#475569');
-  // Metallic torpedo bomb head & fins
-  box(ctx, -9, -24 + b, 18, 14, steel);
-  tri(ctx, [[-9, -24 + b], [0, -32 + b], [9, -24 + b]], '#475569');
-  r(ctx, -12, -18 + b, 3, 6, '#94a3b8');
-  r(ctx, 9, -18 + b, 3, 6, '#94a3b8');
-  if (!isBack) {
-    r(ctx, -6, -18 + b, 12, 3, spark);
-    r(ctx, -3, -13 + b, 6, 2, '#f97316');
-  }
-}
+// Reze Bomb upgraded to 4x in vectormonSpritesBatch17.ts
 
 function drawPochitaHero(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const b = Math.sin(t * 4.1) * 1.1;
@@ -759,7 +736,7 @@ export const BESPOKE_SPRITES_BATCH6: Record<string, BespokeSpriteDrawer> = {
   kny_boss_doma: drawDoma,
   kny_boss_gyutaro: drawGyutaro,
   csm_boss_darkness: drawDarknessDevil,
-  csm_boss_reze_bomb: drawRezeBomb,
+  csm_boss_reze_bomb: drawRezeBombUpgraded,
   csm_boss_pochita_hero: drawPochitaHero,
   jojo_boss_diavolo: drawDiavolo,
   jojo_boss_pucci: drawPucci,

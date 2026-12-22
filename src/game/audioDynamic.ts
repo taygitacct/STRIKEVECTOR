@@ -152,6 +152,38 @@ export function resolveBgmElementVolume(opts: {
   return Math.max(0, Math.min(1, stem * AUDIO_MASTER_GAIN_SCALE * master * music));
 }
 
+/**
+ * Unity small-signal soft-clipper transfer function (`tanh(drive * x) / drive`).
+ * Keeps quiet and nominal music levels at ~0 dB gain when MediaElementAudioSourceNode
+ * attaches to the Web Audio master bus, while gently rounding hot peaks.
+ */
+export function resolveSoftClipSample(x: number, drive = 1.2): number {
+  const safeDrive = Number.isFinite(drive) && drive > 0 ? drive : 1.2;
+  const safeX = Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0;
+  return Math.tanh(safeDrive * safeX) / safeDrive;
+}
+
+/**
+ * Guards `fadeInBgm` so repeated `unlock()` calls on clicks/keypresses never slam
+ * an already-playing track down to near-silence or restart a swell ramp.
+ */
+export function shouldTriggerBgmFadeIn(opts: {
+  bgmPaused: boolean;
+  bgmEnded: boolean;
+  currentTime: number;
+  isFadingOut: boolean;
+  hasMediaSource: boolean;
+  ctxState?: AudioContextState | null;
+}): boolean {
+  if (opts.hasMediaSource && opts.ctxState !== 'running') {
+    return false;
+  }
+  if (opts.isFadingOut) {
+    return true;
+  }
+  return opts.bgmPaused || opts.bgmEnded || opts.currentTime <= 0;
+}
+
 export function lerpStemMix(
   current: AudioStemMix,
   target: AudioStemMix,

@@ -15,6 +15,7 @@ import {
   spPx,
   spVbox,
 } from './vectormonSpritePrimitives';
+import { drawSevikaUpgraded } from './vectormonSpritesBatch18';
 
 export interface ExtraSpritePalette {
   p: string;
@@ -331,10 +332,10 @@ function drawJohnnySilverhand(ctx: CanvasRenderingContext2D, pal: ExtraSpritePal
 //           pink blush & winged eyeliner, wild fang grin, pink neck skull,
 //           horned stomach tattoo & right-thigh "PK DICK" band tattoo, black
 //           crop top & high-cut shorts w/ eye-catching hourglass proportions,
-//           oversized dark-teal/navy coat w/ green accents, giant mismatched
-//           RED (right) & BLUE/CYAN (left) cyberware hands & "GUTS" shotgun!
+//           oversized dark-teal/navy coat w/ green accents, slender tattooed
+//           human arms w/ punk wrist cuffs & painted nails, and "GUTS" shotgun!
 //   Shiny:  Neon Overdrive / David-Jacket Tribute — bubblegum-pink twin-tails,
-//           oversized yellow/white jacket, magenta & acid-lime cyber hands!
+//           oversized yellow/white jacket, slender human arms & neon cuffs!
 // ---------------------------------------------------------------------------
 function drawRebecca(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const bob = Math.sin(t * 4.6) * 1.1;
@@ -356,12 +357,8 @@ function drawRebecca(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isB
   const topCol = '#14131c';
   const topHi = '#322f42';
   const tatPink = sh ? '#06b6d4' : '#ff3b9a';
-  const handR = sh ? '#e879f9' : '#e11d48'; // Right cyberware hand (viewer left): crimson red!
-  const handRDeep = sh ? '#a21caf' : '#881337';
-  const handRHi = sh ? '#fae8ff' : '#fda4af';
-  const handL = sh ? '#84cc16' : '#0ea5e9'; // Left cyberware hand (viewer right): electric cyan-blue!
-  const handLDeep = sh ? '#3f6212' : '#0369a1';
-  const handLHi = sh ? '#ecfccb' : '#bae6fd';
+  const cuffR = sh ? '#e879f9' : '#ff3b9a';
+  const cuffL = sh ? '#84cc16' : '#4ade80';
   const sclera = sh ? '#ff2e93' : '#ef233c';
   const iris = sh ? '#fde047' : '#84ff33';
   const gutsMain = sh ? '#f43f5e' : '#22d3ee';
@@ -629,45 +626,70 @@ function drawRebecca(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isB
     spPx(ctx, -6, -14 + bob, 12, 1, coatAccent);
   }
 
-  // --- SIGNATURE CANON GIANT MISMATCHED CYBERWARE HANDS (ACT 2!) ---
-  // Right arm (viewer left): OVERSIZED CRIMSON-RED cyberware forearm & mech hand!
+  // --- SLENDER SCULPTED HUMAN ARMS, PUNK WRIST CUFFS & PAINTED NAILS ---
+  // Right arm (viewer left): natural bare arm draped past open coat sleeve, hand on hip!
   spPoly(
     ctx,
     [
-      [-12, -9 + bob],
-      [-21, -5 + bob],
-      [-24, 3 + bob],
-      [-18, 7 + bob],
-      [-12, 2 + bob],
+      [-9, -9.5 + bob],
+      [-13, -7 + bob],
+      [-16.5, -1.5 + bob],
+      [-14.5, 4 + bob],
+      [-11.5, 3 + bob],
+      [-13.2, -1.2 + bob],
+      [-10.5, -5.8 + bob],
+      [-8, -7.2 + bob],
     ],
-    handR,
+    skin,
+    '#0d111b',
+    1.1,
   );
-  spPoly(ctx, [[-21, -3 + bob], [-16, -3 + bob], [-17, 2 + bob], [-22, 2 + bob]], handRDeep, null);
-  spPx(ctx, -20, -4 + bob, 4, 1, handRHi);
-  // Chunky armored red knuckle fingers flexing outward!
-  spVbox(ctx, -25, 2 + bob, 3, 5, handR);
-  spVbox(ctx, -21, 3 + bob, 3, 5, handR);
-  spPx(ctx, -24, 6 + bob, 2, 1, '#0d111b'); // painted nail claws
-  spPx(ctx, -20, 7 + bob, 2, 1, '#0d111b');
-  spPx(ctx, -15, -3 + bob, 2, 2, coatAccent); // wrist glow port
+  // Subtle forearm highlight, inner elbow crease & tiny punk tattoo ink bands
+  spLine(ctx, -13.5, -4.8 + bob, -15.2, -1.2 + bob, skinHi, 0.9);
+  spLine(ctx, -12.6, -2.0 + bob, -11.9, 1.5 + bob, skinShade, 0.8);
+  spLine(ctx, -14.8, -3.2 + bob, -12.8, -2.6 + bob, tatPink, 0.75);
+  spPx(ctx, -15.2, -1.3 + bob, 1.1, 1.1, coatAccent);
+  spLine(ctx, -15.6, -0.1 + bob, -13.2, 0.6 + bob, '#0d111b', 0.65);
+  // Slim punk wrist cuff w/ hot-pink accent stripe
+  spPx(ctx, -15.2, 1.8 + bob, 3.6, 1.5, topCol);
+  spPx(ctx, -15.0, 2.1 + bob, 3.2, 0.8, cuffR);
+  // Slender human hand resting cheekily near hip
+  spEllipse(ctx, -12.6, 4.6 + bob, 2.3, 2.0, skin, '#0d111b', 0.95);
+  spLine(ctx, -13.8, 5.2 + bob, -13.2, 6.6 + bob, skin, 1.1);
+  spLine(ctx, -12.6, 5.5 + bob, -12.1, 6.8 + bob, skin, 1.0);
+  spPx(ctx, -13.6, 6.2 + bob, 0.9, 0.9, tatPink); // tiny pink painted nail
+  spPx(ctx, -12.4, 6.4 + bob, 0.9, 0.9, tatPink);
 
-  // Left arm (viewer right): OVERSIZED ELECTRIC CYAN-BLUE cyberware hand gripping GUTS!
+  // Left arm (viewer right): natural bare human arm extending to grip GUTS!
   spPoly(
     ctx,
     [
-      [12, -9 + bob],
-      [20, -5 + bob],
-      [22, 3 + bob],
-      [15, 6 + bob],
-      [11, 0 + bob],
+      [9, -9.5 + bob],
+      [13, -6.8 + bob],
+      [16.2, -2.2 + bob],
+      [15.4, 2.4 + bob],
+      [12.4, 1.8 + bob],
+      [12.9, -1.6 + bob],
+      [10.2, -5.6 + bob],
+      [8, -7.2 + bob],
     ],
-    handL,
+    skin,
+    '#0d111b',
+    1.1,
   );
-  spPoly(ctx, [[15, -3 + bob], [19, -3 + bob], [20, 2 + bob], [16, 2 + bob]], handLDeep, null);
-  spPx(ctx, 16, -4 + bob, 4, 1, handLHi);
-  spVbox(ctx, 18, 1 + bob, 4, 5, handL);
-  spPx(ctx, 19, 5 + bob, 2, 1, tatPink); // hot-pink painted cyber nail!
-  spPx(ctx, 13, -3 + bob, 2, 2, tatPink); // wrist glow port
+  // Subtle forearm highlight, shading & matching mint/pink forearm ink accents
+  spLine(ctx, 13.6, -4.5 + bob, 14.9, -1.4 + bob, skinHi, 0.9);
+  spLine(ctx, 12.1, -2.0 + bob, 12.6, 1.0 + bob, skinShade, 0.8);
+  spLine(ctx, 12.2, -3.2 + bob, 14.4, -2.6 + bob, coatAccent, 0.75);
+  spPx(ctx, 13.4, -1.7 + bob, 1.1, 1.1, tatPink);
+  spLine(ctx, 12.4, -0.8 + bob, 14.8, -0.3 + bob, '#0d111b', 0.65);
+  // Slim punk wrist cuff w/ neon-green accent stripe
+  spPx(ctx, 12.3, 0.2 + bob, 3.6, 1.5, topCol);
+  spPx(ctx, 12.6, 0.5 + bob, 3.0, 0.8, cuffL);
+  // Slender human hand curled around GUTS receiver
+  spEllipse(ctx, 14.2, 2.4 + bob, 2.3, 1.9, skin, '#0d111b', 0.95);
+  spPx(ctx, 13.4, 3.4 + bob, 0.9, 0.9, coatAccent); // mint/green painted nail
+  spPx(ctx, 14.6, 3.3 + bob, 0.9, 0.9, coatAccent);
 
   // --- SCULPTED ANIME HEAD ---
   spEllipse(ctx, 0, -19 + bob, 8.1, 7.6, skin);
@@ -695,9 +717,9 @@ function drawRebecca(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isB
   spPx(ctx, -6, -26 + bob, 12, 2, hairHi);
   spPx(ctx, -8, -16 + bob, 2, 3, hairInner); // pink inner cheek locks
   spPx(ctx, 6, -16 + bob, 2, 3, hairInner);
-  // Wild standing spiky ahoge tuft on top!
-  spPoly(ctx, [[-1, -28 + bob], [3, -35 + bob], [4, -28 + bob]], hair);
-  spPx(ctx, 2, -33 + bob, 1, 3, hairInner);
+  // Wild standing spiky ahoge tuft on top (tucked inside 68x66 bounds)
+  spPoly(ctx, [[-1, -28 + bob], [3, -32.2 + bob], [4, -28 + bob]], hair);
+  spPx(ctx, 2, -31.2 + bob, 1, 2.5, hairInner);
 
   if (isBack) {
     // Rich spiky mint twin-tails hair back view + magenta underside tips
@@ -751,8 +773,8 @@ function drawRebecca(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isB
     spPx(ctx, -2, -12 + bob, 4, 1, '#fb7185'); // cheeky tongue peeking
   }
 
-  // Trigger-style neon kinetic sparkles around giant hands & GUTS barrel
-  spFourPointStar(ctx, -23, -10 + spark * 0.6, 2.4, tatPink);
+  // Trigger-style neon kinetic sparkles around wrist cuffs & GUTS barrel
+  spFourPointStar(ctx, -19, -4 + spark * 0.6, 2.2, tatPink);
   spFourPointStar(ctx, 26, -18 - spark * 0.6, 2.8, iris);
 }
 
@@ -767,20 +789,6 @@ function drawViktorArcane(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette
   // Arcane shoulder hex claw
   box(ctx, 10, -28 + b, 4, 16, '#f59e0b');
   r(ctx, 9, -32 + b, 6, 4, '#38bdf8');
-}
-
-function drawSevika(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 4.4) * 1.0;
-  box(ctx, -9, -12 + b, 18, 24, '#7f1d1d');
-  // Mechanical shimmer slot arm
-  box(ctx, 9, -12 + b, 7, 20, pal.shiny ? '#38bdf8' : '#a855f7');
-  r(ctx, 10, -8 + b, 5, 4, '#facc15');
-  box(ctx, -7, -26 + b, 14, 14, '#c08b6a');
-  r(ctx, -8, -28 + b, 16, 5, '#0f172a');
-  if (!isBack) {
-    r(ctx, -4, -20 + b, 3, 2, '#f59e0b');
-    r(ctx, 2, -20 + b, 3, 2, '#f59e0b');
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1672,7 +1680,7 @@ export const BESPOKE_SPRITES_EXTRA: Record<string, BespokeSpriteDrawer> = {
   cp_boss_johnny: drawJohnnySilverhand,
   cp_boss_rebecca: drawRebecca,
   arc_boss_viktor: drawViktorArcane,
-  arc_boss_sevika_boss: drawSevika,
+  arc_boss_sevika_boss: drawSevikaUpgraded,
   zentreya: drawZentreya,
   shylily: drawShylily,
   pewdiepie: drawPewDiePie,

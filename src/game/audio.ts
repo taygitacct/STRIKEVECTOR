@@ -18,7 +18,9 @@ import {
   resolveBgmStemGain,
   resolveCrossfadeGains,
   resolveEffectiveStemState,
+  resolveSoftClipSample,
   sampleVoiceBlipNote,
+  shouldTriggerBgmFadeIn,
   type AudioStemMix,
   type AudioStemState,
   type VoiceArchetype,
@@ -97,6 +99,7 @@ export class AudioEngine {
   private bgm: HTMLAudioElement | null = null;
   private bgmGain: GainNode | null = null;
   private bgmFadeTimer: number | null = null;
+  private bgmFadingOut = false;
   private bgmQueue: number[] = [];
   private bgmErrorStreak = 0;
   private visibilityListenerAttached = false;
@@ -309,8 +312,12 @@ export class AudioEngine {
 
   private fadeOutBgmAndPause(durationMs = 180): void {
     const bgm = this.bgm;
-    if (!bgm || bgm.paused) return;
+    if (!bgm || bgm.paused) {
+      this.bgmFadingOut = false;
+      return;
+    }
     this.clearBgmFadeTimer();
+    this.bgmFadingOut = true;
     if (this.bgmGain && this.ctx && this.ctx.state === 'running') {
       const now = this.ctx.currentTime;
       const durSec = Math.max(0.05, durationMs / 1000);
@@ -319,6 +326,7 @@ export class AudioEngine {
       this.bgmGain.gain.linearRampToValueAtTime(0.0001, now + durSec);
       this.bgmFadeTimer = window.setTimeout(() => {
         this.bgmFadeTimer = null;
+        this.bgmFadingOut = false;
         if (this.bgm && (this.musicTheme !== 'arcade' || this.bossThemeOverride || this.muted)) {
           this.bgm.pause();
         }
@@ -333,6 +341,7 @@ export class AudioEngine {
       if (this.bgm) this.bgm.volume = Math.max(0, startVol * fadeOut);
       if (progress >= 1) {
         this.clearBgmFadeTimer();
+        this.bgmFadingOut = false;
         if (this.bgm && (this.musicTheme !== 'arcade' || this.bossThemeOverride || this.muted)) {
           this.bgm.pause();
         }
@@ -344,26 +353,49 @@ export class AudioEngine {
     const bgm = this.bgm;
     if (!bgm || this.muted) return;
     this.clearBgmFadeTimer();
+    this.bgmFadingOut = false;
     const targetGain = this.getTargetBgmGain();
     if (this.bgmGain && this.ctx) {
+      bgm.volume = 1;
       if (this.ctx.state === 'running') {
         const now = this.ctx.currentTime;
+        const curGain = this.bgmGain.gain.value;
         this.bgmGain.gain.cancelScheduledValues(now);
-        this.bgmGain.gain.setValueAtTime(Math.max(0.001, this.bgmGain.gain.value), now);
-        this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
-        bgm.volume = 1;
+        if (curGain < targetGain * 0.96) {
+          this.bgmGain.gain.setValueAtTime(Math.max(0.001, curGain), now);
+          this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
+        } else {
+          this.bgmGain.gain.setValueAtTime(targetGain, now);
+        }
         return;
       }
-      // Keep bgmGain aligned while AudioContext resumes so there is no post-unlock jump
+      // Hold bgmGain and HTML5 element volume steady while AudioContext resumes so there is no dip or jump
       this.bgmGain.gain.value = targetGain;
+      return;
     }
     const targetVol = this.getEffectiveBgmElementVolume();
+    if (this.bgmSource) {
+      bgm.volume = 1;
+      return;
+    }
+    const startVol = bgm.volume > 0.02 && bgm.volume < targetVol ? bgm.volume : targetVol;
+    if (startVol >= targetVol * 0.96 && !bgm.paused && bgm.currentTime > 0) {
+      bgm.volume = targetVol;
+      return;
+    }
     const start = performance.now();
-    bgm.volume = Math.min(0.01, targetVol);
+    const initialVol = bgm.paused || bgm.currentTime <= 0 ? targetVol : Math.max(0.01, startVol);
+    bgm.volume = initialVol;
+    if (initialVol >= targetVol * 0.98) {
+      return;
+    }
     this.bgmFadeTimer = window.setInterval(() => {
       const progress = Math.min(1, (performance.now() - start) / durationMs);
       const { fadeIn } = resolveCrossfadeGains(progress);
-      if (this.bgm) this.bgm.volume = Math.max(0, this.getEffectiveBgmElementVolume() * fadeIn);
+      if (this.bgm) {
+        const dest = this.getEffectiveBgmElementVolume();
+        this.bgm.volume = Math.max(0, Math.min(dest, initialVol + (dest - initialVol) * fadeIn));
+      }
       if (progress >= 1) {
         this.clearBgmFadeTimer();
       }
@@ -383,8 +415,7 @@ export class AudioEngine {
       if (bus && ctx && ctx.state === 'running' && !this.muted) {
         const now = ctx.currentTime;
         bus.gain.cancelScheduledValues(now);
-        bus.gain.setValueAtTime(0.02, now);
-        bus.gain.linearRampToValueAtTime(0.72, now + Math.max(0.05, inMs / 1000));
+        bus.gain.setValueAtTime(0.72, now);
       }
       return;
     }
@@ -506,14 +537,38 @@ export class AudioEngine {
     this.stopSymphonicLoop();
     const bgm = this.ensureBgm();
     if (!bgm) return;
+    const wasPaused = bgm.paused;
+    const wasEnded = bgm.ended;
+    const shouldFade = shouldTriggerBgmFadeIn({
+      bgmPaused: wasPaused,
+      bgmEnded: wasEnded,
+      currentTime: bgm.currentTime,
+      isFadingOut: this.bgmFadingOut,
+      hasMediaSource: Boolean(this.bgmSource),
+      ctxState: this.ctx?.state ?? null,
+    });
     bgm.muted = false;
-    if (bgm.paused) {
+    if (this.bgmFadingOut) {
+      this.clearBgmFadeTimer();
+      this.bgmFadingOut = false;
+    }
+    if (wasPaused) {
       const playPromise = bgm.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {});
       }
     }
-    this.fadeInBgm(240);
+    if (shouldFade) {
+      this.fadeInBgm(180);
+    } else if (this.bgmGain && this.ctx) {
+      const targetGain = this.getTargetBgmGain();
+      if (this.ctx.state !== 'running') {
+        this.bgmGain.gain.value = targetGain;
+      }
+      bgm.volume = 1;
+    } else if (!this.bgmSource) {
+      bgm.volume = this.getEffectiveBgmElementVolume();
+    }
   }
 
   public getMusicTheme(): MusicThemeId {
@@ -802,26 +857,25 @@ export class AudioEngine {
       if (AudioCtx) {
         this.ctx = new AudioCtx();
 
-        // Warm analog tilt EQ: subtle sub punch + gentle air shimmer
-        const lowShelf = this.ctx.createBiquadFilter();
-        lowShelf.type = 'lowshelf';
-        lowShelf.frequency.value = 95;
-        lowShelf.gain.value = 1.8;
+        // Warm analog tilt EQ kept strictly on the SFX bus so pre-mastered music stays 0 dB flat
+        const sfxLowShelf = this.ctx.createBiquadFilter();
+        sfxLowShelf.type = 'lowshelf';
+        sfxLowShelf.frequency.value = 95;
+        sfxLowShelf.gain.value = 1.8;
 
-        const highShelf = this.ctx.createBiquadFilter();
-        highShelf.type = 'highshelf';
-        highShelf.frequency.value = 8200;
-        highShelf.gain.value = 0.8;
+        const sfxHighShelf = this.ctx.createBiquadFilter();
+        sfxHighShelf.type = 'highshelf';
+        sfxHighShelf.frequency.value = 8200;
+        sfxHighShelf.gain.value = 0.8;
 
-        // 4x oversampled tanh soft-clipper for harmonic glue without aliasing
+        // 4x oversampled unity-gain tanh soft-clipper (0 dB small-signal boost, smooth peak protection)
         const clipper = this.ctx.createWaveShaper();
         const curveLen = 2048;
         const softCurve = new Float32Array(new ArrayBuffer(curveLen * 4));
         const drive = 1.2;
-        const norm = Math.tanh(drive);
         for (let i = 0; i < curveLen; i++) {
           const x = (i * 2) / curveLen - 1;
-          softCurve[i] = Math.tanh(drive * x) / norm;
+          softCurve[i] = resolveSoftClipSample(x, drive);
         }
         clipper.curve = softCurve;
         clipper.oversample = '4x';
@@ -842,21 +896,21 @@ export class AudioEngine {
 
         this.master = this.ctx.createGain();
         this.master.gain.value = this.getEffectiveMasterGain();
-        this.master.connect(lowShelf);
-        lowShelf.connect(highShelf);
-        highShelf.connect(clipper);
+        this.master.connect(clipper);
         clipper.connect(analyser);
         analyser.connect(comp);
         comp.connect(this.ctx.destination);
 
-        // Structured sub-bus topology feeding master → soft-clipper → limiter
+        // Structured sub-bus topology: SFX gets subtle tilt EQ; music stays untouched & level-matched
         const makeBus = (gain: number, dest: AudioNode): GainNode => {
           const g = this.ctx!.createGain();
           g.gain.value = gain;
           g.connect(dest);
           return g;
         };
-        this.sfxBus = makeBus(this.getEffectiveSfxBusGain(), this.master);
+        sfxLowShelf.connect(sfxHighShelf);
+        sfxHighShelf.connect(this.master);
+        this.sfxBus = makeBus(this.getEffectiveSfxBusGain(), sfxLowShelf);
         this.sfxPickups = makeBus(0.92, this.sfxBus);
         this.sfxCombat = makeBus(1.0, this.sfxBus);
         this.sfxSpatial = makeBus(0.9, this.sfxBus);
@@ -2361,6 +2415,49 @@ export class AudioEngine {
       osc.start(start);
       osc.stop(start + note.dur + 0.03);
     }
+  }
+
+  /** Crisp retro CRT power-down / cheeky zip-pop SFX when closing The Cheat menu. */
+  public playTheCheatClose(locked = false): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.uiBus ?? this.sfxBus ?? this.master;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(locked ? 2400 : 3400, now);
+    lp.frequency.exponentialRampToValueAtTime(420, now + 0.24);
+    lp.connect(dest);
+
+    // CRT collapse sweep
+    const sweep = this.ctx.createOscillator();
+    sweep.type = locked ? 'sawtooth' : 'triangle';
+    sweep.frequency.setValueAtTime(locked ? 520 : 880, now);
+    sweep.frequency.exponentialRampToValueAtTime(locked ? 110 : 190, now + 0.22);
+    const sweepGain = this.ctx.createGain();
+    sweepGain.gain.setValueAtTime(0.001, now);
+    sweepGain.gain.linearRampToValueAtTime(locked ? 0.11 : 0.12, now + 0.012);
+    sweepGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.23);
+    sweep.connect(sweepGain);
+    sweepGain.connect(lp);
+    sweep.start(now);
+    sweep.stop(now + 0.25);
+
+    // Cheeky closing chirp / lock clunk
+    const blip = this.ctx.createOscillator();
+    blip.type = 'sine';
+    const blipStart = now + (locked ? 0.09 : 0.055);
+    blip.frequency.setValueAtTime(locked ? 210 : 1174.66, blipStart);
+    blip.frequency.exponentialRampToValueAtTime(locked ? 92 : 587.33, blipStart + 0.12);
+    const blipGain = this.ctx.createGain();
+    blipGain.gain.setValueAtTime(0.001, blipStart);
+    blipGain.gain.linearRampToValueAtTime(locked ? 0.14 : 0.085, blipStart + 0.008);
+    blipGain.gain.exponentialRampToValueAtTime(0.0008, blipStart + 0.14);
+    blip.connect(blipGain);
+    blipGain.connect(lp);
+    blip.start(blipStart);
+    blip.stop(blipStart + 0.16);
   }
 
   /**

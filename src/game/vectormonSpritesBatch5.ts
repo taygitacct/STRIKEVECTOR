@@ -4,6 +4,7 @@
  * PlayStation/Xbox legends, The Matrix, Cyberpunk 2077, and Streets of Rage.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import { drawJudyUpgraded, drawPanamUpgraded } from './vectormonSpritesBatch16';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -509,45 +510,7 @@ function drawTheTwins(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, is
   }
 }
 
-// ---- Cyberpunk 2077 (3) ----
-
-function drawPanam(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 2.9) * 0.8;
-  // Long sniper rifle across back
-  r(ctx, -18, -22 + b, 32, 3, '#334155');
-  r(ctx, -20, -21 + b, 6, 4, '#b45309');
-  // Aldecaldo leather jacket & jeans
-  box(ctx, -10, -10 + b, 20, 16, pal.shiny ? '#d97706' : '#b45309');
-  box(ctx, -9, 6 + b, 18, 9, '#1e3a8a');
-  r(ctx, -8, -8 + b, 16, 4, '#92400e');
-  // Dark hair + crimson nomad headscarf
-  box(ctx, -8, -23 + b, 16, 13, '#1e1b24');
-  box(ctx, -7, -20 + b, 14, 10, '#c68642');
-  r(ctx, -8, -24 + b, 16, 3, '#dc2626');
-  if (!isBack) {
-    r(ctx, -5, -16 + b, 3, 2, '#0f172a');
-    r(ctx, 2, -16 + b, 3, 2, '#0f172a');
-  }
-}
-
-function drawJudy(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 3.1) * 0.9;
-  const hair = pal.shiny ? '#38bdf8' : '#16a34a';
-  // Tech overalls & dark tee
-  box(ctx, -9, -9 + b, 18, 24, '#334155');
-  r(ctx, -7, -9 + b, 14, 7, '#0f172a');
-  r(ctx, -7, -3 + b, 14, 3, '#ec4899');
-  // Asymmetrical teal/pink bob hair
-  box(ctx, -8, -21 + b, 16, 12, '#f1c6a8');
-  r(ctx, -9, -23 + b, 14, 5, hair);
-  r(ctx, -10, -20 + b, 4, 10, '#ec4899');
-  // BD wreath goggles
-  r(ctx, -8, -24 + b, 16, 2, '#38bdf8');
-  if (!isBack) {
-    r(ctx, -5, -16 + b, 3, 2, '#0f172a');
-    r(ctx, 2, -16 + b, 3, 2, '#0f172a');
-  }
-}
+// ---- Cyberpunk 2077 (3) — Panam & Judy upgraded to 4x in vectormonSpritesBatch16.ts ----
 
 function drawJackie(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const b = Math.sin(t * 2.7) * 0.8;
@@ -611,8 +574,8 @@ export const BESPOKE_SPRITES_BATCH5: Record<string, BespokeSpriteDrawer> = {
   xb_boss_jack_blades: drawJackOfBlades,
   mx_boss_smith_mega: drawAgentSmith,
   mx_boss_twins: drawTheTwins,
-  cp_boss_panam: drawPanam,
-  cp_boss_judy: drawJudy,
+  cp_boss_panam: drawPanamUpgraded,
+  cp_boss_judy: drawJudyUpgraded,
   cp_boss_jackie: drawJackie,
   sg_boss_mrx: drawMrX,
 };

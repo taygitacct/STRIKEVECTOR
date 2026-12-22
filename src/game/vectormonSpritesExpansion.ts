@@ -5,6 +5,7 @@
  * Chainsaw Man, Bleach, JoJo, DOOM, Nintendo, One Piece, and South Park.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import { drawMakimaUpgraded } from './vectormonSpritesBatch17';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -305,24 +306,7 @@ function drawAkaza(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBac
   }
 }
 
-function drawMakima(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 3.5) * 0.9;
-  const hair = pal.shiny ? '#facc15' : '#e11d48';
-  // Public Safety suit
-  box(ctx, -8, -8 + b, 16, 22, '#f8fafc');
-  r(ctx, -2, -8 + b, 4, 18, '#0f172a'); // Black tie
-  // Long braided hair
-  box(ctx, -9, -26 + b, 18, 18, hair);
-  r(ctx, -2, -10 + b, 4, 22, hair);
-  if (!isBack) {
-    box(ctx, -6, -22 + b, 12, 10, '#fde0b5');
-    // Concentric golden control eyes
-    r(ctx, -4, -18 + b, 3, 3, '#facc15');
-    r(ctx, -3, -17 + b, 1, 1, '#991b1b');
-    r(ctx, 1, -18 + b, 3, 3, '#facc15');
-    r(ctx, 2, -17 + b, 1, 1, '#991b1b');
-  }
-}
+// Makima upgraded to 4x in vectormonSpritesBatch17.ts
 
 function drawKatanaMan(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const b = Math.sin(t * 4.7) * 1.0;
@@ -538,7 +522,7 @@ export const BESPOKE_SPRITES_EXPANSION: Record<string, BespokeSpriteDrawer> = {
   kny_boss_kokushibo: drawKokushibo,
   kny_boss_akaza: drawAkaza,
   // Chainsaw Man (2)
-  csm_boss_makima: drawMakima,
+  csm_boss_makima: drawMakimaUpgraded,
   csm_boss_katana: drawKatanaMan,
   // Bleach (1)
   bl_boss_yhwach: drawYhwach,

@@ -7174,6 +7174,7 @@ export default function App() {
         onToggleCheat={handleToggleCheat}
         onDisableAll={handleDisableAllCheats}
         onDisableMenu={handleDisableCheatMenu}
+        onDismissFx={(reason) => engineRef.current?.triggerCheatDismissFx(reason)}
         onClose={() => setTheCheatModalOpen(false)}
       />
 

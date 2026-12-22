@@ -8,6 +8,12 @@ import { BESPOKE_SPRITES_BATCH7 } from './vectormonSpritesBatch7';
 import { BESPOKE_SPRITES_BATCH8 } from './vectormonSpritesBatch8';
 import { BESPOKE_SPRITES_BATCH9 } from './vectormonSpritesBatch9';
 import { BESPOKE_SPRITES_BATCH10, drawIronmouseUpgraded } from './vectormonSpritesBatch10';
+import { BESPOKE_SPRITES_BATCH11 } from './vectormonSpritesBatch11';
+import { BESPOKE_SPRITES_BATCH12 } from './vectormonSpritesBatch12';
+import { BESPOKE_SPRITES_BATCH13 } from './vectormonSpritesBatch13';
+import { BESPOKE_SPRITES_BATCH14 } from './vectormonSpritesBatch14';
+import { BESPOKE_SPRITES_BATCH15 } from './vectormonSpritesBatch15';
+import { drawJinxUpgraded } from './vectormonSpritesBatch17';
 import {
   spEllipse,
   spFourPointStar,
@@ -724,79 +730,7 @@ function drawEggman(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: b
   }
 }
 
-function drawJinx(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {
-  const sway = Math.sin(t * 4.5) * 1.6;
-  const hair = pal.shiny ? '#a855f7' : '#00b4d8';
-  const skin = '#f8eae4';
-  const pink = '#ff2a85';
-  const denim = '#1e3a5f';
-  const metal = '#475569';
-
-  drawGroundShadow(ctx, 20, 5.5, 26, '#ec4899');
-  drawGlowAura(ctx, 18, -6, 22, '#ff2a85', 0.22);
-
-  // Twin ultra-long electric-cyan braids flowing wildly
-  poly(
-    ctx,
-    [
-      [-10, -20 + sway * 0.3],
-      [-23, -4 + sway],
-      [-20, 20 + sway],
-      [-14, 18 + sway],
-      [-14, -4],
-    ],
-    hair,
-  );
-  poly(
-    ctx,
-    [
-      [10, -20 - sway * 0.3],
-      [21, -2 - sway],
-      [18, 22 - sway],
-      [12, 18 - sway],
-      [12, -4],
-    ],
-    hair,
-  );
-  // Gold braid hair ties
-  px(ctx, -21, 5 + sway, 5, 2, '#facc15');
-  px(ctx, 15, 7 - sway, 5, 2, '#facc15');
-
-  // Boots & striped shorts
-  voxelBox(ctx, -8, 12, 5, 13, '#0f172a');
-  voxelBox(ctx, 3, 12, 5, 13, '#0f172a');
-  px(ctx, -8, 20, 5, 2, pink);
-  px(ctx, 3, 20, 5, 2, pink);
-  voxelBox(ctx, -9, 6, 18, 7, denim);
-  // Bullets belt
-  px(ctx, -9, 7, 18, 2, '#facc15');
-
-  // Cropped halter top + pale torso
-  voxelBox(ctx, -7, -6, 14, 12, skin);
-  voxelBox(ctx, -7, -6, 14, 6, '#18181b');
-  px(ctx, -6, -5, 12, 2, pink);
-
-  // Huge iconic Fishbones shark rocket launcher!
-  if (!isBack) {
-    voxelBox(ctx, 6, -15 + sway * 0.4, 22, 11, metal);
-    px(ctx, 21, -13 + sway * 0.4, 5, 3, '#f8fafc'); // teeth!
-    px(ctx, 21, -8 + sway * 0.4, 5, 2, '#f8fafc');
-    px(ctx, 16, -14 + sway * 0.4, 3, 3, '#facc15'); // shark eye
-    px(ctx, 26, -11 + sway * 0.4, 4, 4, '#ff2a85'); // glowing muzzle
-  }
-
-  // Head + manic magenta eyes
-  voxelBox(ctx, -9, -25, 18, 16, skin);
-  poly(ctx, [[-11, -22], [-9, -31], [9, -31], [11, -22], [5, -19], [-5, -19]], hair);
-  if (!isBack) {
-    px(ctx, -6, -18, 4, 4, pink);
-    px(ctx, 2, -18, 4, 4, pink);
-    px(ctx, -5, -17, 1, 1, '#fff');
-    px(ctx, 3, -17, 1, 1, '#fff');
-    px(ctx, -4, -12, 8, 2, '#0f172a');
-    px(ctx, -3, -12, 6, 1, '#fff');
-  }
-}
+// Jinx upgraded to 4x in vectormonSpritesBatch17.ts
 
 function drawArtorias(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {
   const breathe = Math.sin(t * 2.5) * 1.1;
@@ -1756,7 +1690,7 @@ const BESPOKE_SPRITES: Record<
   hk_boss_hollow_knight: drawHollowKnight,
   // 10 Gym Leaders
   sg_boss_eggman: drawEggman,
-  arc_boss_jinx_boss: drawJinx,
+  arc_boss_jinx_boss: drawJinxUpgraded,
   ds_artorias: drawArtorias,
   dm_boss_cyberdemon: drawCyberdemon,
   ps_boss_thor: drawThor,
@@ -1797,6 +1731,15 @@ const BESPOKE_SPRITES: Record<
   ...BESPOKE_SPRITES_BATCH9,
   // Expansion Pack IX — OVA Creator Girls (Batch 10: +4 -> 198 total bespoke 1:1 sprites!)
   ...BESPOKE_SPRITES_BATCH10,
+  // Expansion Pack X — Set 1 Cyberpunk Ladies (Batch 11: +3 -> 201 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH11,
+  // Expansion Pack XI — Set 2 Anime Blades & Hunters (Batch 12: +3 -> 204 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH12,
+  // Expansion Pack XII — Set 3 Arcane & Underworld (Batch 13: +3 -> 207 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH13,
+  // Expansion Pack XIII — Set 4 Hellish & Mythic (Batch 14: +3 -> 210 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH14,
+  ...BESPOKE_SPRITES_BATCH15,
 };
 
 export function getBespokeSpriteIds(): string[] {

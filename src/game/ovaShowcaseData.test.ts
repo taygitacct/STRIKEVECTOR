@@ -17,10 +17,10 @@ import {
   toggleOvaFavorite,
 } from './ovaShowcaseData.ts';
 
-test('OVA Showcase roster maps cleanly onto 12 creator bosses + Rebecca (Edgerunners) and 7 editions (91 slots)', () => {
-  assert.equal(OVA_CREATOR_GIRLS.length, 13);
+test('OVA Showcase roster maps cleanly onto 12 creator bosses + 25 anime entries and 7 editions (259 slots)', () => {
+  assert.equal(OVA_CREATOR_GIRLS.length, 37);
   assert.equal(OVA_EDITIONS.length, 7);
-  assert.equal(OVA_SLOT_COUNT, 91);
+  assert.equal(OVA_SLOT_COUNT, 259);
 
   const creatorIds = new Set(CREATOR_BOSSES.map((b) => b.id));
   const catalogIds = new Set(BOSS_CATALOG.map((b) => b.id));
@@ -30,11 +30,39 @@ test('OVA Showcase roster maps cleanly onto 12 creator bosses + Rebecca (Edgerun
       assert.ok(creatorIds.has(girl.id), `Missing creator boss id in CREATOR_BOSSES: ${girl.id}`);
     }
   }
-  assert.ok(OVA_CREATOR_GIRLS.some((g) => g.id === 'cp_boss_rebecca'));
+  for (const id of [
+    'cp_boss_rebecca',
+    'cp_boss_songbird',
+    'cp_boss_rogue',
+    'cp_boss_kiwi',
+    'kny_boss_shinobu',
+    'csm_boss_quanxi',
+    'bl_boss_unohana',
+    'arc_boss_ambessa',
+    'arc_boss_leblanc_echo',
+    'hd_boss_hecate',
+    'hh_boss_carmilla',
+    'hh_boss_rosie',
+    'hd_boss_eris',
+    'cp_boss_misty',
+    'csm_boss_falling',
+    'jjk_boss_uraume',
+    'cp_boss_panam',
+    'cp_boss_judy',
+    'cp_boss_dorio',
+    'csm_boss_makima',
+    'csm_boss_reze_bomb',
+    'arc_boss_jinx_boss',
+    'arc_boss_sevika_boss',
+    'hh_boss_velvette',
+    'hh_boss_lute',
+  ]) {
+    assert.ok(OVA_CREATOR_GIRLS.some((g) => g.id === id), `Missing anime entry in OVA_CREATOR_GIRLS: ${id}`);
+  }
 
   const slots = getAllOvaCatalogSlots();
-  assert.equal(slots.length, 91);
-  assert.equal(new Set(slots.map((s) => s.key)).size, 91);
+  assert.equal(slots.length, 259);
+  assert.equal(new Set(slots.map((s) => s.key)).size, 259);
   assert.equal(
     getOvaPortraitDropInPath('filian', 'cyber_mage'),
     './assets/ova/filian/cyber_mage.png',

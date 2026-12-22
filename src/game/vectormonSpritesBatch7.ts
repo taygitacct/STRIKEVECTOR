@@ -7,6 +7,7 @@
  * and 1x-silhouette readability invariants shared with all bespoke sprites.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import { drawDorioUpgraded } from './vectormonSpritesBatch16';
 
 function clampByte(n: number): number {
   return Math.max(0, Math.min(255, Math.round(n)));
@@ -515,109 +516,12 @@ function drawWeatherReport(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalett
   }
 }
 
-// ---- Cyberpunk: Edgerunners ----
-
-/** Chrome gorilla-arm enforcer: oversized pistons dwarf a tiny undercut head, open red jacket. */
-function drawDorio(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const chrome = pal.shiny ? '#fef08a' : '#cbd5e1';
-  const chromeDark = pal.shiny ? '#ca8a04' : '#647480';
-  const jacket = pal.shiny ? '#f97316' : '#dc2626';
-  const jacketDark = pal.shiny ? '#c2410c' : '#991b1b';
-  const pants = '#1e293b';
-  const skin = pal.shiny ? '#fcd34d' : '#d9a77e';
-  const hair = pal.shiny ? '#fef9c3' : '#e2e8f0';
-  const stomp = Math.sin(t * 4) * 1.1;
-
-  groundShadow(ctx, 26, 7, 26, '#f97316');
-
-  // Massive chrome gorilla arms (dominant silhouette)
-  vbox(ctx, -30, -12 + stomp, 13, 16, chrome);
-  vbox(ctx, 17, -12 + stomp, 13, 16, chrome);
-  vbox(ctx, -32, 2 + stomp, 12, 14, chromeDark);
-  vbox(ctx, 20, 2 + stomp, 12, 14, chromeDark);
-  vbox(ctx, -33, 14 + stomp, 13, 10, chrome);
-  vbox(ctx, 20, 14 + stomp, 13, 10, chrome);
-  px(ctx, -31, 16 + stomp, 3, 6, chromeDark);
-  px(ctx, -26, 16 + stomp, 3, 6, chromeDark);
-  px(ctx, 22, 16 + stomp, 3, 6, chromeDark);
-  px(ctx, 27, 16 + stomp, 3, 6, chromeDark);
-  px(ctx, -33, 22 + stomp, 13, 2, '#94a3b8');
-  px(ctx, 20, 22 + stomp, 13, 2, '#94a3b8');
-  px(ctx, -22, -6 + stomp, 2, 12, '#f97316');
-  px(ctx, 20, -6 + stomp, 2, 12, '#f97316');
-
-  // Stocky legs
-  vbox(ctx, -12, 12, 10, 12, pants);
-  vbox(ctx, 2, 12, 10, 12, pants);
-  vbox(ctx, -14, 21, 12, 4, '#0f172a');
-  vbox(ctx, 2, 21, 12, 4, '#0f172a');
-  px(ctx, -13, 21, 4, 2, chrome);
-  px(ctx, 9, 21, 4, 2, chrome);
-
-  // Barrel torso, open red jacket over plated chest
-  vbox(ctx, -17, -14 + stomp * 0.6, 34, 27, jacket);
-  vbox(ctx, -8, -10 + stomp * 0.6, 16, 20, chromeDark);
-  px(ctx, -6, -8 + stomp * 0.6, 12, 2, chrome);
-  px(ctx, -6, -3 + stomp * 0.6, 12, 2, chrome);
-  px(ctx, -6, 2 + stomp * 0.6, 12, 2, chrome);
-  poly(ctx, [[-17, -14], [-21, -20], [-13, -13]], jacketDark);
-  poly(ctx, [[17, -14], [21, -20], [13, -13]], jacketDark);
-  px(ctx, -17, 11 + stomp * 0.6, 34, 3, jacketDark);
-
-  // Small head with cropped undercut — swept-back flat mohawk strip (distinct
-  // silhouette from Kashimo's jagged lightning crown)
-  vbox(ctx, -8, -30 + stomp * 0.6, 16, 15, skin);
-  px(ctx, -8, -28 + stomp * 0.6, 2, 6, adj(skin, 0.8));
-  px(ctx, 6, -28 + stomp * 0.6, 2, 6, adj(skin, 0.8));
-  poly(
-    ctx,
-    [
-      [-9, -28 + stomp * 0.6],
-      [-9, -31 + stomp * 0.6],
-      [-5, -32.5 + stomp * 0.6],
-      [2, -33 + stomp * 0.6],
-      [8, -31 + stomp * 0.6],
-      [11, -26 + stomp * 0.6],
-      [8, -27.5 + stomp * 0.6],
-      [-9, -27.5 + stomp * 0.6],
-    ],
-    hair,
-  );
-  px(ctx, -9, -28 + stomp * 0.6, 20, 1, adj(hair, 0.7));
-  px(ctx, -6, -30 + stomp * 0.6, 12, 1, adj(hair, 0.82));
-  px(ctx, -4, -31.5 + stomp * 0.6, 9, 1, '#f8fafc');
-  if (!isBack) {
-    px(ctx, -6, -24 + stomp * 0.6, 4, 2, '#0f172a');
-    px(ctx, 2, -24 + stomp * 0.6, 4, 2, '#0f172a');
-    px(ctx, -5, -24 + stomp * 0.6, 2, 1, '#f97316');
-    px(ctx, 3, -24 + stomp * 0.6, 2, 1, '#f97316');
-    px(ctx, -8, -26 + stomp * 0.6, 5, 2, '#7c2d12');
-    px(ctx, -4, -19 + stomp * 0.6, 8, 2, '#0f172a');
-    px(ctx, -3, -19 + stomp * 0.6, 1, 2, '#fff');
-    px(ctx, -1, -19 + stomp * 0.6, 1, 2, '#fff');
-    px(ctx, 1, -19 + stomp * 0.6, 1, 2, '#fff');
-  } else {
-    px(ctx, -7, -29 + stomp * 0.6, 14, 8, adj(skin, 0.85));
-    poly(
-      ctx,
-      [
-        [-9, -28 + stomp * 0.6],
-        [-9, -31 + stomp * 0.6],
-        [0, -33 + stomp * 0.6],
-        [9, -31 + stomp * 0.6],
-        [9, -28 + stomp * 0.6],
-        [4, -29 + stomp * 0.6],
-        [-4, -29 + stomp * 0.6],
-      ],
-      hair,
-    );
-  }
-}
+// ---- Cyberpunk: Edgerunners — Dorio upgraded to 4x in vectormonSpritesBatch16.ts ----
 
 export const BESPOKE_SPRITES_BATCH7: Record<string, BespokeSpriteDrawer> = {
   jjk_boss_kashimo: drawKashimo,
   sg_boss_neff: drawNeff,
   hk_boss_dung_defender: drawWhiteDefender,
   jojo_boss_weather: drawWeatherReport,
-  cp_boss_dorio: drawDorio,
+  cp_boss_dorio: drawDorioUpgraded,
 };

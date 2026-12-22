@@ -864,6 +864,36 @@ export class StickFighterEngine {
     }
   }
 
+  /**
+   * Fires a crisp Pixi particle burst, expanding shockwave ring, subtle camera punch,
+   * and retro dismiss SFX when The Cheat secret console closes or re-locks.
+   * Respects South Park matte rules and Reduced Flashing accessibility mode.
+   */
+  public triggerCheatDismissFx(reason: 'close' | 'lock' = 'close'): void {
+    const isLock = reason === 'lock';
+    this.audio.playTheCheatClose(isLock);
+    if (this.reducedFlashing) return;
+
+    const isSp = this.mode === 'south_park' || Boolean(this.stage.isSouthPark);
+    const cx = ARENA_WIDTH * 0.5;
+    const cy = ARENA_HEIGHT * 0.48;
+    const primaryHex = isLock ? 0xf43f5e : 0xfacc15;
+    const secondaryHex = isLock ? 0xfacc15 : 0xfef08a;
+
+    this.emitRing(cx, cy, primaryHex, isLock ? 210 : 175);
+    this.emitSparks(cx, cy, primaryHex, isLock ? 26 : 18, isLock ? 460 : 380);
+    if (isLock) {
+      this.emitRing(cx, cy, secondaryHex, 130);
+      this.emitSparks(cx, cy, secondaryHex, 14, 290);
+    }
+    this.addCameraShake(0, isLock ? 6.5 : 4.2);
+
+    if (!isSp) {
+      this.combatJuice.triggerShockwave(cx, cy, isLock ? 18 : 13);
+      this.combatJuice.triggerChromaticHit(isLock ? 5.2 : 3.2, isLock ? 0.14 : 0.1);
+    }
+  }
+
   private areCombatCheatsActive(): boolean {
     return !this.isOnlineMode && this.mode !== 'pvp';
   }
@@ -4813,6 +4843,10 @@ export class StickFighterEngine {
         this.ambientParticles = [];
         this.colorRainParticles = [];
       }
+      if (this.particles.length > 0) {
+        this.updateParticles(rawDt);
+      }
+      this.updateFloatingLabels(rawDt);
       this.renderFrame(rawDt);
       return;
     }

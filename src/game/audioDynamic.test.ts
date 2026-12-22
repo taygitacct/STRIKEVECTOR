@@ -14,7 +14,9 @@ import {
   resolveCrossfadeGains,
   resolveEffectiveStemState,
   resolveScaledSfxGain,
+  resolveSoftClipSample,
   sampleVoiceBlipNote,
+  shouldTriggerBgmFadeIn,
 } from './audioDynamic';
 
 test('computeStemState maps game state, HP ratio, and boss enrage accurately', () => {
@@ -202,3 +204,79 @@ test('splash-to-menu normalization keeps gain, filter state, and HTML5 fallback 
   );
 });
 
+test('unity-gain soft-clipper prevents small-signal loudness jumps when attaching Web Audio', () => {
+  // Small signals pass through at ~1.0x (0 dB), avoiding the old +3.16 dB tanh/tanh(drive) boost
+  const tiny = resolveSoftClipSample(0.05, 1.2);
+  assert.ok(Math.abs(tiny / 0.05 - 1) < 0.01);
+  const nominal = resolveSoftClipSample(0.17, 1.2);
+  assert.ok(Math.abs(nominal / 0.17 - 1) < 0.02);
+
+  // Peaks are still smoothly compressed and strictly bounded below 1
+  const hot = resolveSoftClipSample(1, 1.2);
+  assert.ok(hot > nominal && hot < 1);
+  assert.equal(resolveSoftClipSample(-0.5, 1.2), -resolveSoftClipSample(0.5, 1.2));
+  assert.equal(resolveSoftClipSample(0, 1.2), 0);
+});
+
+test('shouldTriggerBgmFadeIn never dips already-playing BGM or suspended media-source audio', () => {
+  // Already playing stably on clicks/keypresses -> never fade or dip
+  assert.equal(
+    shouldTriggerBgmFadeIn({
+      bgmPaused: false,
+      bgmEnded: false,
+      currentTime: 4.2,
+      isFadingOut: false,
+      hasMediaSource: false,
+      ctxState: null,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldTriggerBgmFadeIn({
+      bgmPaused: false,
+      bgmEnded: false,
+      currentTime: 4.2,
+      isFadingOut: false,
+      hasMediaSource: true,
+      ctxState: 'running',
+    }),
+    false,
+  );
+
+  // MediaElementAudioSourceNode attached while AudioContext is still resuming -> never drop to 0.01
+  assert.equal(
+    shouldTriggerBgmFadeIn({
+      bgmPaused: true,
+      bgmEnded: false,
+      currentTime: 0,
+      isFadingOut: false,
+      hasMediaSource: true,
+      ctxState: 'suspended',
+    }),
+    false,
+  );
+
+  // Resuming from paused/ended or cancelling an active fade-out -> allow smooth fade-in
+  assert.equal(
+    shouldTriggerBgmFadeIn({
+      bgmPaused: true,
+      bgmEnded: false,
+      currentTime: 12.5,
+      isFadingOut: false,
+      hasMediaSource: true,
+      ctxState: 'running',
+    }),
+    true,
+  );
+  assert.equal(
+    shouldTriggerBgmFadeIn({
+      bgmPaused: false,
+      bgmEnded: false,
+      currentTime: 3.1,
+      isFadingOut: true,
+      hasMediaSource: true,
+      ctxState: 'running',
+    }),
+    true,
+  );
+});

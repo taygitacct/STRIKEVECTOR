@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Lock, RotateCcw, ShieldAlert, X } from 'lucide-react';
 import {
   CHEAT_OPTIONS,
@@ -146,53 +146,149 @@ interface TheCheatModalProps {
   onToggleCheat: (id: CheatId) => void;
   onDisableAll: () => void;
   onDisableMenu: () => void;
+  onDismissFx?: (reason: 'close' | 'lock') => void;
   onClose: () => void;
+}
+
+const EXIT_DURATION_MS = 280;
+
+function prefersSystemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function TheCheatModal({
   open,
   flags,
   totalBossCount,
+  reducedFlashing = false,
   onToggleCheat,
   onDisableAll,
   onDisableMenu,
+  onDismissFx,
   onClose,
 }: TheCheatModalProps) {
+  const [rendered, setRendered] = useState(open);
+  const [closingMode, setClosingMode] = useState<'close' | 'lock' | null>(null);
+  const prevOpenRef = useRef(open);
+  const pendingReasonRef = useRef<'close' | 'lock'>('close');
+  const exitTimerRef = useRef<number | null>(null);
+  const onDismissFxRef = useRef(onDismissFx);
+  onDismissFxRef.current = onDismissFx;
+
+  const clearExitTimer = useCallback(() => {
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+
+    if (open) {
+      clearExitTimer();
+      pendingReasonRef.current = 'close';
+      setClosingMode(null);
+      setRendered(true);
+      return;
+    }
+
+    if (wasOpen && !open) {
+      const reason = pendingReasonRef.current;
+      pendingReasonRef.current = 'close';
+      onDismissFxRef.current?.(reason);
+      if (reducedFlashing || prefersSystemReducedMotion()) {
+        clearExitTimer();
+        setClosingMode(null);
+        setRendered(false);
+        return;
+      }
+      setClosingMode(reason);
+      clearExitTimer();
+      exitTimerRef.current = window.setTimeout(() => {
+        exitTimerRef.current = null;
+        setClosingMode(null);
+        setRendered(false);
+      }, EXIT_DURATION_MS);
+    }
+  }, [open, reducedFlashing, clearExitTimer]);
+
+  useEffect(() => clearExitTimer, [clearExitTimer]);
+
+  const requestClose = useCallback(
+    (reason: 'close' | 'lock' = 'close') => {
+      if (closingMode !== null) return;
+      pendingReasonRef.current = reason;
+      if (reason === 'lock') {
+        onDisableMenu();
+      } else {
+        onClose();
+      }
+    },
+    [closingMode, onClose, onDisableMenu],
+  );
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        requestClose('close');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, requestClose]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
+  const isClosing = closingMode !== null;
+  const isLockClosing = closingMode === 'lock';
   const activeCount = getActiveCheatCount(flags);
 
   return (
     <div
-      data-sv-menu-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      data-sv-menu-overlay={isClosing ? undefined : 'true'}
+      aria-hidden={isClosing ? 'true' : undefined}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm ${
+        isClosing ? 'pointer-events-none sv-cheat-backdrop-exit' : ''
+      }`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose('close');
       }}
     >
+      {/* Phosphor CRT collapse beam synced with Pixi engine shockwave */}
+      {isClosing && !reducedFlashing && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-xl h-1.5 rounded-full sv-cheat-scanline-exit ${
+            isLockClosing
+              ? 'bg-gradient-to-r from-transparent via-rose-300 to-transparent shadow-[0_0_24px_rgba(244,63,94,0.85)]'
+              : 'bg-gradient-to-r from-transparent via-amber-200 to-transparent shadow-[0_0_24px_rgba(250,204,21,0.85)]'
+          }`}
+        />
+      )}
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="the-cheat-modal-title"
-        className="w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-2xl bg-[#14110b] border-2 border-amber-400/70 shadow-2xl text-slate-100"
+        className={`w-full max-w-xl max-h-[88vh] overflow-y-auto rounded-2xl bg-[#14110b] border-2 shadow-2xl text-slate-100 ${
+          isLockClosing
+            ? 'border-rose-400/85 sv-cheat-panel-lock-exit'
+            : isClosing
+              ? 'border-amber-300/90 sv-cheat-panel-exit'
+              : reducedFlashing
+                ? 'border-amber-400/70'
+                : 'border-amber-400/70 sv-panel-enter'
+        }`}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-amber-500/25 bg-gradient-to-r from-amber-950/60 via-[#1a150b] to-amber-950/40">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="shrink-0 rounded-xl bg-amber-400/15 border border-amber-400/40 p-1.5">
-              <TheCheatMascotIcon className="w-12 h-10" />
+              <TheCheatMascotIcon className={`w-12 h-10 ${isClosing ? 'sv-cheat-mascot-exit' : ''}`} />
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">
@@ -213,7 +309,7 @@ export function TheCheatModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestClose('close')}
             aria-label="Close The Cheat menu"
             className="w-9 h-9 rounded-lg bg-slate-900 border border-amber-500/35 hover:border-amber-300 text-amber-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
@@ -312,7 +408,7 @@ export function TheCheatModal({
             </button>
             <button
               type="button"
-              onClick={onDisableMenu}
+              onClick={() => requestClose('lock')}
               title="Turns off all cheats, clears the cheat flag, and re-locks this menu until discovered again."
               className="h-9 px-3 rounded-lg bg-rose-950/45 border border-rose-500/45 hover:border-rose-400 hover:bg-rose-900/50 text-xs font-semibold text-rose-200 hover:text-rose-100 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -322,7 +418,7 @@ export function TheCheatModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => requestClose('close')}
             className="h-9 px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer"
           >
             Done
