@@ -78,6 +78,7 @@ export const SAVE_BACKUP_CATEGORIES: readonly SaveBackupCategoryDef[] = [
       'strikevector_arena_forge_v1',
       'strikevector_latent_drift_v1',
       'strikevector_gundam_save_v1',
+      'strikevector_ova_showcase_v1',
     ],
   },
   {
@@ -568,6 +569,21 @@ function smartMergeEntryValue(key: string, localRaw: string, incomingRaw: string
       totalPolygons: Math.max(num(localJson, 'totalPolygons'), num(incomingJson, 'totalPolygons')),
       totalHarmonics: Math.max(num(localJson, 'totalHarmonics'), num(incomingJson, 'totalHarmonics')),
       axioms: mergedAxioms,
+    });
+  }
+
+  if (key === 'strikevector_ova_showcase_v1') {
+    const unionStr = (a: unknown, b: unknown): string[] =>
+      Array.from(
+        new Set([
+          ...(Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []),
+          ...(Array.isArray(b) ? b.filter((x): x is string => typeof x === 'string') : []),
+        ]),
+      );
+    return JSON.stringify({
+      ...incomingJson,
+      favorites: unionStr(localJson.favorites, incomingJson.favorites),
+      unlockBannerSeen: Boolean(localJson.unlockBannerSeen || incomingJson.unlockBannerSeen),
     });
   }
 

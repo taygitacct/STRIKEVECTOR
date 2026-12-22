@@ -53,6 +53,8 @@ import { useCpuAutoPlay } from './CpuAutoPlayToggle';
 import type { AudioVolumesPatch } from './VolumeControlButton';
 import { ModeShellHeader } from './ModeShellHeader';
 import { ModePauseOverlay } from './ModePauseOverlay';
+import { SouthParkBoyPortrait } from './SouthParkBoyPortrait';
+import { isMainSouthParkBoyId } from '../game/southParkBoysRig';
 import { useGameClockControl } from '../hooks/useGameClockControl';
 import {
   applyBodyGameState,
@@ -1341,16 +1343,39 @@ export function VampireSurvivorsShell({
                     </button>
                   </div>
                   <div className="flex items-center gap-3">
-                    <div
-                      className="w-12 h-12 rounded-md border-2 flex items-center justify-center font-black text-sm shrink-0"
-                      style={{
-                        borderColor: selectedCharacter.primaryColor,
-                        backgroundColor: 'rgba(0,0,0,0.65)',
-                        color: selectedCharacter.primaryColor,
-                      }}
-                    >
-                      {selectedCharacter.name.slice(0, 2).toUpperCase()}
-                    </div>
+                    {(() => {
+                      const rawSpId =
+                        selectedCharacter.category === 'south_park'
+                          ? selectedCharacter.id.replace(/^sp_/, '')
+                          : undefined;
+                      if (isMainSouthParkBoyId(rawSpId)) {
+                        return (
+                          <div
+                            className="w-13 h-13 rounded-md border-2 bg-[#171f2b] flex items-center justify-center shrink-0 overflow-hidden"
+                            style={{ borderColor: selectedCharacter.primaryColor }}
+                          >
+                            <SouthParkBoyPortrait
+                              boyId={rawSpId}
+                              size={50}
+                              framing="bust"
+                              reducedFlashing={reducedFlashing}
+                            />
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          className="w-12 h-12 rounded-md border-2 flex items-center justify-center font-black text-sm shrink-0"
+                          style={{
+                            borderColor: selectedCharacter.primaryColor,
+                            backgroundColor: 'rgba(0,0,0,0.65)',
+                            color: selectedCharacter.primaryColor,
+                          }}
+                        >
+                          {selectedCharacter.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      );
+                    })()}
                     <div>
                       <div className="text-lg font-black text-white leading-tight">
                         {selectedCharacter.name}
@@ -1463,16 +1488,42 @@ export function VampireSurvivorsShell({
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-black text-sm text-white">{c.name}</div>
+                        <div className="min-w-0">
+                          <div className="font-black text-sm text-white truncate">{c.name}</div>
                           <div className="text-[11px] text-slate-400">
                             {c.sourceLabel} · {c.title}
                           </div>
                         </div>
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0 mt-1"
-                          style={{ backgroundColor: c.primaryColor }}
-                        />
+                        {(() => {
+                          const rawSpId =
+                            c.category === 'south_park' ? c.id.replace(/^sp_/, '') : undefined;
+                          if (isMainSouthParkBoyId(rawSpId)) {
+                            return (
+                              <div
+                                className="w-11 h-11 rounded-md bg-[#171f2b] border shrink-0 overflow-hidden flex items-center justify-center"
+                                style={{
+                                  borderColor: isSelected
+                                    ? c.accentColor
+                                    : 'rgba(51,65,85,0.75)',
+                                }}
+                              >
+                                <SouthParkBoyPortrait
+                                  boyId={rawSpId}
+                                  size={42}
+                                  framing="full"
+                                  showWeapon={isSelected}
+                                  reducedFlashing={reducedFlashing}
+                                />
+                              </div>
+                            );
+                          }
+                          return (
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 mt-1"
+                              style={{ backgroundColor: c.primaryColor }}
+                            />
+                          );
+                        })()}
                       </div>
                       <div className="mt-2 text-xs font-semibold text-emerald-300">
                         {c.perkSummary}

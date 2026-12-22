@@ -183,6 +183,7 @@ function resolveAudioProfile(modeId: CatalogModeId): ModeIntroAudioProfile {
     case 'vectormon_pvp':
     case 'sega_genesis':
     case 'nintendo':
+    case 'ova_showcase':
       return 'retro_chip';
     case 'survival':
     case 'story':

@@ -255,6 +255,7 @@ export function GundamHangarDock({
       },
       builderParts: [],
       equippedExSkillIds: [],
+      equippedCartridges: [],
       paint: { ...base.palette },
       updatedAtMs: Date.now(),
     });

@@ -31,7 +31,8 @@ export type ModeSpeedId =
   | 'training_lab'
   | 'rhythm_boss'
   | 'latent_drift'
-  | 'gundam_command';
+  | 'gundam_command'
+  | 'ova_showcase';
 
 export type ModeSpeedSupport = 'live' | 'locked' | 'saved_phase2';
 

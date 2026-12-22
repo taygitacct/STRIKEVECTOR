@@ -24,6 +24,7 @@ interface ModeGalleryModalProps {
   open: boolean;
   focusedModeId: CatalogModeId;
   isStaticItch: boolean;
+  allBossesUnlocked?: boolean;
   preferredPadIndex?: number | null;
   onFocusMode: (mode: ModeCatalogEntry) => void;
   onLaunchMode: (mode: ModeCatalogEntry) => void;
@@ -69,6 +70,7 @@ export function ModeGalleryModal({
   open,
   focusedModeId,
   isStaticItch,
+  allBossesUnlocked = false,
   preferredPadIndex = null,
   onFocusMode,
   onLaunchMode,
@@ -89,7 +91,10 @@ export function ModeGalleryModal({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
 
-  const allModes = useMemo(() => getCatalogModes(isStaticItch), [isStaticItch]);
+  const allModes = useMemo(
+    () => getCatalogModes(isStaticItch, { includeAllBossesSecret: allBossesUnlocked }),
+    [isStaticItch, allBossesUnlocked],
+  );
 
   const counts = useMemo(
     () => ({

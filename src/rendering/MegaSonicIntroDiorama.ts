@@ -6,7 +6,7 @@ import type { ModeIntroBossSlot } from '../game/modeIntroLogic';
 import type { Finale3DClipName } from './finale3DBossManifest';
 
 // Pre-allocated math helpers so the per-frame render loop allocates zero GC objects.
-const _camTarget = new THREE.Vector3(0, 1.48, -0.35);
+const _camTarget = new THREE.Vector3(0, 1.32, -0.35);
 const _lookAtTmp = new THREE.Vector3();
 const _ringDummy = new THREE.Object3D();
 
@@ -145,24 +145,48 @@ function createRadialShadowTexture(): THREE.CanvasTexture {
  */
 function applyLockedSilhouetteTint(rig: ProceduralBossRig, rimHex: string): void {
   const rimColor = new THREE.Color(rimHex);
-  const darkBase = new THREE.Color(0x070d1a);
+  const obsidianBase = new THREE.Color(0x09101d);
   rig.root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
-      const std = m as THREE.MeshStandardMaterial;
-      if (std.isMeshStandardMaterial) {
-        std.color.lerp(darkBase, 0.86);
-        std.roughness = Math.min(0.42, Math.max(0.18, std.roughness));
-        std.metalness = Math.max(0.62, std.metalness);
-        std.emissive.copy(rimColor);
-        std.emissiveIntensity = 0.08;
+      const std = m as THREE.MeshStandardMaterial & {
+        clearcoat?: number;
+        clearcoatRoughness?: number;
+      };
+      if (!std.isMeshStandardMaterial) continue;
+      const isGlassLike = std.transparent && std.opacity < 0.6;
+      const isLiquidGel = std.transparent && std.opacity >= 0.6;
+      std.map = null;
+      std.emissiveMap = null;
+      std.color.copy(obsidianBase);
+      std.roughness = isGlassLike ? 0.6 : 0.84;
+      std.metalness = isGlassLike ? 0.1 : 0.14;
+      if (typeof std.clearcoat === 'number') {
+        std.clearcoat = 0;
       }
+      if (isGlassLike) {
+        // Keep canopies faint so Eggman's silhouette reads clearly instead of a glowing dome
+        std.opacity = 0.1;
+        std.depthWrite = false;
+        std.emissive.setHex(0x000000);
+        std.emissiveIntensity = 0;
+      } else if (isLiquidGel) {
+        // Keep Chaos Zero's torso solid-readable rather than a faint hollow teal ghost
+        std.opacity = 0.92;
+        std.depthWrite = true;
+        std.emissive.copy(rimColor);
+        std.emissiveIntensity = 0.025;
+      } else {
+        std.emissive.copy(rimColor);
+        std.emissiveIntensity = 0.02;
+      }
+      std.needsUpdate = true;
     }
   });
   for (let i = 0; i < rig.baseEmissive.length; i++) {
-    rig.baseEmissive[i] = { color: rimColor.getHex(), intensity: 0.08 };
+    rig.baseEmissive[i] = { color: rimColor.getHex(), intensity: 0.02 };
   }
 }
 
@@ -239,7 +263,7 @@ export class MegaSonicIntroDiorama {
     }
 
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 80);
-    this.camera.position.set(0, 2.05, 9.2);
+    this.camera.position.set(0, 2.05, 10.15);
     this.camera.lookAt(_camTarget);
 
     this.buildLighting();
@@ -728,8 +752,8 @@ export class MegaSonicIntroDiorama {
     // Subtle hero camera orbital arc + FOV widen during hero accent beat
     const orbitAmp = reduced ? 0.0 : 1.0;
     const camX = Math.sin(norm * Math.PI * 1.1 - 0.55) * 1.05 * orbitAmp;
-    const camY = THREE.MathUtils.lerp(2.15, 1.78, Math.min(1, norm * 1.2)) + Math.sin(t * 0.7) * 0.06 * orbitAmp;
-    const camZ = norm > 0.5 ? THREE.MathUtils.lerp(9.1, 8.35, Math.min(1, (norm - 0.5) * 2.0)) : 9.25;
+    const camY = THREE.MathUtils.lerp(2.15, 1.82, Math.min(1, norm * 1.2)) + Math.sin(t * 0.7) * 0.06 * orbitAmp;
+    const camZ = norm > 0.5 ? THREE.MathUtils.lerp(10.05, 9.25, Math.min(1, (norm - 0.5) * 2.0)) : 10.2;
     this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, camX, 3.2, dt);
     this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, camY, 3.2, dt);
     this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, camZ, 3.2, dt);
@@ -740,7 +764,7 @@ export class MegaSonicIntroDiorama {
       this.camera.updateProjectionMatrix();
     }
 
-    _lookAtTmp.set(0, 1.48 + Math.sin(t * 0.5) * 0.04 * orbitAmp, -0.35);
+    _lookAtTmp.set(0, 1.32 + Math.sin(t * 0.5) * 0.04 * orbitAmp, -0.35);
     this.camera.lookAt(_lookAtTmp);
   }
 

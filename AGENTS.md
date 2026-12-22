@@ -61,6 +61,7 @@ STRIKEVECTOR is a TypeScript + React 19 + Vite + Express application pairing imp
 | `bosses.ts` | `CREATOR_BOSSES` (**53** YouTube/Twitch/Kick bosses incl. *Shoe0nHead*), `DARK_SOULS_CHAPTERS` (**10** chapters across 30 floors with minions, mini-bosses, and 10 bosses on `3, 6, ..., 30`), `BossProfileDef`, and `BossAccessoryKind` |
 | `themedUniverses.ts` / `themedUniversesBatchA.ts` / `themedUniversesBatchB.ts` | Unified data specs (`THEMED_UNIVERSES`, `NON_STANDARD_MODE_OPTIONS`) across **19 themed universes** (9 core + 10 fandom expansions: `jujutsu_kaisen`, `demon_slayer`, `chainsaw_man`, `hazbin_hotel`, `hades`, `hollow_knight`, `jojo`, `bleach`, `arcane`, `doom`) |
 | `southPark.ts` | `SOUTH_PARK_BOYS` (Stan, Kyle, Cartman, Kenny), `71` regular enemies, `25` Celebrity Mini-Bosses, `42` Bosses, and `13` South Park stages (incl. Canadian DLC / Imaginationland mini-arc) |
+| `southParkBoysRig.ts` | Modern-season borderless construction-paper cutout rigs for Stan, Kyle, Cartman & Kenny, canonical TV matte palettes, replacement eye/mouth/hand resolver, 3/4 facing parallax, cached `256×256` cardstock grain pattern, and matte episode weapons (shared with `SouthParkBoyPortrait.tsx`, Core Arena, Training Lab & Vampire Survivors) |
 | `southParkExtras.ts` | Canadian DLC / Imaginationland stages (`canada_border`, `scotts_igloo`, `imagination_citadel`), matte comic speech-bubble callouts, cardboard-flap wobble physics, and flat scissors-cut stage props |
 | `bossCatalog.ts` | Unified **324-boss** compendium (`BOSS_CATALOG`), `localStorage` persistence (`strikevector_boss_compendium_v1`), kill tracking across all **24** `BossGameModeCategory` tabs, `getBossAvatarShoutLines`, and zero-spoiler `getModeBossStats` masking |
 | `bossCatchphrasesCore.ts` / `SouthPark.ts` / `Themed.ts` / `FandomsA.ts` / `FandomsB.ts` | Catchphrase banks wired into `getBossAvatarShoutLines()` for all 324 bosses |
@@ -221,6 +222,7 @@ npx --yes tsx --test \
   src/game/sideScrollHeroSprites.test.ts \
   src/game/sideScrollLogic.test.ts \
   src/game/sideScrollStageArt.test.ts \
+  src/game/southParkBoysRig.test.ts \
   src/game/southParkExtras.test.ts \
   src/game/splashScreenData.test.ts \
   src/game/trainingLabLogic.test.ts \

@@ -543,7 +543,7 @@ export function GundamSkirmishView({
     // Target first selected hostile or nearest threat around cursor/hero
     for (const id of rt.selectedIds) {
       const u = sim.getUnitById(id);
-      if (u && u.alive && u.camp !== PLAYER_CAMP && u.camp !== 'neutral') {
+      if (u && u.alive && u.camp !== PLAYER_CAMP) {
         tx = u.x;
         tz = u.z;
         break;

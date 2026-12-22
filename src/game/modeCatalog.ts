@@ -14,7 +14,8 @@ export type StandaloneArcadeModeId =
   | 'vectormon_pvp'
   | 'bongo_boss'
   | 'latent_drift'
-  | 'gundam_command';
+  | 'gundam_command'
+  | 'ova_showcase';
 
 export type InlineSelectableModeId =
   | 'survival'
@@ -69,6 +70,12 @@ export interface ModeCatalogEntry {
   portraitPath: string;
   /** Optional relative drop-in PNG hero backdrop slot (16:9 recommended). */
   heroPath: string;
+  /** Optional secret unlock gate; hidden from Quick Launch and All Modes until satisfied. */
+  secretUnlockGate?: 'all_bosses';
+}
+
+export interface CatalogVisibilityOptions {
+  includeAllBossesSecret?: boolean;
 }
 
 export const SHELF_STORAGE_KEY = 'strikevector_home_shelf_v1';
@@ -161,6 +168,8 @@ function pickModeIcon(id: string, group: ModeGroupId): ModeIconKey {
       return 'waves';
     case 'gundam_command':
       return 'shield';
+    case 'ova_showcase':
+      return 'sparkles';
     default:
       return group === 'themed' ? 'layers' : 'sparkles';
   }
@@ -419,10 +428,28 @@ const ARCADE_MODE_ENTRIES: ModeCatalogEntry[] = [
   }),
 ];
 
-/** Canonical unified catalog covering all 41 playable modes (40 on static itch builds). */
+const SECRET_SPECIAL_ENTRIES: ModeCatalogEntry[] = [
+  buildEntry({
+    id: 'ova_showcase',
+    group: 'special',
+    groupLabel: 'Special Edition',
+    title: 'OVA Special Lookbook',
+    shortTitle: 'OVA Lookbook',
+    monogram: 'OV',
+    tagline: 'Late-90s anime OVA showcase across 12 creators and 7 editions.',
+    meta: 'Secret · 84 Plates',
+    accentHex: '#f472b6',
+    launchKind: 'standalone',
+    hasCustomizeOptions: false,
+    secretUnlockGate: 'all_bosses',
+  }),
+];
+
+/** Canonical unified catalog covering all 42 modes (41 unlocked at start + 1 secret Vault reward; online excluded on static itch builds). */
 export const MODE_CATALOG: readonly ModeCatalogEntry[] = [
   ...CORE_MODE_ENTRIES,
   ...NON_STANDARD_ENTRIES.filter((m) => m.group === 'special'),
+  ...SECRET_SPECIAL_ENTRIES,
   ...ARCADE_MODE_ENTRIES,
   ...NON_STANDARD_ENTRIES.filter((m) => m.group === 'themed'),
 ];
@@ -431,10 +458,16 @@ const MODE_BY_ID = new Map<CatalogModeId, ModeCatalogEntry>(
   MODE_CATALOG.map((entry) => [entry.id, entry]),
 );
 
-export function getCatalogModes(isStaticItch = false): ModeCatalogEntry[] {
-  return isStaticItch
-    ? MODE_CATALOG.filter((m) => m.id !== 'online')
-    : [...MODE_CATALOG];
+export function getCatalogModes(
+  isStaticItch = false,
+  options: CatalogVisibilityOptions = {},
+): ModeCatalogEntry[] {
+  const includeOva = options.includeAllBossesSecret === true;
+  return MODE_CATALOG.filter((m) => {
+    if (isStaticItch && m.id === 'online') return false;
+    if (m.secretUnlockGate === 'all_bosses' && !includeOva) return false;
+    return true;
+  });
 }
 
 export function getModeCatalogEntry(id: string | null | undefined): ModeCatalogEntry | null {
@@ -447,23 +480,32 @@ export function isStandaloneArcadeMode(id: string): id is StandaloneArcadeModeId
   return Boolean(entry && entry.launchKind === 'standalone' && entry.id !== 'vampire_survivors');
 }
 
+export const SECRET_OVA_MODE_ID: CatalogModeId = 'ova_showcase';
+
 export function sanitizeShelfModeIds(
   raw: unknown,
   isStaticItch = false,
   maxTiles = MAX_SHELF_TILES,
+  options: CatalogVisibilityOptions = {},
 ): CatalogModeId[] {
-  const safeMax = Math.max(0, Math.floor(maxTiles));
+  const includeOva = options.includeAllBossesSecret === true;
+  // Expand Quick Launch cleanly by +1 tile once the secret OVA reward unlocks so no user tile is evicted.
+  const effectiveMax = includeOva && maxTiles === MAX_SHELF_TILES ? maxTiles + 1 : maxTiles;
+  const safeMax = Math.max(0, Math.floor(effectiveMax));
   if (safeMax === 0) return [];
 
-  const validSet = new Set(getCatalogModes(isStaticItch).map((m) => m.id));
+  const validSet = new Set(getCatalogModes(isStaticItch, options).map((m) => m.id));
   const pinGundam = validSet.has(PERMANENT_SHELF_MODE_ID);
-  const nonPinnedCap = pinGundam ? Math.max(0, safeMax - 1) : safeMax;
+  const pinOva = includeOva && validSet.has(SECRET_OVA_MODE_ID);
+  const pinnedCount = (pinGundam ? 1 : 0) + (pinOva ? 1 : 0);
+  const nonPinnedCap = Math.max(0, safeMax - pinnedCount);
   const seen = new Set<CatalogModeId>();
   const result: CatalogModeId[] = [];
 
   const pushUnique = (id: unknown) => {
     if (typeof id !== 'string') return;
     if (pinGundam && id === PERMANENT_SHELF_MODE_ID) return;
+    if (pinOva && id === SECRET_OVA_MODE_ID) return;
     if (!validSet.has(id as CatalogModeId)) return;
     const typed = id as CatalogModeId;
     if (seen.has(typed)) return;
@@ -498,6 +540,10 @@ export function sanitizeShelfModeIds(
     result.splice(insertIdx, 0, PERMANENT_SHELF_MODE_ID);
   }
 
+  if (pinOva) {
+    result.push(SECRET_OVA_MODE_ID);
+  }
+
   return result;
 }
 
@@ -506,20 +552,26 @@ export function recordShelfMode(
   modeId: CatalogModeId,
   isStaticItch = false,
   maxTiles = MAX_SHELF_TILES,
+  options: CatalogVisibilityOptions = {},
 ): CatalogModeId[] {
-  return sanitizeShelfModeIds([modeId, ...current], isStaticItch, maxTiles);
+  return sanitizeShelfModeIds([modeId, ...current], isStaticItch, maxTiles, options);
 }
 
-export function loadShelfModeIds(isStaticItch = false): CatalogModeId[] {
+export function loadShelfModeIds(
+  isStaticItch = false,
+  options: CatalogVisibilityOptions = {},
+): CatalogModeId[] {
   try {
     if (typeof window === 'undefined') {
-      return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch);
+      return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch, MAX_SHELF_TILES, options);
     }
     const raw = window.localStorage.getItem(SHELF_STORAGE_KEY);
-    if (!raw) return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch);
-    return sanitizeShelfModeIds(JSON.parse(raw), isStaticItch);
+    if (!raw) {
+      return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch, MAX_SHELF_TILES, options);
+    }
+    return sanitizeShelfModeIds(JSON.parse(raw), isStaticItch, MAX_SHELF_TILES, options);
   } catch {
-    return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch);
+    return sanitizeShelfModeIds(DEFAULT_SHELF_MODE_IDS, isStaticItch, MAX_SHELF_TILES, options);
   }
 }
 

@@ -545,7 +545,7 @@ export function ModeIntroOverlay({
           <div
             ref={actShutterRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-8 flex items-center justify-center"
+            className="pointer-events-none absolute inset-x-0 top-10 sm:top-12 flex items-center justify-center"
           >
             <div className="font-display text-lg sm:text-2xl font-extrabold tracking-[0.34em] text-sky-300/90 uppercase drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)]">
               Act 1
@@ -564,7 +564,7 @@ export function ModeIntroOverlay({
         />
 
         {/* Boss Trio Nameplates (Zero-Spoiler: shows ??? until defeated in Boss Vault) */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[132px] sm:bottom-[142px] px-6 sm:px-12">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[154px] sm:bottom-[170px] px-6 sm:px-12">
           <div className="mx-auto grid max-w-5xl grid-cols-3 gap-4 text-center">
             {plan.bosses.map((boss) => (
               <div key={boss.bossId} className="min-w-0">
@@ -585,7 +585,7 @@ export function ModeIntroOverlay({
         </div>
 
         {/* Lower-left unobstructed title lockup & unboxed metadata */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-6 pb-8 sm:px-12 sm:pb-10">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-6 pb-10 sm:px-12 sm:pb-12">
           <div className="mx-auto flex max-w-6xl items-end justify-between gap-6">
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-semibold uppercase tracking-[0.24em] text-sky-300">

@@ -12,19 +12,27 @@ import {
   stepModeGalleryPage,
 } from './modeCatalog.ts';
 
-test('MODE_CATALOG exposes all 41 unique modes with accurate group counts', () => {
-  assert.equal(MODE_CATALOG.length, 41);
+test('MODE_CATALOG exposes all 42 unique modes and gates secret OVA Showcase until unlocked', () => {
+  assert.equal(MODE_CATALOG.length, 42);
   const ids = new Set(MODE_CATALOG.map((m) => m.id));
   assert.equal(ids.size, MODE_CATALOG.length);
 
   const count = (group: string) => MODE_CATALOG.filter((m) => m.group === group).length;
   assert.equal(count('core'), 6);
-  assert.equal(count('special'), 5);
+  assert.equal(count('special'), 6);
   assert.equal(count('arcade'), 11);
   assert.equal(count('themed'), 19);
 
+  // Locked players never see secret all-bosses rewards
+  assert.equal(getCatalogModes(false).length, 41);
+  assert.equal(getCatalogModes(false).some((m) => m.id === 'ova_showcase'), false);
   assert.equal(getCatalogModes(true).length, 40);
   assert.equal(getCatalogModes(true).some((m) => m.id === 'online'), false);
+
+  // Unlocked players see OVA Special Lookbook
+  const unlocked = getCatalogModes(false, { includeAllBossesSecret: true });
+  assert.equal(unlocked.length, 42);
+  assert.equal(unlocked.some((m) => m.id === 'ova_showcase'), true);
 });
 
 test('every mode uses relative drop-in PNG slots and concise taglines', () => {

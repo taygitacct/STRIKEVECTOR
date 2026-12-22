@@ -12,6 +12,10 @@ import {
 } from '../rendering/vector25d';
 import type { BossAccessoryKind } from './bosses';
 import type { SouthParkCharacterSpec } from './southPark';
+import {
+  drawSouthParkBoyCutout,
+  isMainSouthParkBoyId,
+} from './southParkBoysRig';
 import type { UniverseCharacterSpec } from './themedUniverses';
 import { getTransformSpecByTier } from './transformations';
 import type { EnemyArchetype, FighterAction } from './types';
@@ -2201,6 +2205,29 @@ function drawSouthParkCharacter(
   isBlocking: boolean,
   isWindup: boolean,
 ): void {
+  if (isMainSouthParkBoyId(sp.id)) {
+    drawSouthParkBoyCutout(g, {
+      boyId: sp.id,
+      x,
+      y,
+      facing,
+      scale: appearance.scale,
+      action,
+      actionProgress,
+      runPhase,
+      time,
+      sp,
+      flashWhite,
+      isBlocking,
+      isWindup,
+      isPlayer: appearance.archetype === 'player',
+      reducedFlashing: appearance.reducedFlashing,
+      southParkMelee: appearance.southParkMelee,
+      meleeWeapon: appearance.meleeWeapon,
+    });
+    return;
+  }
+
   const s = appearance.scale * (sp.heightMult || 1);
   const wMul = sp.widthMult || 1;
   const ink = 0x0a0a0d;

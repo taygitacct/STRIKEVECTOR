@@ -410,17 +410,14 @@ export class GundamSim {
   public readonly exCooldowns: Record<GundamCamp, Record<string, number>> = {
     camp_a: {},
     camp_b: {},
-    neutral: {},
   };
   public readonly warshipLinkCooldown: Record<GundamCamp, number> = {
     camp_a: 0,
     camp_b: 0,
-    neutral: 0,
   };
   public readonly overdriveTimer: Record<GundamCamp, number> = {
     camp_a: 0,
     camp_b: 0,
-    neutral: 0,
   };
   private seenCampA = false;
   private seenCampB = false;
@@ -1161,7 +1158,7 @@ export class GundamSim {
       targetsHit = 1;
     } else if (skillId === 'ex_head_vulcans') {
       const candidates = this.units
-        .filter((u) => u.alive && u.camp !== camp && u.camp !== 'neutral')
+        .filter((u) => u.alive && u.camp !== camp)
         .map((u) => ({ u, d: Math.hypot(u.x - hero.x, u.z - hero.z) }))
         .filter((e) => e.d <= 130)
         .sort((a, b) => a.d - b.d)
@@ -1174,7 +1171,7 @@ export class GundamSim {
       hero.vx += Math.sin(hero.yaw) * 40;
       hero.vz += Math.cos(hero.yaw) * 40;
       for (const u of this.units) {
-        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (!u.alive || u.camp === camp) continue;
         if (Math.hypot(u.x - hero.x, u.z - hero.z) <= 46) {
           this.applyDamage(u, 115 * dmgScale, 55 * stagScale, 0.4, hero.id, camp, hero.possessedByPlayer, true);
           targetsHit += 1;
@@ -1182,7 +1179,7 @@ export class GundamSim {
       }
     } else if (skillId === 'ex_gouf_heat_shock') {
       for (const u of this.units) {
-        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (!u.alive || u.camp === camp) continue;
         if (Math.hypot(u.x - hero.x, u.z - hero.z) <= 68) {
           this.applyDamage(u, 78 * dmgScale, 65 * stagScale, 0.35, hero.id, camp, hero.possessedByPlayer, true);
           targetsHit += 1;
@@ -1203,14 +1200,14 @@ export class GundamSim {
         }
       }
       for (const u of this.units) {
-        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (!u.alive || u.camp === camp) continue;
         if (Math.hypot(u.x - cx, u.z - cz) <= 32) {
           this.applyDamage(u, 138 * dmgScale, 48 * stagScale, 0.3, hero.id, camp, hero.possessedByPlayer, true);
           targetsHit += 1;
         }
       }
       for (const st of this.structures) {
-        if (!st.alive || st.camp === camp || st.camp === 'neutral') continue;
+        if (!st.alive || st.camp === camp) continue;
         if (Math.hypot(st.x - cx, st.z - cz) <= 36) {
           st.hp = Math.max(0, st.hp - Math.round(135 * dmgScale));
           if (st.hp === 0) st.alive = false;
@@ -1277,14 +1274,14 @@ export class GundamSim {
     let targetsHit = 0;
 
     for (const u of this.units) {
-      if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+      if (!u.alive || u.camp === camp) continue;
       if (Math.hypot(u.x - tx, u.z - tz) <= radiusM) {
         this.applyDamage(u, power, 80, 0.55, hero?.id ?? null, camp, Boolean(hero?.possessedByPlayer), true);
         targetsHit += 1;
       }
     }
     for (const st of this.structures) {
-      if (!st.alive || st.camp === camp || st.camp === 'neutral') continue;
+      if (!st.alive || st.camp === camp) continue;
       if (Math.hypot(st.x - tx, st.z - tz) <= radiusM + 10) {
         st.hp = Math.max(0, st.hp - Math.round(power * 0.85));
         if (st.hp === 0) st.alive = false;

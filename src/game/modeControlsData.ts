@@ -202,6 +202,20 @@ export const MODE_CONTROLS_GUIDES: Readonly<Record<ModeSpeedId, ModeControlsGuid
     gamepad: 'Right stick steers cockpit/chase aim · Esc exits lock or cancels placement',
     tip: 'Click alert pings or the bottom-left Radar to jump across the sector; right-click the Radar to issue formation moves.',
   },
+  ova_showcase: {
+    id: 'ova_showcase',
+    title: 'OVA Special Lookbook',
+    goal: 'Browse 12 creator girls across 7 late-90s anime OVA editions and swap between portrait cards, sprites, live 2D rigs, and 3D models.',
+    keyboard: [
+      { action: 'Previous / Next Girl', binding: 'Left / Right Arrows' },
+      { action: 'Cycle Edition', binding: 'Up / Down Arrows' },
+      { action: 'Switch View Mode', binding: '1 Card · 2 Sprite · 3 Rig · 4 3D' },
+      { action: 'Favorite / Zoom', binding: 'F Favorite · Z Inspect' },
+      { action: 'Slideshow / Back', binding: 'Space Play/Pause · Esc Exit' },
+    ],
+    gamepad: 'D-pad browse girls & editions · LB/RB editions · LT/RT view mode · A inspect · B back',
+    tip: 'Drop 3:4 PNG plates into ./assets/ova/<id>/<edition>.png to upgrade any placeholder card automatically.',
+  },
 };
 
 export function getModeControlsGuide(modeId: ModeSpeedId): ModeControlsGuide {

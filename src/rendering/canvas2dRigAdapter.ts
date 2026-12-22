@@ -7,6 +7,7 @@ import {
   type StickAppearance,
 } from '../game/rig';
 import type { FighterAction } from '../game/types';
+import { getCardstockGrainPattern } from '../game/southParkBoysRig';
 import { drawBespokeBossSprite, hasBespokeBossSprite } from './bespokeBossSprite';
 
 type ColorInput = number | string | undefined | null;
@@ -503,80 +504,96 @@ export function drawRigToCanvas(
   }
 
   const glowAlpha = isPaperCutout ? 0 : (opts.glowAlpha ?? 0.36);
+  const spId = opts.appearance.southParkSpec?.id;
+  const applyPaperGrain =
+    isPaperCutout &&
+    !opts.flashWhite &&
+    (spId === 'stan' || spId === 'kyle' || spId === 'cartman' || spId === 'kenny');
 
   ctx.save();
   const mainAdapter = new Canvas2DGraphicsAdapter(ctx, 1);
-  // Capture glow into a lightweight command buffer only if non-zero so the real
-  // body draws cleanly on top of its soft aura (matching PixiJS layer order).
+  // Capture glow (or borderless South Park cutout for silhouette-clipped paper grain)
+  // into a lightweight scratch buffer with zero extra allocations.
   let glowCanvas: HTMLCanvasElement | null = null;
   let glowAdapter: Canvas2DGraphicsAdapter | null = null;
 
-  if (glowAlpha > 0.02 && typeof document !== 'undefined') {
+  if ((glowAlpha > 0.02 || applyPaperGrain) && typeof document !== 'undefined') {
     const srcW = ctx.canvas.width;
     const srcH = ctx.canvas.height;
     if (srcW > 0 && srcH > 0) {
-      glowCanvas = getScratchGlowCanvas(srcW, srcH);
-      const gCtx = glowCanvas?.getContext('2d');
-      if (gCtx && glowCanvas) {
-        gCtx.save();
-        gCtx.setTransform(ctx.getTransform());
-        glowAdapter = new Canvas2DGraphicsAdapter(gCtx, 1);
+      if (glowAlpha > 0.02) {
+        glowCanvas = getScratchGlowCanvas(srcW, srcH);
+        const gCtx = glowCanvas?.getContext('2d');
+        if (gCtx && glowCanvas) {
+          gCtx.save();
+          gCtx.setTransform(ctx.getTransform());
+          glowAdapter = new Canvas2DGraphicsAdapter(gCtx, 1);
+        }
       }
-    }
-  }
+      const scratchBody = getScratchBodyCanvas(srcW, srcH);
+      const bCtx = scratchBody?.getContext('2d');
+      if (scratchBody && bCtx) {
+        bCtx.save();
+        bCtx.setTransform(ctx.getTransform());
+        const bodyAdapter = new Canvas2DGraphicsAdapter(bCtx, 1);
+        const bodyGlow = glowAdapter ?? new Canvas2DGraphicsAdapter(bCtx, 0);
+        updateRigAndDraw(
+          bodyAdapter.asPixiGraphics(),
+          bodyGlow.asPixiGraphics(),
+          opts.rig,
+          opts.x,
+          opts.y,
+          opts.facing,
+          opts.action,
+          opts.actionProgress ?? 0,
+          opts.runPhase ?? 0,
+          opts.vy ?? 0,
+          opts.time,
+          opts.dt,
+          opts.appearance,
+          opts.flashWhite ?? false,
+          opts.isBlocking ?? false,
+          opts.isWindup ?? false,
+        );
+        bCtx.restore();
+        glowCanvas?.getContext('2d')?.restore();
 
-  const noopGlow = glowAdapter ?? new Canvas2DGraphicsAdapter(ctx, 0);
-  if (glowAdapter) {
-    // Wait until after draw to composite glow UNDER the crisp ink body?
-    // Actually PixiJS draws `trail` (glowG) behind `g`, so drawing to scratch
-    // lets us composite glowG underneath cleanly with zero extra allocations!
-    const scratchBody = getScratchBodyCanvas(ctx.canvas.width, ctx.canvas.height);
-    const bCtx = scratchBody?.getContext('2d');
-    if (scratchBody && bCtx) {
-      bCtx.save();
-      bCtx.setTransform(ctx.getTransform());
-      const bodyAdapter = new Canvas2DGraphicsAdapter(bCtx, 1);
-      updateRigAndDraw(
-        bodyAdapter.asPixiGraphics(),
-        glowAdapter.asPixiGraphics(),
-        opts.rig,
-        opts.x,
-        opts.y,
-        opts.facing,
-        opts.action,
-        opts.actionProgress ?? 0,
-        opts.runPhase ?? 0,
-        opts.vy ?? 0,
-        opts.time,
-        opts.dt,
-        opts.appearance,
-        opts.flashWhite ?? false,
-        opts.isBlocking ?? false,
-        opts.isWindup ?? false,
-      );
-      bCtx.restore();
+        // Subtle scanned-cardstock fiber texture strictly clipped to the boy silhouette
+        if (applyPaperGrain) {
+          const grainPat = getCardstockGrainPattern(bCtx);
+          if (grainPat) {
+            bCtx.save();
+            bCtx.setTransform(1, 0, 0, 1, 0, 0);
+            bCtx.globalCompositeOperation = 'source-atop';
+            bCtx.globalAlpha = 0.14;
+            bCtx.fillStyle = grainPat;
+            bCtx.fillRect(0, 0, scratchBody.width, scratchBody.height);
+            bCtx.restore();
+          }
+        }
+
+        // Composite in identity space so HiDPI transforms aren't applied twice
+        // while preserving caller globalAlpha (e.g. fading defeated units in Vector Chess).
+        const callerAlpha = ctx.globalAlpha;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (glowCanvas && glowAlpha > 0.02) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = callerAlpha * glowAlpha;
+          ctx.drawImage(glowCanvas, 0, 0);
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        ctx.globalAlpha = callerAlpha;
+        ctx.drawImage(scratchBody, 0, 0);
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
       glowCanvas?.getContext('2d')?.restore();
-
-      // Composite in identity space so HiDPI transforms aren't applied twice
-      // while preserving caller globalAlpha (e.g. fading defeated units in Vector Chess).
-      const callerAlpha = ctx.globalAlpha;
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      if (glowCanvas) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = callerAlpha * glowAlpha;
-        ctx.drawImage(glowCanvas, 0, 0);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-      ctx.globalAlpha = callerAlpha;
-      ctx.drawImage(scratchBody, 0, 0);
-      ctx.restore();
-      ctx.restore();
-      return;
     }
-    glowCanvas?.getContext('2d')?.restore();
   }
 
+  const noopGlow = new Canvas2DGraphicsAdapter(ctx, 0);
   updateRigAndDraw(
     mainAdapter.asPixiGraphics(),
     noopGlow.asPixiGraphics(),

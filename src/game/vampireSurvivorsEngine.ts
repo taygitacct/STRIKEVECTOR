@@ -24,6 +24,12 @@ import {
   drawBespokeBossSprite,
   hasBespokeBossSprite,
 } from '../rendering/bespokeBossSprite';
+import { drawRigToCanvas } from '../rendering/canvas2dRigAdapter';
+import { createInitialRigState, type RigState } from './rig';
+import { SOUTH_PARK_BOYS } from './southPark';
+import { isMainSouthParkBoyId } from './southParkBoysRig';
+import { SOUTH_PARK_BOY_SIGNATURE_LOADOUTS } from './weapons';
+import type { SouthParkBoyId } from './types';
 import { SpatialHashGrid } from './spatialGrid';
 import { FixedTimestepAccumulator } from '../sim/simClock.ts';
 import { sweptSegmentCircleT } from '../sim/spatialHash.ts';
@@ -38,6 +44,7 @@ import {
   buildAllModesBossPool,
   buildAllModesMiniBossPool,
   buildAllModesMinionPool,
+  classifySwarmArchetype,
   loadVsSave,
   saveVsSave,
   type VsCharacterDef,
@@ -49,6 +56,21 @@ import {
   type VsWeaponDef,
   type VsWeaponId,
 } from './vampireSurvivorsData';
+import {
+  VS_WORLD_TILE,
+  VS_WORLD_ZOOM,
+  drawForestBush,
+  drawForestCanopy,
+  drawForestFence,
+  drawForestRockCluster,
+  drawForestTrunk,
+  drawSoftDirectionalShadow,
+  drawSoftRectShadow,
+  drawStagePillarOrKiosk,
+  drawSwarmArchetype2D,
+  drawVsHeroSprite,
+  getStageLightingProfile,
+} from './vsStageVisuals';
 import {
   computeVsPlayerPowerScore,
   getTransformSpecByTier,
@@ -358,8 +380,8 @@ interface StageRelicEntity {
 
 const MAX_WEAPON_SLOTS = 6;
 const MAX_PASSIVE_SLOTS = 6;
-const WORLD_TILE = 84;
-const WORLD_ZOOM = 1.25;
+const WORLD_TILE = VS_WORLD_TILE;
+const WORLD_ZOOM = VS_WORLD_ZOOM;
 
 export class VampireSurvivorsEngine {
   private canvas: HTMLCanvasElement;
@@ -400,6 +422,7 @@ export class VampireSurvivorsEngine {
   private facingX = 1;
   private facingY = 0;
   private walkAnim = 0;
+  private isPlayerMoving = false;
   private hp = 100;
   private maxHp = 100;
   private xp = 0;
@@ -417,6 +440,8 @@ export class VampireSurvivorsEngine {
   private transformTier = 1;
   private transformBeamTimer = 0;
   private bossAvatarId: string | null = null;
+  private southParkBoyId: SouthParkBoyId | null = null;
+  private playerRigState: RigState = createInitialRigState(0, 0);
   private bossShoutTimer = 0;
   private lastBossShout: string | undefined = undefined;
   private cpuControl = false;
@@ -532,6 +557,11 @@ export class VampireSurvivorsEngine {
       options.character.category === 'unlocked_boss'
         ? options.character.id.replace(/^boss_/, '')
         : null;
+    const rawSpId =
+      options.character.category === 'south_park'
+        ? options.character.id.replace(/^sp_/, '')
+        : undefined;
+    this.southParkBoyId = isMainSouthParkBoyId(rawSpId) ? rawSpId : null;
     this.bossShoutTimer = 1.6 + Math.random() * 1.4;
     this.stage = options.stage;
     this.durationSeconds = Math.min(VS_MAX_RUN_SECONDS, options.stage.durationMinutes * 60);
@@ -1266,7 +1296,9 @@ export class VampireSurvivorsEngine {
 
     // Player movement with obstacle sliding collision
     const { dx, dy } = this.getMovementVector();
-    if (Math.hypot(dx, dy) > 0.05) {
+    const moving = Math.hypot(dx, dy) > 0.05;
+    this.isPlayerMoving = moving;
+    if (moving) {
       this.px += dx * stats.moveSpeed * dt;
       this.py += dy * stats.moveSpeed * dt;
       const resolved = this.resolveWorldCollision(this.px, this.py, 13);
@@ -3488,6 +3520,58 @@ export class VampireSurvivorsEngine {
         drawY: gy + 42,
       };
     }
+    if (this.stage.id === 'neon_foundry' && hash % 16 === 0) {
+      return {
+        cx,
+        cy,
+        shape: 'pillar',
+        kind: 'circle',
+        x: gx + 42,
+        y: gy + 44,
+        radius: 15,
+        halfW: 15,
+        halfH: 15,
+        scale: 1,
+        variant: hash % 2,
+        drawX: gx + 42,
+        drawY: gy + 42,
+      };
+    }
+    if (this.stage.id === 'south_park_basin' && hash % 10 === 0) {
+      const scale = 0.88 + ((hash >> 3) % 28) / 100;
+      return {
+        cx,
+        cy,
+        shape: 'pine',
+        kind: 'circle',
+        x: gx + 42,
+        y: gy + 48,
+        radius: 12 * scale,
+        halfW: 12 * scale,
+        halfH: 12 * scale,
+        scale,
+        variant: 0,
+        drawX: gx + 42,
+        drawY: gy + 36,
+      };
+    }
+    if (this.stage.id === 'clockwork_spire' && hash % 14 === 0) {
+      return {
+        cx,
+        cy,
+        shape: 'pillar',
+        kind: 'circle',
+        x: gx + 42,
+        y: gy + 44,
+        radius: 16,
+        halfW: 16,
+        halfH: 16,
+        scale: 1.05,
+        variant: hash % 2,
+        drawX: gx + 42,
+        drawY: gy + 42,
+      };
+    }
     return null;
   }
 
@@ -4042,17 +4126,19 @@ export class VampireSurvivorsEngine {
     h: number,
   ): Array<{ kind: 'tree' | 'pine' | 'pillar' | 'kiosk'; x: number; y: number; scale: number; variant: number }> {
     const tile = WORLD_TILE;
-    const startX = Math.floor((this.px - w / 2 - 120) / tile) * tile;
-    const endX = this.px + w / 2 + 120;
-    const startY = Math.floor((this.py - h / 2 - 120) / tile) * tile;
-    const endY = this.py + h / 2 + 120;
+    const lighting = getStageLightingProfile(this.stage.id);
+    const startX = Math.floor((this.px - w / 2 - 140) / tile) * tile;
+    const endX = this.px + w / 2 + 140;
+    const startY = Math.floor((this.py - h / 2 - 140) / tile) * tile;
+    const endY = this.py + h / 2 + 140;
 
     const canopies: Array<{ kind: 'tree' | 'pine' | 'pillar' | 'kiosk'; x: number; y: number; scale: number; variant: number }> = [];
 
     if (this.stage.id === 'mad_forest') {
-      ctx.fillStyle = '#18331c';
+      ctx.fillStyle = '#15291a';
       ctx.fillRect(startX, startY, endX - startX + tile, endY - startY + tile);
 
+      // Pass 1: Ground tiles, worn cobblestone paths, grass blades & wildflower specks
       for (let gx = startX; gx <= endX; gx += tile) {
         for (let gy = startY; gy <= endY; gy += tile) {
           const cx = Math.round(gx / tile);
@@ -4060,20 +4146,25 @@ export class VampireSurvivorsEngine {
           const h1 = this.cellHash(cx, cy, 1);
           const h2 = this.cellHash(cx, cy, 2);
 
-          ctx.fillStyle = h1 % 3 === 0 ? '#1d3c22' : h1 % 3 === 1 ? '#152d19' : '#214526';
+          ctx.fillStyle = h1 % 3 === 0 ? '#1b3820' : h1 % 3 === 1 ? '#142b18' : '#204025';
           ctx.fillRect(gx, gy, tile, tile);
 
           const pathCurve = Math.sin(cx * 0.35) * 2.2;
           if (Math.abs(cy - pathCurve) < 0.72) {
-            ctx.fillStyle = '#475548';
-            ctx.fillRect(gx + 4, gy + 8, tile - 8, tile - 16);
-            ctx.fillStyle = '#647466';
-            ctx.fillRect(gx + 10 + (h1 % 16), gy + 14, 22, 16);
-            ctx.fillRect(gx + 42, gy + 38 + (h2 % 14), 24, 18);
+            ctx.fillStyle = '#3f4c41';
+            ctx.fillRect(gx + 2, gy + 7, tile - 4, tile - 14);
+            ctx.fillStyle = '#566458';
+            ctx.fillRect(gx + 8 + (h1 % 16), gy + 13, 24, 17);
+            ctx.fillRect(gx + 40, gy + 36 + (h2 % 14), 25, 19);
+            // Subtle worn pebble edges
+            ctx.fillStyle = '#2d392f';
+            ctx.fillRect(gx + 6, gy + 5, tile - 12, 3);
+            ctx.fillRect(gx + 6, gy + tile - 8, tile - 12, 3);
           }
 
-          ctx.strokeStyle = h1 % 2 === 0 ? '#2f6b39' : '#3a8245';
-          ctx.lineWidth = 2;
+          // Grass blades
+          ctx.strokeStyle = h1 % 2 === 0 ? '#2b6135' : '#35743f';
+          ctx.lineWidth = 1.8;
           for (let b = 0; b < 3; b++) {
             const bx = gx + 10 + ((h1 >> (b * 5)) % 60);
             const by = gy + 12 + ((h2 >> (b * 5)) % 60);
@@ -4092,42 +4183,48 @@ export class VampireSurvivorsEngine {
             const fy = gy + 16 + (h2 % 48);
             ctx.fillStyle = h1 % 2 === 0 ? '#fde047' : '#e2e8f0';
             ctx.beginPath();
-            ctx.arc(fx, fy, 2.6, 0, Math.PI * 2);
-            ctx.arc(fx + 7, fy - 4, 2.0, 0, Math.PI * 2);
+            ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+            ctx.arc(fx + 6, fy - 3, 1.8, 0, Math.PI * 2);
             ctx.fill();
           }
+        }
+      }
 
+      // Pass 2: Soft directional shadows + non-blocking bushes + solid rocks/fences/trunks
+      for (let gx = startX; gx <= endX; gx += tile) {
+        for (let gy = startY; gy <= endY; gy += tile) {
+          const cx = Math.round(gx / tile);
+          const cy = Math.round(gy / tile);
+          const h1 = this.cellHash(cx, cy, 1);
+          const h2 = this.cellHash(cx, cy, 2);
+          const pathCurve = Math.sin(cx * 0.35) * 2.2;
+          const onRoad = Math.abs(cy - pathCurve) < 1.05;
           const obs = this.getObstacleInCell(cx, cy);
+
+          // Decorative non-blocking woodland bushes / berry clusters (never snag movement)
+          if (!obs && !onRoad && (h1 % 9 === 2 || h2 % 11 === 4)) {
+            const bushX = gx + 20 + (h2 % 42);
+            const bushY = gy + 24 + ((h1 >> 3) % 36);
+            const bushScale = 0.78 + ((h2 >> 5) % 36) / 100;
+            drawForestBush(
+              ctx,
+              bushX,
+              bushY,
+              bushScale,
+              (h1 + h2) % 3,
+              lighting,
+              this.elapsedSeconds,
+              this.reducedFlashing,
+            );
+          }
+
           if (obs) {
             if (obs.shape === 'rock') {
-              ctx.fillStyle = 'rgba(0,0,0,0.32)';
-              ctx.beginPath();
-              ctx.ellipse(obs.x + 2, obs.y + 8, 19, 10, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#525b56';
-              ctx.beginPath();
-              ctx.ellipse(obs.x, obs.y, 17, 12, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#2e6b38';
-              ctx.beginPath();
-              ctx.ellipse(obs.x - 4, obs.y - 4, 8, 4, -0.3, 0, Math.PI * 2);
-              ctx.fill();
+              drawForestRockCluster(ctx, obs.x, obs.y, obs.scale, obs.variant, lighting);
             } else if (obs.shape === 'fence') {
-              ctx.fillStyle = 'rgba(0,0,0,0.28)';
-              ctx.fillRect(obs.drawX + 10, obs.drawY + 42, 64, 6);
-              ctx.fillStyle = '#6b4423';
-              ctx.fillRect(obs.drawX + 10, obs.drawY + 34, 64, 6);
-              ctx.fillRect(obs.drawX + 16, obs.drawY + 24, 7, 23);
-              ctx.fillRect(obs.drawX + 58, obs.drawY + 24, 7, 23);
+              drawForestFence(ctx, obs.drawX, obs.drawY, obs.variant, lighting);
             } else if (obs.shape === 'tree' || obs.shape === 'pine') {
-              ctx.fillStyle = 'rgba(5, 16, 8, 0.45)';
-              ctx.beginPath();
-              ctx.ellipse(obs.drawX + 4, obs.drawY + 14, 24 * obs.scale, 11 * obs.scale, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#5c3a21';
-              ctx.fillRect(obs.drawX - 6 * obs.scale, obs.drawY - 16 * obs.scale, 12 * obs.scale, 28 * obs.scale);
-              ctx.fillStyle = '#3f2614';
-              ctx.fillRect(obs.drawX, obs.drawY - 16 * obs.scale, 6 * obs.scale, 28 * obs.scale);
+              drawForestTrunk(ctx, obs.drawX, obs.drawY, obs.scale, lighting);
               canopies.push({
                 kind: obs.shape,
                 x: obs.drawX,
@@ -4154,6 +4251,7 @@ export class VampireSurvivorsEngine {
         ctx.lineTo(gx, 245);
         ctx.stroke();
         if (cx % 2 === 0) {
+          drawSoftRectShadow(ctx, gx + 6, -242, tile - 12, 34, lighting, 18, 0.85);
           ctx.fillStyle = '#3d251e';
           ctx.fillRect(gx + 6, -242, tile - 12, 34);
           ctx.fillRect(gx + 6, 208, tile - 12, 34);
@@ -4176,6 +4274,16 @@ export class VampireSurvivorsEngine {
         for (const cy of [-2, 2]) {
           const obs = this.getObstacleInCell(cx, cy);
           if (obs) {
+            drawSoftRectShadow(
+              ctx,
+              obs.x - obs.halfW,
+              obs.y - obs.halfH,
+              obs.halfW * 2,
+              obs.halfH * 2,
+              lighting,
+              15,
+              0.92,
+            );
             ctx.fillStyle = '#5b3421';
             ctx.fillRect(obs.x - obs.halfW, obs.y - obs.halfH, obs.halfW * 2, obs.halfH * 2);
             ctx.strokeStyle = '#d97706';
@@ -4233,14 +4341,26 @@ export class VampireSurvivorsEngine {
             ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
             ctx.fillRect(gx + 2, gy + 2, tile - 4, tile - 4);
           }
+        } else if (this.stage.id === 'south_park_basin' && hash % 8 === 3) {
+          // Non-blocking matte construction-paper snowbank
+          drawSoftDirectionalShadow(ctx, gx + 42, gy + 46, 22, 9, lighting, 8, 0.72);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.ellipse(gx + 42, gy + 42, 20, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f1f5f9';
+          ctx.beginPath();
+          ctx.ellipse(gx + 38, gy + 39, 13, 5, -0.1, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         const obs = this.getObstacleInCell(cx, cy);
-        if (obs && (obs.shape === 'pillar' || obs.shape === 'kiosk')) {
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.beginPath();
-          ctx.ellipse(obs.x, obs.y + 8, obs.halfW, obs.halfH * 0.55, 0, 0, Math.PI * 2);
-          ctx.fill();
+        if (obs && (obs.shape === 'pillar' || obs.shape === 'kiosk' || obs.shape === 'pine')) {
+          if (obs.shape === 'kiosk') {
+            drawSoftRectShadow(ctx, obs.x - obs.halfW, obs.y - obs.halfH, obs.halfW * 2, obs.halfH * 2, lighting, 20, 0.95);
+          } else {
+            drawSoftDirectionalShadow(ctx, obs.x, obs.y + 8, obs.halfW * 1.15, obs.halfH * 0.58, lighting, 24, 0.95);
+          }
           canopies.push({
             kind: obs.shape,
             x: obs.drawX,
@@ -4260,64 +4380,44 @@ export class VampireSurvivorsEngine {
   ): void {
     for (const c of canopies) {
       const distPlayer = Math.hypot(c.x - this.px, c.y - this.py);
-      ctx.save();
-      ctx.globalAlpha = distPlayer < 70 ? 0.52 : 0.9;
-      if (c.kind === 'tree') {
-        const r = 27 * c.scale;
-        ctx.fillStyle = c.variant === 0 ? '#14532d' : '#166534';
-        ctx.beginPath();
-        ctx.arc(c.x - r * 0.35, c.y + r * 0.15, r * 0.72, 0, Math.PI * 2);
-        ctx.arc(c.x + r * 0.35, c.y + r * 0.15, r * 0.72, 0, Math.PI * 2);
-        ctx.arc(c.x, c.y - r * 0.2, r * 0.85, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = c.variant === 0 ? '#16a34a' : '#22c55e';
-        ctx.beginPath();
-        ctx.arc(c.x - r * 0.18, c.y - r * 0.32, r * 0.52, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (c.kind === 'pine') {
-        const s = 26 * c.scale;
-        ctx.fillStyle = '#0f4c29';
-        ctx.beginPath();
-        ctx.moveTo(c.x, c.y - s * 1.45);
-        ctx.lineTo(c.x + s * 1.05, c.y + s * 0.55);
-        ctx.lineTo(c.x - s * 1.05, c.y + s * 0.55);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#15803d';
-        ctx.beginPath();
-        ctx.moveTo(c.x, c.y - s * 1.65);
-        ctx.lineTo(c.x + s * 0.75, c.y - s * 0.05);
-        ctx.lineTo(c.x - s * 0.75, c.y - s * 0.05);
-        ctx.closePath();
-        ctx.fill();
-      } else if (c.kind === 'kiosk') {
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(c.x - 18, c.y - 26, 36, 42);
-        ctx.strokeStyle = c.variant === 0 ? '#22d3ee' : c.variant === 1 ? '#facc15' : '#ec4899';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(c.x - 18, c.y - 26, 36, 42);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.fillRect(c.x - 11, c.y - 18, 22, 10);
+      const alpha = distPlayer < 72 ? 0.48 : 0.94;
+      if (this.stage.id === 'mad_forest' && (c.kind === 'tree' || c.kind === 'pine')) {
+        drawForestCanopy(
+          ctx,
+          c.kind,
+          c.x,
+          c.y,
+          c.scale,
+          c.variant,
+          this.elapsedSeconds,
+          this.reducedFlashing,
+          alpha,
+        );
       } else {
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(c.x - 13, c.y - 34, 26, 48);
-        ctx.strokeStyle = c.variant === 1 ? '#fbbf24' : '#94a3b8';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(c.x - 13, c.y - 34, 26, 48);
+        drawStagePillarOrKiosk(
+          ctx,
+          this.stage.id,
+          c.kind,
+          c.x,
+          c.y,
+          c.scale,
+          c.variant,
+          this.elapsedSeconds,
+          this.reducedFlashing,
+          alpha,
+        );
       }
-      ctx.restore();
     }
 
     if (this.stage.id === 'mad_forest') {
       const t = this.elapsedSeconds;
-      for (let i = 0; i < 14; i++) {
-        const fx = this.px + Math.sin(t * 0.7 + i * 1.9) * 340 + Math.cos(i * 4.3) * 160;
-        const fy = this.py + Math.cos(t * 0.8 + i * 2.3) * 230 + Math.sin(i * 3.1) * 120;
-        ctx.fillStyle = 'rgba(217, 249, 157, 0.68)';
+      const lit = this.reducedFlashing ? 0.35 : 0.65;
+      for (let i = 0; i < 18; i++) {
+        const fx = this.px + Math.sin(t * 0.65 + i * 1.9) * 440 + Math.cos(i * 4.3) * 200;
+        const fy = this.py + Math.cos(t * 0.72 + i * 2.3) * 280 + Math.sin(i * 3.1) * 140;
+        ctx.fillStyle = `rgba(217, 249, 157, ${lit})`;
         ctx.beginPath();
-        ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+        ctx.arc(fx, fy, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -4361,8 +4461,10 @@ export class VampireSurvivorsEngine {
       }
     }
 
-    // 3. Destructible Braziers
+    // 3. Destructible Braziers (with unified SE soft shadow)
+    const lighting = getStageLightingProfile(this.stage.id);
     for (const b of this.braziers) {
+      drawSoftDirectionalShadow(bgCtx, b.x, b.y + 7, 13, 6.2, lighting, 10, 0.9);
       bgCtx.fillStyle = '#475569';
       bgCtx.beginPath();
       bgCtx.arc(b.x, b.y, 11, 0, Math.PI * 2);
@@ -4529,7 +4631,7 @@ export class VampireSurvivorsEngine {
       ctx.restore();
     }
 
-    // 5. Bouncy Gelatinous Slimes (Minions, Mini-Bosses & Bosses)
+    // 5. Hybrid Enemy Render: WebGL2 Archetype Silhouettes + Bespoke 1:1 Pixel Bosses/Elites
     if (useWebGL && this.webglLayer) {
       const enemyBuf = this.hordeEnemyBuffer;
       let eCount = 0;
@@ -4538,8 +4640,9 @@ export class VampireSurvivorsEngine {
         const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
         const rawSin = Math.sin(e.wobblePhase * 1.15);
         const bounce = frozen ? 0 : Math.abs(rawSin);
-        const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.16;
-        const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
+        const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.1;
+        const archetype = e.template.archetype ?? classifySwarmArchetype(e.template);
+        const hopY = bounce * (e.template.kind === 'boss' ? 9 : e.template.kind === 'miniboss' ? 7 : archetype === 'flyer' ? 8 : 5);
         const isBoss = e.template.kind === 'boss';
         const isMiniBoss = e.template.kind === 'miniboss';
         const hasSprite =
@@ -4551,6 +4654,11 @@ export class VampireSurvivorsEngine {
           continue;
         }
 
+        const translucent =
+          archetype === 'caster' ||
+          archetype === 'flyer' ||
+          (archetype !== 'cutout' && e.uid % 2 === 0);
+
         let slot = enemyBuf[eCount];
         if (!slot) {
           slot = {
@@ -4558,13 +4666,16 @@ export class VampireSurvivorsEngine {
             y: e.y,
             radius: e.radius,
             color: e.template.color,
+            archetype,
+            facing: e.vx >= 0 ? 1 : -1,
+            translucent,
             isBoss,
             isMiniBoss,
             hitFlash: e.hitFlash > 0,
             frozen,
             hop: hopY,
-            squashX: 1.06 + squash,
-            squashY: 0.94 - squash,
+            squashX: 1.04 + squash,
+            squashY: 0.96 - squash,
           };
           enemyBuf.push(slot);
         } else {
@@ -4572,13 +4683,16 @@ export class VampireSurvivorsEngine {
           slot.y = e.y;
           slot.radius = e.radius;
           slot.color = e.template.color;
+          slot.archetype = archetype;
+          slot.facing = e.vx >= 0 ? 1 : -1;
+          slot.translucent = translucent;
           slot.isBoss = isBoss;
           slot.isMiniBoss = isMiniBoss;
           slot.hitFlash = e.hitFlash > 0;
           slot.frozen = frozen;
           slot.hop = hopY;
-          slot.squashX = 1.06 + squash;
-          slot.squashY = 0.94 - squash;
+          slot.squashX = 1.04 + squash;
+          slot.squashY = 0.96 - squash;
         }
         eCount += 1;
 
@@ -4600,29 +4714,35 @@ export class VampireSurvivorsEngine {
         camY: this.py,
         shakeX,
         shakeY,
-        mattePaper: false,
+        mattePaper: lighting.matteFlat,
         enemies: enemyBuf,
         gems: gemBuf,
       });
-      // Render bespoke pixel sprites for active bosses on top of the WebGL slime horde
+      // Render bespoke pixel sprites for active bosses & catalog elites above the WebGL horde
       for (const e of bespokeBosses) {
         const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
         const bounce = frozen ? 0 : Math.abs(Math.sin(e.wobblePhase * 1.15));
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-        ctx.beginPath();
-        ctx.ellipse(e.x, e.y + e.radius * 0.42, e.radius * (1.1 - bounce * 0.22), e.radius * 0.34, 0, 0, Math.PI * 2);
-        ctx.fill();
+        drawSoftDirectionalShadow(
+          ctx,
+          e.x,
+          e.y + e.radius * 0.48,
+          e.radius * (1.12 - bounce * 0.2),
+          e.radius * 0.38,
+          lighting,
+          e.template.kind === 'boss' ? 14 : 10,
+          0.98,
+        );
         ctx.strokeStyle = e.template.glowColor;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = e.template.kind === 'boss' ? 2.4 : 1.8;
         ctx.beginPath();
-        ctx.arc(e.x, e.y - 6, e.radius + 9, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y - 4, e.radius + 8, 0, Math.PI * 2);
         ctx.stroke();
         drawBespokeBossSprite(ctx, {
           bossId: e.template.catalogId!,
           x: e.x,
-          y: e.y + e.radius * 0.42 - bounce * 6,
+          y: e.y + e.radius * 0.42 - bounce * 5,
           facing: e.vx >= 0 ? 1 : -1,
-          scale: Math.max(0.85, e.radius / 26),
+          scale: Math.max(0.76, e.radius / 25),
           time: this.elapsedSeconds,
           action: e.hitFlash > 0 ? 'hitstun' : 'run',
           runPhase: e.wobblePhase,
@@ -4641,41 +4761,34 @@ export class VampireSurvivorsEngine {
     } else {
       for (const e of this.enemies) {
         const frozen = this.freezeAllTimer > 0 || e.freezeTimer > 0;
-        const bodyColor = e.hitFlash > 0 ? '#ffffff' : frozen ? '#7dd3fc' : e.template.color;
-        const rawSin = Math.sin(e.wobblePhase * 1.15);
-        const bounce = frozen ? 0 : Math.abs(rawSin);
-        const squash = frozen ? 0 : Math.cos(e.wobblePhase * 2.3) * 0.16;
-        const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
-
-        const rx = e.radius * (1.06 + squash);
-        const ry = e.radius * (0.94 - squash);
-        const baseY = e.y + e.radius * 0.35 - hopY;
-
-        // Ground drop shadow shrinks dynamically as slime leaps
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-        ctx.beginPath();
-        ctx.ellipse(e.x, e.y + e.radius * 0.45, e.radius * (1.08 - bounce * 0.28), e.radius * 0.36, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (e.template.kind !== 'minion') {
-          ctx.strokeStyle = e.template.glowColor;
-          ctx.lineWidth = e.template.kind === 'boss' ? 3 : 2;
-          ctx.beginPath();
-          ctx.arc(e.x, baseY - ry * 0.35, e.radius + 7, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        const bounce = frozen ? 0 : Math.abs(Math.sin(e.wobblePhase * 1.15));
 
         if (
           (e.template.kind === 'boss' || e.template.kind === 'miniboss') &&
           e.template.catalogId &&
           hasBespokeBossSprite(e.template.catalogId)
         ) {
+          drawSoftDirectionalShadow(
+            ctx,
+            e.x,
+            e.y + e.radius * 0.48,
+            e.radius * (1.12 - bounce * 0.2),
+            e.radius * 0.38,
+            lighting,
+            e.template.kind === 'boss' ? 14 : 10,
+            0.98,
+          );
+          ctx.strokeStyle = e.template.glowColor;
+          ctx.lineWidth = e.template.kind === 'boss' ? 2.4 : 1.8;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y - 4, e.radius + 8, 0, Math.PI * 2);
+          ctx.stroke();
           drawBespokeBossSprite(ctx, {
             bossId: e.template.catalogId,
             x: e.x,
-            y: e.y + e.radius * 0.42 - bounce * 6,
+            y: e.y + e.radius * 0.42 - bounce * 5,
             facing: e.vx >= 0 ? 1 : -1,
-            scale: Math.max(0.85, e.radius / 26),
+            scale: Math.max(0.76, e.radius / 25),
             time: this.elapsedSeconds,
             action: e.hitFlash > 0 ? 'hitstun' : 'run',
             runPhase: e.wobblePhase,
@@ -4683,89 +4796,29 @@ export class VampireSurvivorsEngine {
             reducedFlashing: this.reducedFlashing,
             glowColorHex: e.template.glowColor,
           });
-          if (e.hp < e.maxHp) {
-            const bw = e.radius * 2.1;
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw, 4);
-            ctx.fillStyle = e.template.glowColor;
-            ctx.fillRect(e.x - bw / 2, e.y + e.radius + 9, bw * Math.max(0, e.hp / e.maxHp), 4);
-          }
-          continue;
+        } else {
+          const archetype = e.template.archetype ?? classifySwarmArchetype(e.template);
+          const translucent =
+            archetype === 'caster' ||
+            archetype === 'flyer' ||
+            (archetype !== 'cutout' && e.uid % 2 === 0);
+          drawSwarmArchetype2D(
+            ctx,
+            archetype,
+            e.x,
+            e.y,
+            e.radius,
+            e.vx >= 0 ? 1 : -1,
+            e.template.color,
+            e.template.glowColor,
+            e.template.kind,
+            e.wobblePhase,
+            frozen,
+            e.hitFlash > 0,
+            lighting,
+            translucent,
+          );
         }
-
-        // Gelatinous Slime Bell Silhouette
-        ctx.save();
-        ctx.fillStyle = bodyColor;
-        ctx.globalAlpha = 0.92;
-        ctx.beginPath();
-        ctx.moveTo(e.x - rx, baseY);
-        ctx.bezierCurveTo(
-          e.x - rx * 1.04,
-          baseY - ry * 1.25,
-          e.x + rx * 1.04,
-          baseY - ry * 1.25,
-          e.x + rx,
-          baseY,
-        );
-        ctx.quadraticCurveTo(e.x, baseY + ry * 0.32, e.x - rx, baseY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = e.template.kind === 'boss' ? e.template.glowColor : '#09090b';
-        ctx.lineWidth = e.template.kind === 'boss' ? 2.5 : 1.8;
-        ctx.stroke();
-
-        // Glossy specular highlight bubble on slime dome
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-        ctx.beginPath();
-        ctx.ellipse(e.x - rx * 0.35, baseY - ry * 0.62, rx * 0.22, ry * 0.14, -0.4, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Expressive slime eyes tracking facing direction
-        const eyeOffsetX = e.vx >= 0 ? rx * 0.14 : -rx * 0.14;
-        const eyeSpread = rx * 0.3;
-        const eyeY = baseY - ry * 0.38;
-        ctx.fillStyle = '#09090b';
-        ctx.beginPath();
-        ctx.ellipse(e.x + eyeOffsetX - eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
-        ctx.ellipse(e.x + eyeOffsetX + eyeSpread, eyeY, Math.max(2, e.radius * 0.14), Math.max(2.6, e.radius * 0.19), 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = e.template.kind === 'boss' ? '#fde047' : '#ffffff';
-        ctx.beginPath();
-        ctx.arc(e.x + eyeOffsetX - eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
-        ctx.arc(e.x + eyeOffsetX + eyeSpread + 1, eyeY - 1, Math.max(1, e.radius * 0.06), 0, Math.PI * 2);
-        ctx.fill();
-
-        // Mini-Boss Slime Horns / Boss Slime Crown
-        if (e.template.kind === 'boss') {
-          const crownY = baseY - ry * 1.05;
-          ctx.fillStyle = '#facc15';
-          ctx.beginPath();
-          ctx.moveTo(e.x - 12, crownY + 4);
-          ctx.lineTo(e.x - 10, crownY - 10);
-          ctx.lineTo(e.x - 4, crownY - 2);
-          ctx.lineTo(e.x, crownY - 13);
-          ctx.lineTo(e.x + 4, crownY - 2);
-          ctx.lineTo(e.x + 10, crownY - 10);
-          ctx.lineTo(e.x + 12, crownY + 4);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#78350f';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-        } else if (e.template.kind === 'miniboss') {
-          const hornY = baseY - ry * 0.92;
-          ctx.fillStyle = e.template.glowColor;
-          ctx.beginPath();
-          ctx.moveTo(e.x - 8, hornY + 3);
-          ctx.lineTo(e.x - 12, hornY - 7);
-          ctx.lineTo(e.x - 3, hornY + 1);
-          ctx.moveTo(e.x + 8, hornY + 3);
-          ctx.lineTo(e.x + 12, hornY - 7);
-          ctx.lineTo(e.x + 3, hornY + 1);
-          ctx.fill();
-        }
-        ctx.restore();
 
         // Mini HP bar on mini-bosses/bosses
         if (e.template.kind !== 'minion' && e.hp < e.maxHp) {
@@ -4951,6 +5004,9 @@ export class VampireSurvivorsEngine {
       ctx.restore();
     }
 
+    // Soft grounded player shadow
+    drawSoftDirectionalShadow(ctx, this.px, footY + 1, 16, 6.2, lighting, 10, 0.95);
+
     // Player bespoke boss sprite when playing an unlocked Boss Avatar with custom sprite art
     const usePlayerBespokeSprite =
       Boolean(this.bossAvatarId) && hasBespokeBossSprite(this.bossAvatarId);
@@ -4968,25 +5024,57 @@ export class VampireSurvivorsEngine {
         reducedFlashing: this.reducedFlashing,
         glowColorHex: activeAuraColor,
       });
+    } else if (this.southParkBoyId) {
+      const boyDef = SOUTH_PARK_BOYS[this.southParkBoyId];
+      const sig = SOUTH_PARK_BOY_SIGNATURE_LOADOUTS[this.southParkBoyId];
+      const isHurt = this.hurtFlashTimer > 0;
+      const isMoving = this.isPlayerMoving;
+      drawRigToCanvas(ctx, {
+        rig: this.playerRigState,
+        x: this.px,
+        y: footY,
+        facing: dir,
+        action: isHurt ? 'hitstun' : isMoving ? 'run' : 'idle',
+        runPhase: this.walkAnim,
+        time: this.elapsedSeconds,
+        dt: 1 / 60,
+        appearance: {
+          primaryColor: boyDef.coatColor,
+          glowColor: boyDef.accentColor,
+          lineWidth: 2,
+          scale: 0.56,
+          archetype: 'player',
+          southParkSpec: boyDef,
+          southParkMelee: sig.melee,
+          reducedFlashing: this.reducedFlashing,
+        },
+        flashWhite: isHurt,
+        preferRig: true,
+        glowAlpha: 0,
+      });
     } else {
-      // Player stickfighter / hero avatar
-      ctx.fillStyle = this.hurtFlashTimer > 0 ? '#ef4444' : this.character.primaryColor;
-      ctx.beginPath();
-      ctx.arc(this.px, headY, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = transformSpec.tier >= 2 ? activeAuraColor : this.character.accentColor;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      // Facing visor eye dot
-      ctx.fillStyle = transformSpec.tier >= 2 ? auraCoreColor : '#ffffff';
-      ctx.beginPath();
-      ctx.arc(this.px + dir * 4, headY - 1, 1.9, 0, Math.PI * 2);
-      ctx.fill();
+      // Overhauled anime hero rig for Blue (core_cyan) & core starter characters
+      drawVsHeroSprite(ctx, {
+        x: this.px,
+        footY,
+        facing: dir,
+        characterId: this.character.id,
+        primaryColor: this.character.primaryColor,
+        accentColor: this.character.accentColor,
+        auraColor: activeAuraColor,
+        transformTier: transformSpec.tier,
+        hasTransformHair: transformSpec.hairStyle !== 'none',
+        isMoving: this.isPlayerMoving,
+        walkAnim: this.walkAnim,
+        time: this.elapsedSeconds,
+        hurt: this.hurtFlashTimer > 0,
+        reducedFlashing: this.reducedFlashing,
+        matteFlat: lighting.matteFlat,
+      });
     }
 
-    // Scaled DBZ-style Growing Glowing Hair (Modes 2..10)
-    if (transformSpec.hairStyle !== 'none') {
+    // Scaled DBZ-style Growing Glowing Hair (Modes 2..10; skip over South Park boys' hats)
+    if (transformSpec.hairStyle !== 'none' && !this.southParkBoyId) {
       const hr = 10;
       const hairCol = transformSpec.whiteTipHighlight ? '#f1f5f9' : activeAuraColor;
       const pts: Array<[number, number]> = [];
@@ -5058,21 +5146,7 @@ export class VampireSurvivorsEngine {
       }
     }
 
-    if (!usePlayerBespokeSprite) {
-      // Stickfighter torso & legs
-      ctx.strokeStyle = this.hurtFlashTimer > 0 ? '#ef4444' : '#ffffff';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(this.px, this.py + 2 + bobP * 0.4);
-      ctx.lineTo(this.px, this.py + 14);
-      ctx.moveTo(this.px, this.py + 14);
-      ctx.lineTo(this.px - 6 + bobP, this.py + 23);
-      ctx.moveTo(this.px, this.py + 14);
-      ctx.lineTo(this.px + 6 - bobP, this.py + 23);
-      ctx.stroke();
-    }
-
-    // Player HP bar directly beneath feet
+    // Player HP bar directly beneath feet (stickfighter fallback lines replaced by drawVsHeroSprite)
     ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
     ctx.fillRect(this.px - 22, this.py + 27, 44, 5);
     ctx.fillStyle = '#ef4444';

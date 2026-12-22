@@ -17,6 +17,7 @@ const ALL_MODE_IDS: readonly ModeSpeedId[] = [
   'training_lab',
   'latent_drift',
   'gundam_command',
+  'ova_showcase',
 ];
 
 describe('modeControlsData', () => {

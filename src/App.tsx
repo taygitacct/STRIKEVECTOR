@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BarChart3,
@@ -53,6 +53,7 @@ import {
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './components/CpuAutoPlayToggle';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
 import { HeroPreviewCanvas } from './components/HeroPreviewCanvas';
+import { SouthParkBoyPortrait } from './components/SouthParkBoyPortrait';
 import {
   DEMO_PLAYLIST,
   advanceDemoQueue,
@@ -69,10 +70,16 @@ import {
   getModeCatalogEntry,
   loadShelfModeIds,
   recordShelfMode,
+  sanitizeShelfModeIds,
   saveShelfModeIds,
   type CatalogModeId,
   type ModeCatalogEntry,
 } from './game/modeCatalog';
+import {
+  isOvaShowcaseUnlocked,
+  loadOvaSave,
+  saveOvaSave,
+} from './game/ovaShowcaseData';
 import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
@@ -142,6 +149,9 @@ const LatentDriftShell = lazy(() =>
 );
 const GundamCommandShell = lazy(() =>
   import('./components/GundamCommandShell').then((m) => ({ default: m.GundamCommandShell })),
+);
+const OvaShowcaseShell = lazy(() =>
+  import('./components/OvaShowcaseShell').then((m) => ({ default: m.OvaShowcaseShell })),
 );
 const VectorChessShell = lazy(() =>
   import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
@@ -507,6 +517,7 @@ function PlayerVitalCard({
   isMultiPlayer,
   compact,
   roundsToWin,
+  reducedFlashing = false,
 }: {
   player: PlayerHudInfo;
   isPvp: boolean;
@@ -516,6 +527,7 @@ function PlayerVitalCard({
   isMultiPlayer: boolean;
   compact?: boolean;
   roundsToWin: number;
+  reducedFlashing?: boolean;
 }) {
   const hpPct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
   const shieldPct =
@@ -551,10 +563,30 @@ function PlayerVitalCard({
         <span
           className={`${
             compact ? 'text-xs' : 'text-sm'
-          } font-bold tracking-wide flex items-center gap-1.5 truncate`}
+          } font-bold tracking-wide flex items-center gap-1.5 min-w-0 truncate`}
           style={{ color: player.bossAvatarAccentHex ?? player.colorHex }}
         >
-          <span>P{player.slot}</span>
+          {player.southParkBoy && (
+            <span
+              className="rounded-md bg-[#171f2b] border border-slate-700/80 overflow-hidden shrink-0 flex items-center justify-center"
+              style={{
+                width: compact ? 32 : 40,
+                height: compact ? 32 : 40,
+                borderColor: SOUTH_PARK_BOYS[player.southParkBoy].accentHex,
+              }}
+            >
+              <SouthParkBoyPortrait
+                boyId={player.southParkBoy}
+                size={compact ? 32 : 40}
+                framing="bust"
+                expressionOverride={
+                  player.pvpEliminated || player.downed ? 'dead' : undefined
+                }
+                reducedFlashing={reducedFlashing}
+              />
+            </span>
+          )}
+          <span className="shrink-0">P{player.slot}</span>
           <span className="text-slate-300 font-medium truncate">
             ·{' '}
             {player.bossAvatarName
@@ -1106,6 +1138,8 @@ export default function App() {
   const [bongoBossActive, setBongoBossActive] = useState<boolean>(false);
   const [latentDriftActive, setLatentDriftActive] = useState<boolean>(false);
   const [gundamCommandActive, setGundamCommandActive] = useState<boolean>(false);
+  const [ovaShowcaseActive, setOvaShowcaseActive] = useState<boolean>(false);
+  const [ovaUnlockToastOpen, setOvaUnlockToastOpen] = useState<boolean>(false);
   const [bongoWardrobeInitOpen, setBongoWardrobeInitOpen] = useState<boolean>(false);
   const [splashActive, setSplashActive] = useState<boolean>(() => {
     if (typeof window === 'undefined' || hasBootSplashCompleted()) return false;
@@ -1154,6 +1188,29 @@ export default function App() {
   const [bossCompendium, setBossCompendium] = useState<BossCompendiumState>(
     () => loadBossCompendium(),
   );
+  const allBossesUnlocked = useMemo(
+    () => isOvaShowcaseUnlocked(bossCompendium, BOSS_CATALOG),
+    [bossCompendium],
+  );
+  useEffect(() => {
+    setShelfModeIds((prev) =>
+      sanitizeShelfModeIds(prev, IS_STATIC_ITCH, undefined, {
+        includeAllBossesSecret: allBossesUnlocked,
+      }),
+    );
+    if (!allBossesUnlocked) return;
+    const ovaSave = loadOvaSave();
+    if (!ovaSave.unlockBannerSeen) {
+      setOvaUnlockToastOpen(true);
+    }
+  }, [allBossesUnlocked]);
+  const dismissOvaUnlockToast = useCallback(() => {
+    setOvaUnlockToastOpen(false);
+    const prev = loadOvaSave();
+    if (!prev.unlockBannerSeen) {
+      saveOvaSave({ ...prev, unlockBannerSeen: true });
+    }
+  }, []);
   const [bossAvatarModalOpen, setBossAvatarModalOpen] = useState(false);
   const [bossStatsModalOpen, setBossStatsModalOpen] = useState(false);
   const [bossGalleryModalOpen, setBossGalleryModalOpen] = useState(false);
@@ -1948,7 +2005,7 @@ export default function App() {
 
   // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive || latentDriftActive || gundamCommandActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive || latentDriftActive || gundamCommandActive || ovaShowcaseActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1958,7 +2015,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive, latentDriftActive, gundamCommandActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive, latentDriftActive, gundamCommandActive, ovaShowcaseActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2993,6 +3050,7 @@ export default function App() {
                   isMultiPlayer={isMultiPlayerHud}
                   compact={isCompactHud}
                   roundsToWin={hud.pvpRoundsToWin}
+                  reducedFlashing={isReducedFlashing}
                 />
               )}
               {hud.players[2] && (
@@ -3005,6 +3063,7 @@ export default function App() {
                   isMultiPlayer={isMultiPlayerHud}
                   compact={isCompactHud}
                   roundsToWin={hud.pvpRoundsToWin}
+                  reducedFlashing={isReducedFlashing}
                 />
               )}
             </div>
@@ -3326,6 +3385,7 @@ export default function App() {
                     isMultiPlayer={isMultiPlayerHud}
                     compact={isCompactHud}
                     roundsToWin={hud.pvpRoundsToWin}
+                    reducedFlashing={isReducedFlashing}
                   />
                   {hud.players[3] && (
                     <PlayerVitalCard
@@ -3336,6 +3396,7 @@ export default function App() {
                       isMultiPlayer={isMultiPlayerHud}
                       compact={isCompactHud}
                       roundsToWin={hud.pvpRoundsToWin}
+                      reducedFlashing={isReducedFlashing}
                     />
                   )}
                 </div>
@@ -3914,6 +3975,64 @@ export default function App() {
           }}
         />
       )}
+      {/* Secret Reward: OVA Special Lookbook (unlocked after defeating all standard Boss Vault bosses) */}
+      {!shutdownComplete && ovaShowcaseActive && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] flex items-center justify-center bg-[#0b0d14] text-sm text-slate-300">
+              Loading OVA Special Lookbook…
+            </div>
+          }
+        >
+          <OvaShowcaseShell
+            muted={records.muted}
+            masterVolume={records.masterVolume}
+            musicVolume={records.musicVolume}
+            sfxVolume={records.sfxVolume}
+            reducedFlashing={isReducedFlashing}
+            onToggleMute={handleToggleMute}
+            onChangeVolumes={handleChangeAudioVolumes}
+            onExitToMenu={() => {
+              setOvaShowcaseActive(false);
+              engineRef.current?.clearBossThemePreview(menuTab);
+            }}
+          />
+        </Suspense>
+      )}
+      {/* One-time unlock celebration banner when all standard bosses are defeated */}
+      {!shutdownComplete && ovaUnlockToastOpen && gameState === 'TITLE_MENU' && !ovaShowcaseActive && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 z-[110] flex max-w-sm items-center gap-4 rounded-xl border border-pink-400/50 bg-[#141824]/95 px-4 py-3 text-stone-100 shadow-2xl shadow-black/60 backdrop-blur-md"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-medium tracking-wide text-pink-300">
+              Secret Mode Unlocked
+            </div>
+            <div className="mt-0.5 text-sm font-semibold">OVA Special Lookbook</div>
+            <div className="text-xs text-slate-300">Added to Quick Launch.</div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                dismissOvaUnlockToast();
+                setOvaShowcaseActive(true);
+              }}
+              className="rounded-md bg-pink-400 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-pink-300"
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              onClick={dismissOvaUnlockToast}
+              className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {/* Vectormon PvP Bridge (Hot-Seat 2P / AI / SVTM1 Import) */}
       {!shutdownComplete && vectormonPvpActive && (
         <VectormonPvpShell
@@ -4025,19 +4144,24 @@ export default function App() {
       )}
 
       {/* Title Screen — Nintendo Switch Home Shelf + Fullscreen Hero + Circular Icon Dock */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && !latentDriftActive && !gundamCommandActive && (() => {
-        const allCatalogModes = getCatalogModes(IS_STATIC_ITCH);
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && !latentDriftActive && !gundamCommandActive && !ovaShowcaseActive && (() => {
+        const allCatalogModes = getCatalogModes(IS_STATIC_ITCH, {
+          includeAllBossesSecret: allBossesUnlocked,
+        });
         const focusedMode =
           getModeCatalogEntry(focusedModeId) ??
           getModeCatalogEntry(menuTab) ??
           allCatalogModes[0]!;
         const shelfModes = shelfModeIds
           .map((id) => getModeCatalogEntry(id))
-          .filter((m): m is ModeCatalogEntry => Boolean(m));
+          .filter((m): m is ModeCatalogEntry => Boolean(m))
+          .filter((m) => m.secretUnlockGate !== 'all_bosses' || allBossesUnlocked);
 
         const recordRecent = (modeId: CatalogModeId) => {
           setShelfModeIds((prev) => {
-            const next = recordShelfMode(prev, modeId, IS_STATIC_ITCH);
+            const next = recordShelfMode(prev, modeId, IS_STATIC_ITCH, undefined, {
+              includeAllBossesSecret: allBossesUnlocked,
+            });
             saveShelfModeIds(next);
             return next;
           });
@@ -4098,6 +4222,11 @@ export default function App() {
               return;
             case 'gundam_command':
               setGundamCommandActive(true);
+              triggerModeIntro(mode.id);
+              return;
+            case 'ova_showcase':
+              dismissOvaUnlockToast();
+              setOvaShowcaseActive(true);
               triggerModeIntro(mode.id);
               return;
             case 'vampire_survivors':
@@ -4206,6 +4335,7 @@ export default function App() {
               open={modeGalleryOpen}
               focusedModeId={focusedMode.id}
               isStaticItch={IS_STATIC_ITCH}
+              allBossesUnlocked={allBossesUnlocked}
               preferredPadIndex={parseGamepadIndex(playerInputs[0])}
               onFocusMode={handleFocusCatalogMode}
               onLaunchMode={handleLaunchCatalogMode}
@@ -5058,40 +5188,49 @@ export default function App() {
                                   key={boyId}
                                   type="button"
                                   onClick={() => handleSelectSouthParkBoy(boyId)}
-                                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
                                     selected
-                                      ? 'bg-slate-800/95 text-white shadow-lg'
-                                      : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
+                                      ? 'bg-[#202b3c] text-white'
+                                      : 'bg-[#171f2b] border-slate-700/80 text-slate-300 hover:border-slate-500'
                                   }`}
                                   style={{
                                     borderColor: selected ? boy.accentHex : undefined,
                                   }}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-xs border border-black/60 shrink-0"
-                                        style={{
-                                          background: `linear-gradient(135deg, ${boy.hatHex} 0%, ${boy.coatHex} 100%)`,
-                                        }}
-                                      />
+                                  <div
+                                    className="w-[62px] h-[62px] rounded-lg bg-[#121924] border overflow-hidden shrink-0 flex items-center justify-center"
+                                    style={{
+                                      borderColor: selected ? boy.accentHex : 'rgba(51,65,85,0.75)',
+                                    }}
+                                  >
+                                    <SouthParkBoyPortrait
+                                      boyId={boyId}
+                                      size={60}
+                                      framing="full"
+                                      showWeapon={selected}
+                                      expressionOverride={selected ? 'determined' : undefined}
+                                      reducedFlashing={isReducedFlashing}
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
                                       <span className="font-display text-sm font-bold truncate">
                                         {boy.shortName}
                                       </span>
+                                      <span className="text-[10px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
+                                        {boyId === 'cartman'
+                                          ? '+35 HP · +14% DMG'
+                                          : boyId === 'kenny'
+                                            ? '+18% SPD · +18% CRIT'
+                                            : boyId === 'kyle'
+                                              ? '+10% DMG · Balanced'
+                                              : '+5% Balanced'}
+                                      </span>
                                     </div>
-                                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0 whitespace-nowrap">
-                                      {boyId === 'cartman'
-                                        ? '+35 HP · +14% DMG'
-                                        : boyId === 'kenny'
-                                          ? '+18% SPD · +18% CRIT'
-                                          : boyId === 'kyle'
-                                            ? '+10% DMG · Balanced'
-                                            : '+5% Balanced'}
-                                    </span>
+                                    <p className="mt-1 text-[11px] text-slate-400 truncate">
+                                      &ldquo;{boy.quote}&rdquo;
+                                    </p>
                                   </div>
-                                  <p className="mt-1 text-[11px] text-slate-400 truncate">
-                                    &ldquo;{boy.quote}&rdquo;
-                                  </p>
                                 </button>
                               );
                             })}

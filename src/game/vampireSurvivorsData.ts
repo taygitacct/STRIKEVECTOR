@@ -156,6 +156,8 @@ export interface VsMetaPowerupDef {
   color: string;
 }
 
+export type VsSwarmArchetype = 'flyer' | 'runner' | 'brute' | 'caster' | 'cutout';
+
 export interface VsEnemyTemplate {
   id: string;
   name: string;
@@ -168,8 +170,35 @@ export interface VsEnemyTemplate {
   radius: number;
   xpValue: number;
   kind: 'minion' | 'miniboss' | 'boss';
+  archetype?: VsSwarmArchetype;
   catalogId?: string;
   sourceMode?: BossGameModeCategory;
+}
+
+const FLYER_RE =
+  /bat|drone|bird|crow|wing|fly|hornet|wasp|bug|beetle|badnik|hawk|eagle|angel|moth|mosquito|phantom|skull|spirit|ghost|wisps?/i;
+const CASTER_RE =
+  /mage|wizard|witch|warlock|sorcer|psycho|psychic|agent|necromanc|priest|prophet|cult|hollow|wraith|shade|shadow|mystic|oracle|scholar|scribe|reaper|devil|demon/i;
+const BRUTE_RE =
+  /brute|golem|knight|giant|titan|coloss|tank|armored|heavy|ogre|troll|beast|mech|crusher|guard|warden|boss|juggernaut|gorilla|boar|bear/i;
+
+export function classifySwarmArchetype(
+  tpl: Pick<VsEnemyTemplate, 'id' | 'name' | 'sourceLabel' | 'baseSpeed' | 'radius' | 'kind'>,
+): VsSwarmArchetype {
+  if (tpl.id.startsWith('sp_') || /south park/i.test(tpl.sourceLabel)) {
+    return 'cutout';
+  }
+  const text = `${tpl.name} ${tpl.id}`;
+  if (FLYER_RE.test(text) || (tpl.kind === 'minion' && tpl.baseSpeed >= 110 && tpl.radius <= 13)) {
+    return 'flyer';
+  }
+  if (BRUTE_RE.test(text) || tpl.radius >= 16 || (tpl.kind === 'minion' && tpl.baseSpeed <= 85)) {
+    return 'brute';
+  }
+  if (CASTER_RE.test(text)) {
+    return 'caster';
+  }
+  return 'runner';
 }
 
 export interface VsSaveState {
@@ -1219,14 +1248,14 @@ function numToHex(c: number): string {
 
 export function buildAllModesMinionPool(): VsEnemyTemplate[] {
   const pool: VsEnemyTemplate[] = [
-    { id: 'core_rusher', name: 'Neon Rusher', sourceLabel: 'Core Arena', color: '#f87171', glowColor: '#ef4444', baseHp: 18, baseSpeed: 112, baseDamage: 7, radius: 13, xpValue: 1, kind: 'minion' },
-    { id: 'core_striker', name: 'Vector Striker', sourceLabel: 'Core Arena', color: '#c084fc', glowColor: '#a855f7', baseHp: 26, baseSpeed: 102, baseDamage: 9, radius: 14, xpValue: 2, kind: 'minion' },
-    { id: 'core_brute', name: 'Armored Brute', sourceLabel: 'Core Arena', color: '#fbbf24', glowColor: '#f59e0b', baseHp: 46, baseSpeed: 78, baseDamage: 14, radius: 18, xpValue: 3, kind: 'minion' },
+    { id: 'core_rusher', name: 'Neon Rusher', sourceLabel: 'Core Arena', color: '#f87171', glowColor: '#ef4444', baseHp: 18, baseSpeed: 112, baseDamage: 7, radius: 11, xpValue: 1, kind: 'minion', archetype: 'flyer' },
+    { id: 'core_striker', name: 'Vector Striker', sourceLabel: 'Core Arena', color: '#c084fc', glowColor: '#a855f7', baseHp: 26, baseSpeed: 102, baseDamage: 9, radius: 12, xpValue: 2, kind: 'minion', archetype: 'runner' },
+    { id: 'core_brute', name: 'Armored Brute', sourceLabel: 'Core Arena', color: '#fbbf24', glowColor: '#f59e0b', baseHp: 46, baseSpeed: 78, baseDamage: 14, radius: 16, xpValue: 3, kind: 'minion', archetype: 'brute' },
   ];
 
   // Dark Souls chapter minions
   for (const ch of DARK_SOULS_CHAPTERS) {
-    pool.push({
+    const entry: VsEnemyTemplate = {
       id: `ds_min_${ch.chapter}`,
       name: ch.minionName,
       sourceLabel: `Dark Souls · ${ch.realmName}`,
@@ -1235,10 +1264,12 @@ export function buildAllModesMinionPool(): VsEnemyTemplate[] {
       baseHp: 26 + ch.chapter * 3,
       baseSpeed: 94,
       baseDamage: 10 + ch.chapter,
-      radius: 15,
+      radius: 13,
       xpValue: 2,
       kind: 'minion',
-    });
+    };
+    entry.archetype = classifySwarmArchetype(entry);
+    pool.push(entry);
   }
 
   // South Park regular enemies (sampled evenly across all 71)
@@ -1252,16 +1283,17 @@ export function buildAllModesMinionPool(): VsEnemyTemplate[] {
       baseHp: Math.round(22 * sp.heightMult),
       baseSpeed: 98,
       baseDamage: 8,
-      radius: 14,
+      radius: 12,
       xpValue: 2,
       kind: 'minion',
+      archetype: 'cutout',
     });
   }
 
   // All 9 Themed Universes minions
   for (const u of Object.values(THEMED_UNIVERSES)) {
     for (const m of u.minions) {
-      pool.push({
+      const entry: VsEnemyTemplate = {
         id: `u_min_${u.id}_${m.id}`,
         name: m.name,
         sourceLabel: u.shortLabel,
@@ -1270,10 +1302,12 @@ export function buildAllModesMinionPool(): VsEnemyTemplate[] {
         baseHp: Math.round(24 * m.scale),
         baseSpeed: Math.round(104 / Math.max(0.85, m.scale)),
         baseDamage: 9,
-        radius: Math.round(14 * m.scale),
+        radius: Math.max(10, Math.round(12 * m.scale)),
         xpValue: 2,
         kind: 'minion',
-      });
+      };
+      entry.archetype = classifySwarmArchetype(entry);
+      pool.push(entry);
     }
   }
 
@@ -1282,9 +1316,10 @@ export function buildAllModesMinionPool(): VsEnemyTemplate[] {
 
 export function buildAllModesMiniBossPool(): VsEnemyTemplate[] {
   const pool: VsEnemyTemplate[] = [];
+  const catalogIdSet = new Set(BOSS_CATALOG.map((b) => b.id));
 
   for (const ch of DARK_SOULS_CHAPTERS) {
-    pool.push({
+    const entry: VsEnemyTemplate = {
       id: `ds_mb_${ch.chapter}`,
       name: ch.miniBossName,
       sourceLabel: `Dark Souls · ${ch.realmName}`,
@@ -1293,14 +1328,19 @@ export function buildAllModesMiniBossPool(): VsEnemyTemplate[] {
       baseHp: 260 + ch.chapter * 25,
       baseSpeed: 108,
       baseDamage: 16 + ch.chapter,
-      radius: 24,
+      radius: 20,
       xpValue: 18,
       kind: 'miniboss',
-    });
+    };
+    if (catalogIdSet.has(`ds_boss_${ch.chapter}`)) {
+      entry.catalogId = `ds_boss_${ch.chapter}`;
+    }
+    entry.archetype = classifySwarmArchetype(entry);
+    pool.push(entry);
   }
 
   for (const sp of SOUTH_PARK_CELEBRITY_MINI_BOSSES) {
-    pool.push({
+    const entry: VsEnemyTemplate = {
       id: `sp_mb_${sp.id}`,
       name: sp.name,
       sourceLabel: 'South Park Mini-Boss',
@@ -1309,15 +1349,18 @@ export function buildAllModesMiniBossPool(): VsEnemyTemplate[] {
       baseHp: 290,
       baseSpeed: 112,
       baseDamage: 16,
-      radius: 23,
+      radius: 19,
       xpValue: 20,
       kind: 'miniboss',
-    });
+      archetype: 'cutout',
+    };
+    if (catalogIdSet.has(sp.id)) entry.catalogId = sp.id;
+    pool.push(entry);
   }
 
   for (const u of Object.values(THEMED_UNIVERSES)) {
     for (const mb of u.miniBosses) {
-      pool.push({
+      const entry: VsEnemyTemplate = {
         id: `u_mb_${u.id}_${mb.id}`,
         name: mb.name,
         sourceLabel: `${u.shortLabel} Mini-Boss`,
@@ -1326,16 +1369,19 @@ export function buildAllModesMiniBossPool(): VsEnemyTemplate[] {
         baseHp: Math.round(280 * mb.scale),
         baseSpeed: 110,
         baseDamage: 17,
-        radius: Math.round(22 * mb.scale),
+        radius: Math.max(17, Math.round(19 * mb.scale)),
         xpValue: 22,
         kind: 'miniboss',
-      });
+      };
+      if (catalogIdSet.has(mb.id)) entry.catalogId = mb.id;
+      entry.archetype = classifySwarmArchetype(entry);
+      pool.push(entry);
     }
   }
 
-  // Add a few Creator Bosses as wandering elites too
-  for (const cb of CREATOR_BOSSES.slice(0, 12)) {
-    pool.push({
+  // Link all Creator Boss elites so bespoke 1:1 pixel sprites appear across mini-boss waves
+  for (const cb of CREATOR_BOSSES) {
+    const entry: VsEnemyTemplate = {
       id: `cb_mb_${cb.id}`,
       name: `${cb.name} (Phantom)`,
       sourceLabel: `Creator Elite · ${cb.platformTag}`,
@@ -1344,31 +1390,38 @@ export function buildAllModesMiniBossPool(): VsEnemyTemplate[] {
       baseHp: 310,
       baseSpeed: 114,
       baseDamage: 18,
-      radius: 24,
+      radius: 20,
       xpValue: 25,
       kind: 'miniboss',
-    });
+      catalogId: catalogIdSet.has(cb.id) ? cb.id : undefined,
+    };
+    entry.archetype = classifySwarmArchetype(entry);
+    pool.push(entry);
   }
 
   return pool;
 }
 
 export function buildAllModesBossPool(): VsEnemyTemplate[] {
-  return BOSS_CATALOG.map((b) => ({
-    id: `boss_${b.id}`,
-    name: b.name,
-    sourceLabel: b.sourceLabel,
-    color: numToHex(b.primaryColor),
-    glowColor: b.accentHex,
-    baseHp: 1100,
-    baseSpeed: 116,
-    baseDamage: 24,
-    radius: 31,
-    xpValue: 65,
-    kind: 'boss',
-    catalogId: b.id,
-    sourceMode: b.modes[0] ?? 'story',
-  }));
+  return BOSS_CATALOG.map((b) => {
+    const entry: VsEnemyTemplate = {
+      id: `boss_${b.id}`,
+      name: b.name,
+      sourceLabel: b.sourceLabel,
+      color: numToHex(b.primaryColor),
+      glowColor: b.accentHex,
+      baseHp: 1100,
+      baseSpeed: 116,
+      baseDamage: 24,
+      radius: 26,
+      xpValue: 65,
+      kind: 'boss',
+      catalogId: b.id,
+      sourceMode: b.modes[0] ?? 'story',
+    };
+    entry.archetype = classifySwarmArchetype(entry);
+    return entry;
+  });
 }
 
 const DEFAULT_VS_SAVE: VsSaveState = {

@@ -7,6 +7,7 @@ import { BESPOKE_SPRITES_BATCH6 } from './vectormonSpritesBatch6';
 import { BESPOKE_SPRITES_BATCH7 } from './vectormonSpritesBatch7';
 import { BESPOKE_SPRITES_BATCH8 } from './vectormonSpritesBatch8';
 import { BESPOKE_SPRITES_BATCH9 } from './vectormonSpritesBatch9';
+import { BESPOKE_SPRITES_BATCH10, drawIronmouseUpgraded } from './vectormonSpritesBatch10';
 import type { FacingDir, VectormonSpecies } from './vectormonTypes';
 
 const BOSS_BY_ID: Record<string, BossCatalogEntry> = Object.fromEntries(
@@ -1201,45 +1202,6 @@ function drawShoe0nHead(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBac
   }
 }
 
-function drawIronmouse(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {
-  const float = Math.sin(t * 4.2) * 1.6;
-  const pink = pal.shiny ? '#38bdf8' : '#ec4899';
-  const magenta = '#db2777';
-  const purple = '#581c87';
-  const cream = '#fdf2f8';
-
-  drawGroundShadow(ctx, 20, 5.5, 26, '#ec4899');
-  drawGlowAura(ctx, 0, -4 + float, 28, '#f472b6', 0.22);
-
-  // Cute bat-demon wings
-  poly(ctx, [[-9, -6 + float], [-28, -18 + float], [-24, 4 + float], [-10, 6 + float]], purple);
-  poly(ctx, [[9, -6 + float], [28, -18 + float], [24, 4 + float], [10, 6 + float]], purple);
-  // Curled devil heart tail
-  px(ctx, 12, 14 + float, 8, 2, magenta);
-  px(ctx, 20, 8 + float, 2, 6, magenta);
-  px(ctx, 19, 6 + float, 4, 3, pink);
-
-  // Frilly gothic lolita pink/purple dress
-  poly(ctx, [[-9, -7 + float], [9, -7 + float], [17, 17 + float], [-17, 17 + float]], purple);
-  px(ctx, -16, 14 + float, 32, 3, cream);
-  px(ctx, -6, -5 + float, 12, 10, pink);
-
-  // Pink twin-tails + small curved demon horns + white halo
-  voxelBox(ctx, -10, -25 + float, 20, 17, '#fce7f3');
-  poly(ctx, [[-11, -24 + float], [-20, -14 + float], [-16, 6 + float], [-10, -10 + float]], pink);
-  poly(ctx, [[11, -24 + float], [20, -14 + float], [16, 6 + float], [10, -10 + float]], pink);
-  voxelBox(ctx, -11, -27 + float, 22, 6, pink);
-  poly(ctx, [[-9, -27 + float], [-12, -35 + float], [-5, -27 + float]], '#18181b');
-  poly(ctx, [[9, -27 + float], [12, -35 + float], [5, -27 + float]], '#18181b');
-  if (!isBack) {
-    px(ctx, -6, -18 + float, 4, 4, magenta);
-    px(ctx, 2, -18 + float, 4, 4, magenta);
-    px(ctx, -5, -17 + float, 1, 1, '#fff');
-    px(ctx, 3, -17 + float, 1, 1, '#fff');
-    px(ctx, -2, -12 + float, 4, 2, '#be123c');
-  }
-}
-
 function drawTechnoblade(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {
   const breathe = Math.sin(t * 2.8) * 1.1;
   const robe = pal.shiny ? '#2563eb' : '#b91c1c';
@@ -1597,7 +1559,7 @@ const BESPOKE_SPRITES: Record<
   bl_boss_aizen: drawAizen,
   // Creators & Iconic Crossovers
   shoeonhead: drawShoe0nHead,
-  ironmouse: drawIronmouse,
+  ironmouse: drawIronmouseUpgraded,
   technoblade: drawTechnoblade,
   vsauce_michael: drawVsauceMichael,
   hr_boss_trogdor: drawTrogdor,
@@ -1625,6 +1587,8 @@ const BESPOKE_SPRITES: Record<
   ...BESPOKE_SPRITES_BATCH8,
   // Expansion Pack VIII (Batch 9: +25 -> 193 total bespoke 1:1 sprites!)
   ...BESPOKE_SPRITES_BATCH9,
+  // Expansion Pack IX — OVA Creator Girls (Batch 10: +4 -> 198 total bespoke 1:1 sprites!)
+  ...BESPOKE_SPRITES_BATCH10,
 };
 
 export function getBespokeSpriteIds(): string[] {

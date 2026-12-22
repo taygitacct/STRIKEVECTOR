@@ -6,7 +6,7 @@
 ---
 
 ## Current Baseline Snapshot
-- **Vectormon Bespoke 1:1 Sprites:** `194 / 324` registered (`130` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** at ~185 lines/sprite avg + upgraded **Asmongold** & newly added **Filian** in Batch 4) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, and **Bongo Boss**
+- **Vectormon Bespoke 1:1 Sprites:** `198 / 324` registered (`126` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** + **Batch 10 complete `4 / 4`** completing `12 / 12` OVA Lookbook creator girls + upgraded **Asmongold**, **Ironmouse** & newly added **Filian**) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, **OVA Special Lookbook**, and **Bongo Boss**
 - **3D Flagship Bosses:** `19` procedural PBR rigs (Batch 3 added *Mahoraga*, *Ulquiorra Segunda Etapa*, *DIO & The World*; creator flagships added **Asmongold** #18 & **Filian** #19; custom `.glb` drop-in slots ready in `public/assets/models/<id>.glb`)
 - **Splash Screens:** `38` animated scenes, `12` main titles, `42` taglines (replays from Jukebox return straight to the **Splash Scenes** tab)
 - **Music Catalog:** `240` procedural + arcade tracks across `27` banks (opened from the circular bottom dock)
@@ -25,9 +25,9 @@
 
 ## Content Expansion Backlog
 
-### 1. Upgraded Bespoke Vectormon 1:1 Pixel Sprites (`194 → 324`)
-**Status:** `[~]` In Progress (`194 / 324` done; `130` remaining) · **Impact:** Very High · **Effort:** Medium per 25-sprite pack  
-**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesBatch9.ts` (and onward), `src/game/vectormonSprites.test.ts`  
+### 1. Upgraded Bespoke Vectormon 1:1 Pixel Sprites (`198 → 324`)
+**Status:** `[~]` In Progress (`198 / 324` done; `126` remaining) · **Impact:** Very High · **Effort:** Medium per 25-sprite pack  
+**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesBatch10.ts` (and onward), `src/game/vectormonSprites.test.ts`  
 **Why it matters:** Both Classic 2D and the new live HD-2D renderer (`vectormonSpriteAtlasCache.ts`) pull directly from the bespoke sprite registry, so every pack upgrades both render editions automatically.
 - [x] **Batch 6 (`127 → 152`):** Completed in `src/game/vectormonSpritesBatch6.ts` (logged in `docs/completed/done.md`).
 - [x] **Batch 7 (`152 → 157`):** Completed in `src/game/vectormonSpritesBatch7.ts` — a mixed focus pack upgrading 5 standout procedural species: *Kashimo* (Jujutsu Kaisen), *Neff* (Sega Genesis / Altered Beast), *White Defender* (Hollow Knight: Silksong), *Weather Report* (JoJo Stone Ocean), and *Dorio* (Cyberpunk: Edgerunners).
@@ -39,7 +39,8 @@
   - [x] **Pass 4/5 — The Matrix / PlayStation (`20/25` upgraded, ~188 lines/sprite avg):** *Seraph* (`222` lines), *The Merovingian* (`199`), *Deus Ex Machina* (`171`), *Space Bully Nebulax* (`164`), *Baron Praxis* (`182`) — golden code rain, orbital chi beads, motion-smeared Wing-Chun palms & Guardian back seal; crimson-lined Chateau trenchcoat, brass cane, swirling vintage glass & Cause/Effect halo; servo-jointed triple-prong Sentinel claws, electric arcs, plasma spine thruster & 4-bar vocal equalizer; multi-band tractor beam, cosmic stars, stolen PS5-blue CPU chip, hydraulic claw hoses & coiled antenna; orbital-strike beam, tattered gold-trimmed cape, holstered sidearm, louver furnace chest, beacon radar ring, spiked pauldrons & bubbling Eco pack.
   - [x] **Pass 5/5 — Xbox / Homestar Runner / Chainsaw Man (`25/25` upgraded, ~164 lines/sprite avg):** *Prophet of Regret* (`172` lines), *Gargos* (`175`), *The Gravemind* (`128`), *Dangeresque* (`135`), *Angel Devil* (`211`) — Covenant Gravity Throne w/ plasma wings, glyph panels & towering halo miter; tattered Astral-veined demon wings, heart core & Portal-Punch vortex; bubbling Flood ooze, 6 cyst tendrils & 3-petal fanged maw w/ glowing intelligence eye; Strong Bad luchador mask, popped trenchcoat, slanted red shades & chained Nunchuck-Gun; multi-tier scalloped ivory wings, halo & forged Thousand-Year Steel Spear.
 - [x] **Creator Tribute Upgrades (`193 → 194` — `src/game/vectormonSpritesBatch4.ts`):** Rebuilt **Asmongold** (*The One True Roach King*, grounded tall-lanky silhouette, receding brow, shoulder/floor roaches, Dr Pepper can w/ straw, crooked OTK crown, greatsword) and added bespoke **Filian** (*Batch 4 = 26 entries*, snowy-white bob w/ star clips, twitching cat ears, bell choker, VR waist/ankle trackers, grape Fruit Snack pouch w/ bobbing gummies, back-view & cyber-grape shiny variant).
-- [ ] **Batch 10+ (`194 → 324`):** Remaining creators, VTubers, South Park civic/celebrity bosses, and remaining Chainsaw Man, Cyberpunk 2077, Arcane, Hollow Knight, Hades, JJK, Demon Slayer, JoJo, Bleach, and DOOM roster members until `324 / 324` bespoke coverage is achieved.
+- [x] **Batch 10 — OVA Creator Girls (`194 → 198` — `src/game/vectormonSpritesBatch10.ts`):** Added bespoke `68×66` sprites for **Pokimane**, **Emiru** (curvier hourglass silhouette), **Fuslie**, and **Dokibird** (completing **`12 / 12`** OVA Lookbook creator girls) plus upgraded **`drawIronmouseUpgraded`** (scalloped bat wings, bone ribs, broken halo, rose-gold mic, back bow/lacing, curvier hourglass bodice, frost-demoness shiny variant).
+- [ ] **Batch 11+ (`198 → 324`):** Remaining creators, VTubers, South Park civic/celebrity bosses, and remaining Chainsaw Man, Cyberpunk 2077, Arcane, Hollow Knight, Hades, JJK, Demon Slayer, JoJo, Bleach, and DOOM roster members until `324 / 324` bespoke coverage is achieved.
 - [ ] Keep every pack's entries unique (zero overlap, zero dead keys) enforced by `src/game/vectormonSprites.test.ts`, with matte styling on all South Park entries and shiny variants verified.
 
 ---

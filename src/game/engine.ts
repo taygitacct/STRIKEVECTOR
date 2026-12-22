@@ -4379,8 +4379,15 @@ export class StickFighterEngine {
 
   private getEffectivePadIndex(source: InputSourceId, slot: PlayerSlot): number | null {
     const explicit = parseGamepadIndex(source);
-    if (explicit !== null) return explicit;
-    if (source === 'auto' && slot === 1) return 0;
+    if (explicit !== null) {
+      if (this.players.length === 1 && !this.gamepadPoller.getPadFrame(explicit)) {
+        return this.gamepadPoller.getFirstConnectedPadIndex() ?? explicit;
+      }
+      return explicit;
+    }
+    if (slot === 1 && (source === 'auto' || (this.players.length === 1 && source === 'keyboard_p1'))) {
+      return this.gamepadPoller.getFirstConnectedPadIndex() ?? 0;
+    }
     return null;
   }
 
@@ -9586,12 +9593,15 @@ export class StickFighterEngine {
         themedSpec: p.themedSpec,
       };
 
+      const playerSpFlapX = p.southParkSpec
+        ? computeCardboardFlapOffset(p.hitstunTimer, p.flashWhiteTimer, this.worldTime)
+        : 0;
       if (!this.bespokeRenderedPlayerIds.has(p.id)) {
         updateRigAndDraw(
           g,
           trail,
           p.rig,
-          p.x,
+          p.x + playerSpFlapX,
           p.y,
           p.facing,
           effectiveAction,

@@ -209,6 +209,14 @@ export class GamepadPoller {
     return this.frameCache.get(padIndex) ?? null;
   }
 
+  public getFirstConnectedPadIndex(): number | null {
+    let best: number | null = null;
+    for (const idx of this.frameCache.keys()) {
+      if (best === null || idx < best) best = idx;
+    }
+    return best;
+  }
+
   public getFirstNewlyPressedPadIndex(): number | null {
     for (const [idx, frame] of this.frameCache.entries()) {
       if (
