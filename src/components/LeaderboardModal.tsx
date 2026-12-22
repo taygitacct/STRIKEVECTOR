@@ -21,7 +21,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { DOCK_ACCENTS } from '../game/menuColorSystem';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import {
   BOSS_CATALOG,
   getTotalBossKillCount,
@@ -609,21 +613,27 @@ export function LeaderboardModal({
       ? themedStats.items.filter((i) => i.played)
       : themedStats.items;
 
+  const recordsAtmosphereStyle = {
+    '--sv-hero-accent': DOCK_ACCENTS.records.hex,
+    '--sv-hero-accent-2': deriveSecondaryAccent(DOCK_ACCENTS.records.hex),
+    '--sv-hero-base': deriveAmbientBaseColor(DOCK_ACCENTS.records.hex),
+  } as React.CSSProperties;
+
   return (
     <div
       data-sv-menu-overlay="true"
       role="dialog"
       aria-modal="true"
       aria-label="Leaderboards and Records"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-orange-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div
+        style={recordsAtmosphereStyle}
+        className="sv-screen-enter sv-home-atmosphere sv-gallery-wash flex h-full w-full flex-col overflow-hidden text-slate-100"
+      >
         {/* Switch-style Top Bar */}
         <header
-          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0"
           style={DOCK_ACCENTS.records.modalHeaderStyle}
         >
           <div className="flex items-center gap-3.5 min-w-0">
@@ -689,7 +699,7 @@ export function LeaderboardModal({
           {/* Left Category Rail */}
           <nav
             aria-label="Leaderboard Categories"
-            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
           >
             {visibleCategories.map((tab) => {
               const active = category === tab.id;
@@ -892,7 +902,8 @@ export function LeaderboardModal({
             </div>
 
             {/* Scrollable Content */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
+            <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
+              <div className="mx-auto w-full max-w-7xl space-y-5">
               {sourceTab === 'global' ? (
             loading ? (
               <div className="py-16 text-center text-sm text-slate-400">
@@ -1986,11 +1997,12 @@ export function LeaderboardModal({
             </div>
           )}
             </div>
+            </div>
           </main>
         </div>
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="hidden sm:inline-flex items-center gap-1.5">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

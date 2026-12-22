@@ -18,7 +18,11 @@ import {
 } from '../game/musicCatalog';
 import type { MusicThemeId } from '../game/musicTracks';
 import { SPLASH_SCENES, type SplashSceneId } from '../game/splashScreenData';
-import { DOCK_ACCENTS } from '../game/menuColorSystem';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import type { MusicPreference } from '../game/types';
 
 interface MusicJukeboxModalProps {
@@ -122,27 +126,31 @@ export function MusicJukeboxModal({
       ? 'All Game Music'
       : MUSIC_BANK_META.find((b) => b.id === filterBank)?.shortLabel ?? 'Soundtracks';
 
+  const jukeboxAccent = activeTab === 'splash' ? '#fbbf24' : DOCK_ACCENTS.music.hex;
+  const jukeboxAtmosphereStyle = {
+    '--sv-hero-accent': jukeboxAccent,
+    '--sv-hero-accent-2': deriveSecondaryAccent(jukeboxAccent),
+    '--sv-hero-base': deriveAmbientBaseColor(jukeboxAccent),
+  } as React.CSSProperties;
+
   return (
     <div
       data-sv-menu-overlay="true"
       role="dialog"
       aria-modal="true"
       aria-label="Music Jukebox"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={onClose}
+      className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
       <div
-        className={`flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border bg-[#0b0d12] text-slate-100 shadow-2xl ${
-          activeTab === 'splash' ? 'border-amber-500/25' : 'border-purple-500/25'
-        }`}
-        onClick={(e) => e.stopPropagation()}
+        style={jukeboxAtmosphereStyle}
+        className="sv-screen-enter sv-home-atmosphere sv-gallery-wash flex h-full w-full flex-col overflow-hidden text-slate-100"
       >
         {/* Switch-style Top Bar */}
         <header
-          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
           style={
             activeTab === 'splash'
-              ? { backgroundImage: 'linear-gradient(96deg, rgba(251,191,36,0.16) 0%, rgba(251,191,36,0.04) 30%, rgba(13,16,23,0) 64%)' }
+              ? { backgroundImage: 'linear-gradient(96deg, rgba(251,191,36,0.18) 0%, rgba(251,191,36,0.05) 32%, rgba(13,16,23,0) 66%)' }
               : DOCK_ACCENTS.music.modalHeaderStyle
           }
         >
@@ -220,7 +228,7 @@ export function MusicJukeboxModal({
             {/* Left Splash Scene Filter Rail */}
             <nav
               aria-label="Splash Scene Filters"
-              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
             >
               {(
                 [
@@ -304,7 +312,8 @@ export function MusicJukeboxModal({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+              <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
+                <div className="mx-auto w-full max-w-7xl">
                 {filteredScenes.length === 0 ? (
                   <div className="py-16 text-center text-sm text-slate-400">
                     No splash scenes matched &ldquo;{sceneQuery}&rdquo;.
@@ -351,6 +360,7 @@ export function MusicJukeboxModal({
                     })}
                   </div>
                 )}
+                </div>
               </div>
             </main>
           </div>
@@ -359,7 +369,7 @@ export function MusicJukeboxModal({
             {/* Left Soundtrack Banks Rail */}
             <nav
               aria-label="Soundtrack Banks"
-              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
             >
               <button
                 type="button"
@@ -499,7 +509,8 @@ export function MusicJukeboxModal({
               </div>
 
               {/* Hairline Track List */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-2">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-2">
+                <div className="mx-auto w-full max-w-5xl">
                 {filteredTracks.length === 0 ? (
                   <div className="py-16 text-center text-sm text-slate-400">
                     No tracks matched &ldquo;{query}&rdquo;.
@@ -555,13 +566,14 @@ export function MusicJukeboxModal({
                     })}
                   </div>
                 )}
+                </div>
               </div>
             </main>
           </div>
         )}
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="hidden sm:inline-flex items-center gap-1.5">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

@@ -66,8 +66,48 @@ import {
   BESPOKE_BOSS_SPRITE_COUNT,
   hasBespokeBossSprite,
 } from '../rendering/bespokeBossSprite';
+import {
+  stepModeGalleryIndex,
+  stepModeGalleryPage,
+  type ModeGalleryNavDirection,
+} from '../game/modeCatalog';
+import { triggerGamepadRumble } from '../game/gamepadHaptics';
+import { findActiveMenuPadIndex, type MinimalGamepadState } from '../lib/gamepadMenuNav';
 
 import type { AudioVolumesPatch } from './VolumeControlButton';
+
+const STICK_DEADZONE = 0.45;
+const TRIGGER_DEADZONE = 0.45;
+const REPEAT_INITIAL_MS = 300;
+const REPEAT_INTERVAL_MS = 120;
+
+function isBtnDown(gp: Gamepad, idx: number): boolean {
+  const btn = gp.buttons[idx];
+  return Boolean(btn && (btn.pressed || btn.value >= TRIGGER_DEADZONE));
+}
+
+function readPadDir(gp: Gamepad): ModeGalleryNavDirection | null {
+  if (isBtnDown(gp, 12)) return 'up';
+  if (isBtnDown(gp, 13)) return 'down';
+  if (isBtnDown(gp, 14)) return 'left';
+  if (isBtnDown(gp, 15)) return 'right';
+
+  const ax = gp.axes[0] ?? 0;
+  const ay = gp.axes[1] ?? 0;
+  const absX = Math.abs(ax);
+  const absY = Math.abs(ay);
+  if (absX < STICK_DEADZONE && absY < STICK_DEADZONE) return null;
+  if (absX >= absY) return ax < 0 ? 'left' : 'right';
+  return ay < 0 ? 'up' : 'down';
+}
+
+function detectGridColumns(el: HTMLElement | null): number {
+  if (!el || typeof window === 'undefined') return 4;
+  const raw = window.getComputedStyle(el).gridTemplateColumns;
+  if (!raw || raw === 'none') return 1;
+  const count = raw.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, count);
+}
 
 interface BossGalleryModalProps {
   open: boolean;
@@ -89,6 +129,7 @@ interface BossGalleryModalProps {
   onChangeVolumes?: (patch: AudioVolumesPatch) => void;
   onToggleReducedFlashing?: () => void;
   onNextTrack?: () => void;
+  preferredPadIndex?: number | null;
   onClose: () => void;
 }
 
@@ -123,11 +164,18 @@ export function BossGalleryModal({
   musicVolume,
   sfxVolume,
   reducedFlashing = false,
+  preferredPadIndex = null,
   onClose,
 }: BossGalleryModalProps) {
   const [filter, setFilter] = useState<GalleryFilterId>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [pageAnim, setPageAnim] = useState<{ dir: 'next' | 'prev' | 'none'; key: number }>({
+    dir: 'none',
+    key: 0,
+  });
+  const [cursorIndex, setCursorIndex] = useState(0);
+  const [navMode, setNavMode] = useState<'none' | 'keys' | 'pad'>('none');
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [inspectMode, setInspectMode] = useState<'asset' | 'sprite' | 'painting' | '3d' | 'compare'>('asset');
   const [inspectPose, setInspectPose] = useState<GalleryPoseId>('idle');
@@ -141,6 +189,9 @@ export function BossGalleryModal({
   const [activeQuotes, setActiveQuotes] = useState<Record<string, BossShoutLine>>({});
   const lastQuoteRef = useRef<Record<string, string>>({});
   const wallScrollRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
   const exportMediaRef = useRef<HTMLCanvasElement | HTMLImageElement | null>(null);
   const exportTimerRef = useRef<number | null>(null);
 
@@ -240,11 +291,319 @@ export function BossGalleryModal({
     [filteredEntries, page],
   );
 
-  const handlePageChange = (nextPage: number) => {
-    setPage(nextPage);
-    setHoveredBossId(null);
-    wallScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      if (nextPage === page) return;
+      const dir: 'next' | 'prev' = nextPage > page ? 'next' : 'prev';
+      setPage(nextPage);
+      setPageAnim((prev) => ({ dir, key: prev.key + 1 }));
+      setCursorIndex((nextPage - 1) * BOSS_PAGE_SIZE);
+      setHoveredBossId(null);
+      wallScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [page],
+  );
+
+  // Reset cursor & entry animation cleanly when opening the gallery.
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
+      setNavMode('none');
+      setCursorIndex((page - 1) * BOSS_PAGE_SIZE);
+    }
+    prevOpenRef.current = open;
+  }, [open, page]);
+
+  // Keep cursor clamped whenever search/filter changes shrink the list.
+  useEffect(() => {
+    if (filteredEntries.length === 0) {
+      setCursorIndex(0);
+      return;
+    }
+    if (cursorIndex >= filteredEntries.length) {
+      const last = filteredEntries.length - 1;
+      setCursorIndex(last);
+      setPage(Math.floor(last / BOSS_PAGE_SIZE) + 1);
+    }
+  }, [filteredEntries.length, cursorIndex]);
+
+  // Ensure the active keyboard/gamepad card stays scrolled in view after turns.
+  useEffect(() => {
+    if (!open || labOpen || inspectedId || navMode === 'none') return;
+    const raf = window.requestAnimationFrame(() => {
+      const cardEl = cardRefs.current.get(cursorIndex);
+      cardEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, labOpen, inspectedId, navMode, cursorIndex, page]);
+
+  const openInspectEntry = useCallback(
+    (entry: BossCatalogEntry, mode?: 'asset' | 'sprite' | 'painting' | '3d') => {
+      const hasSprite = hasBespokeBossSprite(entry.id);
+      setInspectedId(entry.id);
+      setInspectMode(mode ?? (hasSprite ? 'sprite' : 'asset'));
+      setInspectPose('idle');
+      setSpriteBack(false);
+      setSpriteShiny(false);
+      setComparePairId('');
+      setExportState('idle');
+    },
+    [],
+  );
+
+  const applyCursorMove = useCallback(
+    (dir: ModeGalleryNavDirection, source: 'keys' | 'pad', padIndex: number | null = null) => {
+      if (filteredEntries.length === 0) return;
+      const cols = detectGridColumns(gridRef.current);
+      const next = stepModeGalleryIndex(
+        cursorIndex,
+        filteredEntries.length,
+        dir,
+        cols,
+        BOSS_PAGE_SIZE,
+      );
+      setNavMode(source);
+      setCursorIndex(next.index);
+      const nextEntry = filteredEntries[next.index];
+      if (nextEntry) setHoveredBossId(nextEntry.id);
+      if (next.page !== page) {
+        const slideDir: 'next' | 'prev' = dir === 'left' || dir === 'up' ? 'prev' : 'next';
+        setPage(next.page);
+        setPageAnim((prev) => ({ dir: slideDir, key: prev.key + 1 }));
+        wallScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      if (source === 'pad' && padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.5 });
+      }
+    },
+    [filteredEntries, cursorIndex, page],
+  );
+
+  const applyPageJump = useCallback(
+    (delta: -1 | 1, source: 'keys' | 'pad', padIndex: number | null = null) => {
+      if (filteredEntries.length === 0) return;
+      const next = stepModeGalleryPage(cursorIndex, filteredEntries.length, delta, BOSS_PAGE_SIZE);
+      setNavMode(source);
+      setCursorIndex(next.index);
+      const nextEntry = filteredEntries[next.index];
+      if (nextEntry) setHoveredBossId(nextEntry.id);
+      if (next.page !== page) {
+        setPage(next.page);
+        setPageAnim((prev) => ({ dir: delta > 0 ? 'next' : 'prev', key: prev.key + 1 }));
+        wallScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      if (source === 'pad' && padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.65 });
+      }
+    },
+    [filteredEntries, cursorIndex, page],
+  );
+
+  const inspectCurrentCursor = useCallback(
+    (padIndex: number | null = null) => {
+      const entry = filteredEntries[cursorIndex];
+      if (!entry) return;
+      if (padIndex !== null) {
+        triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.85 });
+      }
+      openInspectEntry(entry);
+    },
+    [filteredEntries, cursorIndex, openInspectEntry],
+  );
+
+  const actionsRef = useRef({
+    applyCursorMove,
+    applyPageJump,
+    inspectCurrentCursor,
+    onClose,
+    preferredPadIndex,
+    inspectedId,
+  });
+  actionsRef.current = {
+    applyCursorMove,
+    applyPageJump,
+    inspectCurrentCursor,
+    onClose,
+    preferredPadIndex,
+    inspectedId,
   };
+
+  // Switch-style keyboard navigation across the 4x2 exhibition pages
+  useEffect(() => {
+    if (!open || labOpen || inspectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      const inSearch = target === searchInputRef.current;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (inSearch && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopPropagation();
+        searchInputRef.current?.blur();
+        const startIdx = (paginatedEntries.page - 1) * BOSS_PAGE_SIZE;
+        setNavMode('keys');
+        setCursorIndex(startIdx);
+        const first = filteredEntries[startIdx];
+        if (first) setHoveredBossId(first.id);
+        return;
+      }
+      if (inEditable) return;
+
+      const lower = e.key.toLowerCase();
+      if (e.key === 'ArrowRight' || lower === 'd') {
+        e.preventDefault();
+        applyCursorMove('right', 'keys');
+      } else if (e.key === 'ArrowLeft' || lower === 'a') {
+        e.preventDefault();
+        applyCursorMove('left', 'keys');
+      } else if (e.key === 'ArrowDown' || lower === 's') {
+        e.preventDefault();
+        applyCursorMove('down', 'keys');
+      } else if (e.key === 'ArrowUp' || lower === 'w') {
+        e.preventDefault();
+        applyCursorMove('up', 'keys');
+      } else if (e.key === 'PageDown' || e.key === ']') {
+        e.preventDefault();
+        applyPageJump(1, 'keys');
+      } else if (e.key === 'PageUp' || e.key === '[') {
+        e.preventDefault();
+        applyPageJump(-1, 'keys');
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body && active.closest('[data-boss-gallery-chrome="true"]')) {
+          return;
+        }
+        e.preventDefault();
+        inspectCurrentCursor(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    open,
+    labOpen,
+    inspectedId,
+    paginatedEntries.page,
+    filteredEntries,
+    applyCursorMove,
+    applyPageJump,
+    inspectCurrentCursor,
+  ]);
+
+  // Dedicated Gamepad Switch poller for Boss Gallery cross-page navigation
+  useEffect(() => {
+    if (!open || labOpen || inspectedId || typeof window === 'undefined' || typeof navigator === 'undefined') {
+      return;
+    }
+
+    let rafId = 0;
+    let initialized = false;
+    let lastPadIdx: number | null = null;
+    let prevA = false;
+    let prevB = false;
+    let prevLb = false;
+    let prevRb = false;
+    let heldDir: ModeGalleryNavDirection | null = null;
+    let nextRepeatAt = 0;
+
+    const step = (now: number) => {
+      rafId = window.requestAnimationFrame(step);
+      if (typeof navigator.getGamepads !== 'function') return;
+
+      const rawPads = navigator.getGamepads();
+      const summaries: MinimalGamepadState[] = [];
+      for (let i = 0; i < Math.min(4, rawPads.length); i++) {
+        const gp = rawPads[i];
+        if (!gp || !gp.connected) continue;
+        const anyBtn = gp.buttons.some((b) => b.pressed || b.value >= TRIGGER_DEADZONE);
+        const anyAxis =
+          Math.abs(gp.axes[0] ?? 0) > STICK_DEADZONE ||
+          Math.abs(gp.axes[1] ?? 0) > STICK_DEADZONE;
+        summaries.push({ index: gp.index, connected: true, anyActive: anyBtn || anyAxis });
+      }
+
+      const activeIdx = findActiveMenuPadIndex(summaries, actionsRef.current.preferredPadIndex);
+      if (activeIdx === null) {
+        lastPadIdx = null;
+        initialized = false;
+        heldDir = null;
+        return;
+      }
+
+      const gp = rawPads[activeIdx];
+      if (!gp || !gp.connected) return;
+
+      const aDown = isBtnDown(gp, 0);
+      const bDown = isBtnDown(gp, 1);
+      const lbDown = isBtnDown(gp, 4);
+      const rbDown = isBtnDown(gp, 5);
+      const dir = readPadDir(gp);
+
+      if (!initialized || lastPadIdx !== activeIdx) {
+        initialized = true;
+        lastPadIdx = activeIdx;
+        prevA = aDown;
+        prevB = bDown;
+        prevLb = lbDown;
+        prevRb = rbDown;
+        heldDir = dir;
+        nextRepeatAt = now + REPEAT_INITIAL_MS;
+        return;
+      }
+
+      const aPressed = aDown && !prevA;
+      const bPressed = bDown && !prevB;
+      const lbPressed = lbDown && !prevLb;
+      const rbPressed = rbDown && !prevRb;
+
+      prevA = aDown;
+      prevB = bDown;
+      prevLb = lbDown;
+      prevRb = rbDown;
+
+      let dirTrigger: ModeGalleryNavDirection | null = null;
+      if (dir !== heldDir) {
+        heldDir = dir;
+        if (dir !== null) {
+          dirTrigger = dir;
+          nextRepeatAt = now + REPEAT_INITIAL_MS;
+        }
+      } else if (dir !== null && now >= nextRepeatAt) {
+        dirTrigger = dir;
+        nextRepeatAt = now + REPEAT_INTERVAL_MS;
+      }
+
+      if (bPressed) {
+        actionsRef.current.onClose();
+        return;
+      }
+      if (lbPressed) {
+        actionsRef.current.applyPageJump(-1, 'pad', activeIdx);
+        return;
+      }
+      if (rbPressed) {
+        actionsRef.current.applyPageJump(1, 'pad', activeIdx);
+        return;
+      }
+      if (dirTrigger !== null) {
+        actionsRef.current.applyCursorMove(dirTrigger, 'pad', activeIdx);
+        return;
+      }
+      if (aPressed) {
+        actionsRef.current.inspectCurrentCursor(activeIdx);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, labOpen, inspectedId]);
 
   const inspectedEntry = useMemo(
     () => unlockedEntries.find((e) => e.id === inspectedId) ?? null,
@@ -417,8 +776,10 @@ export function BossGalleryModal({
     );
   };
 
+  const cursorEntry = navMode !== 'none' ? filteredEntries[cursorIndex] ?? null : null;
   const activeHighlightBoss =
     inspectedEntry ??
+    cursorEntry ??
     (hoveredBossId ? unlockedEntries.find((e) => e.id === hoveredBossId) ?? null : null) ??
     (playingBossId ? unlockedEntries.find((e) => e.id === playingBossId) ?? null : null);
   const isGalleryMatte = Boolean(activeHighlightBoss?.southParkSpec);
@@ -443,26 +804,18 @@ export function BossGalleryModal({
       role="dialog"
       aria-modal="true"
       aria-label="Boss Gallery"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !labOpen) onClose();
-      }}
+      className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
       <div
-        style={{
-          ...galleryAtmosphereStyle,
-          borderColor: isGalleryMatte ? '#334155' : `${activeGalleryAccent}4d`,
-          boxShadow: isGalleryMatte
-            ? '0 24px 60px -16px rgba(0,0,0,0.88)'
-            : `0 26px 64px -18px rgba(0,0,0,0.9), 0 0 42px -18px ${activeGalleryAccent}55`,
-        }}
-        className={`sv-home-atmosphere flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border text-slate-100 transition-[border-color,box-shadow] duration-500 ${
+        style={galleryAtmosphereStyle}
+        className={`sv-screen-enter sv-home-atmosphere relative flex h-full w-full flex-col overflow-hidden text-slate-100 ${
           isGalleryMatte ? 'bg-[#171f2b]' : 'sv-gallery-wash'
         }`}
       >
         {/* Switch-style Top Bar */}
         {!labOpen && (
         <header
+          data-boss-gallery-chrome="true"
           className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
           style={
             isGalleryMatte
@@ -1083,7 +1436,10 @@ export function BossGalleryModal({
             </div>
           </div>
 
-          <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+          <footer
+            data-boss-gallery-chrome="true"
+            className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0"
+          >
             <div className="flex items-center gap-4 text-xs text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
@@ -1107,8 +1463,9 @@ export function BossGalleryModal({
             <div className="flex flex-1 min-h-0 flex-col md:flex-row">
               {/* Left Category Filter Rail */}
               <nav
+                data-boss-gallery-chrome="true"
                 aria-label="Boss Gallery Filters"
-                className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+                className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
               >
                 {(
                   [
@@ -1138,6 +1495,8 @@ export function BossGalleryModal({
                       onClick={() => {
                         setFilter(tab.id);
                         setPage(1);
+                        setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
+                        setCursorIndex(0);
                       }}
                       className={`relative flex shrink-0 md:w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         isSelected
@@ -1163,15 +1522,21 @@ export function BossGalleryModal({
 
               {/* Right Content Pane: Search + Portrait Grid */}
               <main className="flex-1 flex flex-col min-w-0 min-h-0">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3.5 shrink-0">
+                <div
+                  data-boss-gallery-chrome="true"
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3.5 shrink-0"
+                >
                   <div className="relative flex-1 min-w-[200px] max-w-md">
                     <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
                     <input
+                      ref={searchInputRef}
                       type="text"
                       value={query}
                       onChange={(e) => {
                         setQuery(e.target.value);
                         setPage(1);
+                        setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
+                        setCursorIndex(0);
                       }}
                       placeholder="Search exhibited bosses..."
                       className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
@@ -1183,7 +1548,8 @@ export function BossGalleryModal({
                 </div>
 
                 {/* Exhibition Wall */}
-                <div ref={wallScrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+                <div ref={wallScrollRef} className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
+                  <div className="mx-auto w-full max-w-[1360px]">
                   {unlockedEntries.length === 0 ? (
                     <div className="mx-auto max-w-4xl py-8 text-center">
                       <h3 className="font-display text-3xl font-extrabold text-white">
@@ -1217,14 +1583,26 @@ export function BossGalleryModal({
                       No exhibited bosses match the current filter.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                      {paginatedEntries.items.map((entry) => {
+                    <div
+                      key={pageAnim.key}
+                      ref={gridRef}
+                      className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 ${
+                        pageAnim.dir === 'next'
+                          ? 'sv-page-enter-next'
+                          : pageAnim.dir === 'prev'
+                            ? 'sv-page-enter-prev'
+                            : ''
+                      }`}
+                    >
+                      {paginatedEntries.items.map((entry, idx) => {
+                        const globalIndex = (paginatedEntries.page - 1) * BOSS_PAGE_SIZE + idx;
+                        const isCursor = navMode !== 'none' && globalIndex === cursorIndex;
                         const painting = getBossPortraitPainting(entry.id);
                         const hasSprite = hasBespokeBossSprite(entry.id);
                         const has3D = matchFinale3DBossId(entry.id, entry.name) !== null;
                         const rec = compendium.defeated[entry.id];
                         const isPlaying = playingBossId === entry.id;
-                        const isHovered = hoveredBossId === entry.id;
+                        const isHovered = hoveredBossId === entry.id || isCursor;
                         const isBossMatte = Boolean(entry.southParkSpec);
                         const bossAccent = isBossMatte ? '#cbd5e1' : entry.accentHex;
                         const quote = activeQuotes[entry.id];
@@ -1233,9 +1611,20 @@ export function BossGalleryModal({
                         return (
                           <article
                             key={entry.id}
-                            onMouseEnter={() => setHoveredBossId(entry.id)}
+                            ref={(el) => {
+                              if (el) cardRefs.current.set(globalIndex, el);
+                              else cardRefs.current.delete(globalIndex);
+                            }}
+                            onMouseEnter={() => {
+                              setCursorIndex(globalIndex);
+                              setHoveredBossId(entry.id);
+                              if (navMode !== 'none') setNavMode('none');
+                            }}
                             onMouseLeave={() => setHoveredBossId((prev) => (prev === entry.id ? null : prev))}
-                            onFocus={() => setHoveredBossId(entry.id)}
+                            onFocus={() => {
+                              setCursorIndex(globalIndex);
+                              setHoveredBossId(entry.id);
+                            }}
                             style={
                               isHovered || isPlaying
                                 ? {
@@ -1263,15 +1652,7 @@ export function BossGalleryModal({
                             <div className="group relative w-full">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setInspectedId(entry.id);
-                                  setInspectMode(hasSprite ? 'sprite' : 'asset');
-                                  setInspectPose('idle');
-                                  setSpriteBack(false);
-                                  setSpriteShiny(false);
-                                  setComparePairId('');
-                                  setExportState('idle');
-                                }}
+                                onClick={() => openInspectEntry(entry)}
                                 title={`Inspect ${entry.name} ${hasSprite ? 'bespoke sprite' : 'in-game boss asset'}`}
                                 className="relative block w-full overflow-hidden rounded-lg border border-slate-800/90 bg-black p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 cursor-pointer"
                               >
@@ -1295,15 +1676,7 @@ export function BossGalleryModal({
                                   {hasSprite && (
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setInspectedId(entry.id);
-                                        setInspectMode('sprite');
-                                        setInspectPose('idle');
-                                        setSpriteBack(false);
-                                        setSpriteShiny(false);
-                                        setComparePairId('');
-                                        setExportState('idle');
-                                      }}
+                                      onClick={() => openInspectEntry(entry, 'sprite')}
                                       title={`Inspect ${entry.name} bespoke pixel sprite`}
                                       className="flex items-center gap-1 rounded-full border border-emerald-400/50 bg-black/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-200 uppercase hover:bg-emerald-900/80 cursor-pointer"
                                     >
@@ -1314,13 +1687,7 @@ export function BossGalleryModal({
                                   {has3D && (
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setInspectedId(entry.id);
-                                        setInspectMode('3d');
-                                        setInspectPose('idle');
-                                        setComparePairId('');
-                                        setExportState('idle');
-                                      }}
+                                      onClick={() => openInspectEntry(entry, '3d')}
                                       title={`Inspect ${entry.name} 3D / .GLB model`}
                                       className="flex items-center gap-1 rounded-full border border-sky-400/50 bg-black/85 px-2 py-0.5 text-[10px] font-bold tracking-wider text-sky-200 uppercase hover:bg-sky-900/80 cursor-pointer"
                                     >
@@ -1414,11 +1781,13 @@ export function BossGalleryModal({
                       })}
                     </div>
                   )}
+                  </div>
                 </div>
               </main>
             </div>
 
             {unlockedEntries.length > 0 ? (
+              <div data-boss-gallery-chrome="true" className="shrink-0">
               <BossPaginationBar
                 page={paginatedEntries.page}
                 totalPages={paginatedEntries.totalPages}
@@ -1438,6 +1807,18 @@ export function BossGalleryModal({
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                        ←/→
+                      </span>
+                      <span>Move</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
+                        LB/RB
+                      </span>
+                      <span>Page</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
                         B
                       </span>
                       <span>Back</span>
@@ -1445,8 +1826,12 @@ export function BossGalleryModal({
                   </div>
                 }
               />
+              </div>
             ) : (
-              <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+              <footer
+                data-boss-gallery-chrome="true"
+                className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0"
+              >
                 <div className="flex items-center gap-4 text-xs text-slate-400">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

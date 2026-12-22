@@ -77,6 +77,10 @@ export function ModeGalleryModal({
   const [filter, setFilter] = useState<ModeFilterTab>('all');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [pageAnim, setPageAnim] = useState<{ dir: 'next' | 'prev' | 'none'; key: number }>({
+    dir: 'none',
+    key: 0,
+  });
   const [cursorIndex, setCursorIndex] = useState(0);
   const [navMode, setNavMode] = useState<'none' | 'keys' | 'pad'>('none');
 
@@ -125,6 +129,7 @@ export function ModeGalleryModal({
       const safeIdx = idx >= 0 ? idx : 0;
       setCursorIndex(safeIdx);
       setPage(Math.floor(safeIdx / BOSS_PAGE_SIZE) + 1);
+      setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
       setNavMode('none');
     }
     prevOpenRef.current = open;
@@ -167,7 +172,9 @@ export function ModeGalleryModal({
       setNavMode(source);
       setCursorIndex(next.index);
       if (next.page !== page) {
+        const slideDir: 'next' | 'prev' = dir === 'left' || dir === 'up' ? 'prev' : 'next';
         setPage(next.page);
+        setPageAnim((prev) => ({ dir: slideDir, key: prev.key + 1 }));
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       }
       if (source === 'pad' && padIndex !== null) {
@@ -185,6 +192,7 @@ export function ModeGalleryModal({
       setCursorIndex(next.index);
       if (next.page !== page) {
         setPage(next.page);
+        setPageAnim((prev) => ({ dir: delta > 0 ? 'next' : 'prev', key: prev.key + 1 }));
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       }
       if (source === 'pad' && padIndex !== null) {
@@ -438,9 +446,12 @@ export function ModeGalleryModal({
       Math.max(0, filteredModes.length - 1),
       (nextPage - 1) * BOSS_PAGE_SIZE + slotOffset,
     );
-    setPage(nextPage);
+    if (nextPage !== page) {
+      setPage(nextPage);
+      setPageAnim((prev) => ({ dir: nextPage > page ? 'next' : 'prev', key: prev.key + 1 }));
+    }
     setCursorIndex(nextIdx);
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const tabs: { id: ModeFilterTab; label: string; subtitle: string; count: number }[] = [
@@ -500,20 +511,11 @@ export function ModeGalleryModal({
       role="dialog"
       aria-modal="true"
       aria-label="All Modes"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
       <div
-        style={{
-          ...galleryAtmosphereStyle,
-          borderColor: isHighlightMatte ? '#334155' : `${activeAccentHex}4d`,
-          boxShadow: isHighlightMatte
-            ? '0 24px 60px -16px rgba(0,0,0,0.88)'
-            : `0 26px 64px -18px rgba(0,0,0,0.9), 0 0 42px -18px ${activeAccentHex}55`,
-        }}
-        className={`sv-home-atmosphere relative flex h-full sm:h-[88vh] max-h-[860px] w-full max-w-[1320px] flex-col overflow-hidden sm:rounded-2xl border text-slate-100 transition-[border-color,box-shadow] duration-500 ${
+        style={galleryAtmosphereStyle}
+        className={`sv-screen-enter sv-home-atmosphere relative flex h-full w-full flex-col overflow-hidden text-slate-100 ${
           isHighlightMatte ? 'bg-[#171f2b]' : 'sv-gallery-wash'
         }`}
       >
@@ -575,7 +577,7 @@ export function ModeGalleryModal({
           <nav
             data-mode-gallery-chrome="true"
             aria-label="Mode Categories"
-            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            className="flex md:w-56 lg:w-64 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
           >
             {tabs.map((tab) => {
               const isSelected = filter === tab.id;
@@ -596,6 +598,7 @@ export function ModeGalleryModal({
                   onClick={() => {
                     setFilter(tab.id);
                     setPage(1);
+                    setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
                     setCursorIndex(0);
                   }}
                   style={
@@ -657,6 +660,7 @@ export function ModeGalleryModal({
                   onChange={(e) => {
                     setQuery(e.target.value);
                     setPage(1);
+                    setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
                     setCursorIndex(0);
                   }}
                   placeholder="Search modes or worlds..."
@@ -669,15 +673,23 @@ export function ModeGalleryModal({
               </span>
             </div>
 
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
+              <div className="mx-auto w-full max-w-[1360px]">
               {filteredModes.length === 0 ? (
                 <div className="py-16 text-center text-sm text-slate-400">
                   No modes match &ldquo;{query}&rdquo;. Clear search to view all {counts.all} modes.
                 </div>
               ) : (
                 <div
+                  key={pageAnim.key}
                   ref={gridRef}
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                  className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 ${
+                    pageAnim.dir === 'next'
+                      ? 'sv-page-enter-next'
+                      : pageAnim.dir === 'prev'
+                        ? 'sv-page-enter-prev'
+                        : ''
+                  }`}
                 >
                   {paginated.items.map((mode, idx) => {
                     const globalIndex = pageOffset + idx;
@@ -807,6 +819,7 @@ export function ModeGalleryModal({
                   })}
                 </div>
               )}
+              </div>
             </div>
           </main>
         </div>

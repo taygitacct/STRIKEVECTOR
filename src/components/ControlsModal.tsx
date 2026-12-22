@@ -21,7 +21,11 @@ import {
   type GamepadRemapAction,
   type SavedGamepadProfileState,
 } from '../lib/gamepadProfiles';
-import { DOCK_ACCENTS } from '../game/menuColorSystem';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 
 interface ControlsModalProps {
   open: boolean;
@@ -167,21 +171,27 @@ export function ControlsModal({
     onClose();
   };
 
+  const controlsAtmosphereStyle = {
+    '--sv-hero-accent': DOCK_ACCENTS.controls.hex,
+    '--sv-hero-accent-2': deriveSecondaryAccent(DOCK_ACCENTS.controls.hex),
+    '--sv-hero-base': deriveAmbientBaseColor(DOCK_ACCENTS.controls.hex),
+  } as React.CSSProperties;
+
   return (
     <div
       data-sv-menu-overlay="true"
       role="dialog"
       aria-modal="true"
       aria-label="Controls and Keybinds"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !capturingId) handleClose();
-      }}
+      className="fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-cyan-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div
+        style={controlsAtmosphereStyle}
+        className="sv-screen-enter sv-home-atmosphere sv-gallery-wash flex h-full w-full flex-col overflow-hidden text-slate-100"
+      >
         {/* Switch-style Top Bar */}
         <header
-          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0"
           style={DOCK_ACCENTS.controls.modalHeaderStyle}
         >
           <div className="flex items-center gap-3.5 min-w-0">
@@ -216,7 +226,7 @@ export function ControlsModal({
           {/* Left Category Rail */}
           <nav
             aria-label="Control Categories"
-            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
           >
             {TAB_ITEMS.map((tab) => {
               const TabIcon = tab.icon;
@@ -520,7 +530,7 @@ export function ControlsModal({
         )}
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="hidden sm:inline-flex items-center gap-1.5">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

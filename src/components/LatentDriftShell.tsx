@@ -53,6 +53,14 @@ import {
   type SynthesisRelicId,
   type TemperatureBand,
 } from '../game/latentDriftLogic';
+import { sampleEmbeddingWeightsAt } from '../game/latentDriftV2Core';
+import {
+  buildV2HudTelemetry,
+  createLatentDriftV2Session,
+  stepLatentDriftV2Overlay,
+  type LatentDriftV2Session,
+  type V2HudTelemetry,
+} from '../game/latentDriftV2Session';
 import {
   applyBodyGameState,
   resolveBodyGameState,
@@ -132,6 +140,7 @@ interface LatentHudSnapshot {
   victory: boolean;
   avoidedBand: TemperatureBand;
   isNewBest: boolean;
+  v2: V2HudTelemetry;
 }
 
 const MOVEMENT_ROMAN: Record<number, string> = {
@@ -164,6 +173,7 @@ function buildZeroSpoilerEchoPool(): EchoFormRef[] {
 function makeHudSnapshot(
   state: LatentDriftState,
   prevBestScore: number,
+  v2Session?: LatentDriftV2Session,
 ): LatentHudSnapshot {
   const tp = getTemperatureParams(state.temperature);
   return {
@@ -202,6 +212,7 @@ function makeHudSnapshot(
     victory: state.victory,
     avoidedBand: pickAvoidedBand(state.timeSpentByBand),
     isNewBest: state.phase === 'game_over' && state.score > prevBestScore && state.score > 0,
+    v2: buildV2HudTelemetry(v2Session ?? createLatentDriftV2Session()),
   };
 }
 
@@ -368,8 +379,10 @@ export function LatentDriftShell({
   const runRecordedRef = useRef<boolean>(false);
   const preRunBestRef = useRef<number>(archive.bestScore);
 
+  const v2SessionRef = useRef<LatentDriftV2Session>(createLatentDriftV2Session());
+  const lastBossQuarterAudioRef = useRef<number>(4);
   const [hud, setHud] = useState<LatentHudSnapshot>(() =>
-    makeHudSnapshot(stateRef.current, archive.bestScore),
+    makeHudSnapshot(stateRef.current, archive.bestScore, v2SessionRef.current),
   );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -494,7 +507,7 @@ export function LatentDriftShell({
   }, []);
 
   const syncHudNow = useCallback(() => {
-    setHud(makeHudSnapshot(stateRef.current, preRunBestRef.current));
+    setHud(makeHudSnapshot(stateRef.current, preRunBestRef.current, v2SessionRef.current));
   }, []);
 
   const startNewRun = useCallback(
@@ -510,6 +523,8 @@ export function LatentDriftShell({
         catalogPool: echoPool,
         startPlaying: true,
       });
+      v2SessionRef.current = createLatentDriftV2Session();
+      lastBossQuarterAudioRef.current = 4;
       resetLatentDriftBufferedQueue(bufferRef.current);
       keysRef.current.clear();
       pendingTempDeltaRef.current = 0;
@@ -628,6 +643,9 @@ export function LatentDriftShell({
       catalogPool: echoPool,
       startPlaying: false,
     });
+    v2SessionRef.current = createLatentDriftV2Session();
+    lastBossQuarterAudioRef.current = 4;
+    audioRef.current?.stopCathedralDrone();
     syncHudNow();
   }, [autoDriftPref, echoPool, seedInput, syncHudNow]);
 
@@ -741,9 +759,7 @@ export function LatentDriftShell({
 
       if (!e.repeat) {
         const q = bufferRef.current;
-        if (code === 'KeyW' || code === 'Space' || code === 'ArrowUp') {
-          q.jump = LATENT_DRIFT_BUFFER_SEC.jump;
-        } else if (code === 'KeyJ' || code === 'KeyZ') {
+        if (code === 'KeyJ' || code === 'KeyZ') {
           q.strike = LATENT_DRIFT_BUFFER_SEC.strike;
         } else if (code === 'KeyK' || code === 'KeyF') {
           q.pulse = LATENT_DRIFT_BUFFER_SEC.pulse;
@@ -878,8 +894,15 @@ export function LatentDriftShell({
           decayLatentDriftBufferedQueue(q, subDt, locked, frozen);
 
           let stepInput: LatentDriftInput;
+          let moveX = 0;
+          let moveY = 0;
+          let brakeHeld = false;
+          let v2TempDelta = 0;
           if (cpuRef.current) {
             stepInput = computeCpuInput(st, animTime);
+            moveX = (stepInput.right ? 1 : 0) - (stepInput.left ? 1 : 0);
+            moveY = Math.sin(animTime * 0.72) * 0.85;
+            brakeHeld = false;
           } else {
             let tempDelta = pendingTempDeltaRef.current;
             pendingTempDeltaRef.current = 0;
@@ -887,11 +910,20 @@ export function LatentDriftShell({
             if (keys.has('KeyE')) tempDelta += subDt * 0.85;
             if (pad?.lbHeld) tempDelta -= subDt * 0.9;
             if (pad && pad.rbPressed) tempDelta += 0.14;
+            v2TempDelta = tempDelta;
+
+            const left = keys.has('KeyA') || keys.has('ArrowLeft') || Boolean(pad?.left);
+            const right = keys.has('KeyD') || keys.has('ArrowRight') || Boolean(pad?.right);
+            const up = keys.has('KeyW') || keys.has('ArrowUp') || Boolean(pad?.dpadUpPressed);
+            const down = keys.has('KeyS') || keys.has('ArrowDown') || Boolean(pad?.down);
+            moveX = (right ? 1 : 0) - (left ? 1 : 0);
+            moveY = (down ? 1 : 0) - (up ? 1 : 0);
+            brakeHeld = keys.has('Space');
 
             stepInput = {
-              left: keys.has('KeyA') || keys.has('ArrowLeft') || Boolean(pad?.left),
-              right: keys.has('KeyD') || keys.has('ArrowRight') || Boolean(pad?.right),
-              jumpPressed: q.jump > 0,
+              left,
+              right,
+              jumpPressed: false,
               strikePressed: q.strike > 0,
               pulsePressed: q.pulse > 0,
               dashPressed: q.dash > 0,
@@ -900,6 +932,42 @@ export function LatentDriftShell({
           }
 
           const ev = stepLatentDrift(st, stepInput, subDt);
+
+          // Step Phase C live zero-floor 360° Embedding glide, Perplexity, Branch Ride & Boss Feints
+          const v2Out = stepLatentDriftV2Overlay(
+            v2SessionRef.current,
+            st,
+            ev,
+            {
+              moveX,
+              moveY,
+              brakeHeld,
+              dashPressed: stepInput.dashPressed,
+              tempDelta: v2TempDelta,
+            },
+            subDt,
+          );
+          if (v2Out.branchRode) {
+            audioRef.current?.playBranchOverride(true);
+          }
+          if (v2Out.perplexityCrit) {
+            audioRef.current?.playPerplexityCrit(st.temperature);
+          }
+          if (v2Out.modeCollapseEntered) {
+            audioRef.current?.playModeCollapseWarning();
+          }
+          if (v2Out.feintMismatch) {
+            audioRef.current?.playBossFeintMismatch();
+          }
+          if (st.boss && st.boss.hp > 0 && st.boss.maxHp > 0) {
+            const quarter = Math.ceil((st.boss.hp / st.boss.maxHp) * 4);
+            if (quarter < lastBossQuarterAudioRef.current) {
+              lastBossQuarterAudioRef.current = quarter;
+              audioRef.current?.playCathedralReweight();
+            }
+          } else {
+            lastBossQuarterAudioRef.current = 4;
+          }
 
           // Consume buffered inputs only when simulation actually executed them (or clear on hit)
           if (!cpuRef.current) {
@@ -932,7 +1000,29 @@ export function LatentDriftShell({
             catalogPool: echoPool,
             startPlaying: true,
           });
+          v2SessionRef.current = createLatentDriftV2Session();
+          lastBossQuarterAudioRef.current = 4;
         }
+      }
+
+      // Drive continuous Phase D manifold drone smoothly while active; silence when paused or non-playing
+      if (st.phase === 'playing' && !isPaused) {
+        const w = sampleEmbeddingWeightsAt(
+          v2SessionRef.current.glide.x,
+          v2SessionRef.current.glide.y,
+        );
+        audioRef.current?.updateCathedralDrone({
+          wCrystal: w.wCrystal,
+          wGravity: w.wGravity,
+          wMirror: w.wMirror,
+          wVoid: w.wVoid,
+          originAperture: w.originAperture,
+          modeCollapse: v2SessionRef.current.modeCollapseActive,
+          movement: st.movement,
+          paused: false,
+        });
+      } else {
+        audioRef.current?.stopCathedralDrone();
       }
 
       // Render frame directly from mutable ref (zero React overhead)
@@ -944,6 +1034,10 @@ export function LatentDriftShell({
         reducedFlashing: reducedFlashingRef.current,
         hideBanner: st.phase !== 'playing' || isPaused,
         vesselId: vesselRef.current,
+        perplexityEntropy: v2SessionRef.current.lastEntropy,
+        modeCollapseActive: v2SessionRef.current.modeCollapseActive,
+        critFlare: v2SessionRef.current.critFlare,
+        predictionGhost: v2SessionRef.current.predictionGhost,
       });
 
       hudEmitAccum += rawDt;
@@ -954,7 +1048,7 @@ export function LatentDriftShell({
         prevPhase = st.phase;
         prevMovement = st.movement;
         prevScore = st.score;
-        setHud(makeHudSnapshot(st, preRunBestRef.current));
+        setHud(makeHudSnapshot(st, preRunBestRef.current, v2SessionRef.current));
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -967,6 +1061,7 @@ export function LatentDriftShell({
       ro?.disconnect();
       window.removeEventListener('resize', resize);
       renderCacheRef.current.clear();
+      audioRef.current?.stopCathedralDrone();
     };
   }, [clock]);
 
@@ -1130,6 +1225,29 @@ export function LatentDriftShell({
                     <span>QUIET FLASK WARD READY</span>
                   </div>
                 )}
+                {/* Compact Embedding Quadrant Compass Dot */}
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-1.5">
+                  <div className="relative h-7 w-7 rounded-full border border-slate-700/80 bg-slate-950/75 shrink-0">
+                    <span className="absolute inset-x-0 top-1/2 h-px bg-slate-800" />
+                    <span className="absolute inset-y-0 left-1/2 w-px bg-slate-800" />
+                    <span
+                      className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left,top,background-color] duration-100"
+                      style={{
+                        left: `${50 + hud.v2.playerNx * 38}%`,
+                        top: `${50 + hud.v2.playerNy * 38}%`,
+                        backgroundColor: hud.v2.axisHex,
+                      }}
+                    />
+                  </div>
+                  <div className="flex-1 text-right font-mono-num text-[10px] leading-tight">
+                    <div className="font-bold" style={{ color: hud.v2.axisHex }}>
+                      {hud.v2.axisLabel}
+                    </div>
+                    <div className="text-slate-400">
+                      {hud.v2.brakeActive ? 'BRAKE' : hud.v2.inOriginAperture ? '+60% SYN' : 'MANIFOLD'}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {hud.relics.length > 0 && (
@@ -1186,6 +1304,28 @@ export function LatentDriftShell({
                 <span>FLOW</span>
                 <span>FRACTURE · E</span>
               </div>
+              {/* Compact Perplexity Surprise Strip */}
+              <div className="mt-1.5 flex w-full items-center gap-2 border-t border-slate-800/70 pt-1.5 text-[9px] font-mono-num">
+                <span className={hud.v2.modeCollapse ? 'text-slate-400 font-bold' : hud.v2.critActive ? 'text-amber-300 font-bold' : 'text-indigo-200'}>
+                  {hud.v2.modeCollapse ? 'COLLAPSE' : 'PERPLEXITY'}
+                </span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-900/90">
+                  <div
+                    className="h-full transition-[width,background-color] duration-150"
+                    style={{
+                      width: `${Math.round(hud.v2.entropy * 100)}%`,
+                      backgroundColor: hud.v2.modeCollapse
+                        ? '#64748b'
+                        : hud.v2.entropy > 0.72
+                          ? '#fde047'
+                          : '#818cf8',
+                    }}
+                  />
+                </div>
+                <span className="tabular-nums text-slate-300">
+                  {Math.round(hud.v2.entropy * 100)}%
+                </span>
+              </div>
             </div>
 
             {/* Top-Right: Score, Combo & Thread Nodes */}
@@ -1231,6 +1371,20 @@ export function LatentDriftShell({
                   })}
                 </div>
               </div>
+              {(hud.v2.branchRides > 0 || hud.v2.feintMismatches > 0) && (
+                <div className="flex flex-wrap justify-end gap-1">
+                  {hud.v2.branchRides > 0 && (
+                    <span className="rounded-md border border-fuchsia-400/50 bg-[#070b16]/80 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-fuchsia-200 tabular-nums">
+                      BRANCH {hud.v2.branchRides}
+                    </span>
+                  )}
+                  {hud.v2.feintMismatches > 0 && (
+                    <span className="rounded-md border border-indigo-300/50 bg-[#070b16]/80 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-indigo-200 tabular-nums">
+                      MISMATCH {hud.v2.feintMismatches}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1238,9 +1392,9 @@ export function LatentDriftShell({
         {/* Quiet Bottom Key Hint Strip */}
         {hud.phase === 'playing' && !paused && (
           <div className="pointer-events-none absolute bottom-2 left-3 hidden sm:flex items-center gap-2 text-[10px] font-mono-num text-slate-400/75">
-            <span>A/D Move</span>
+            <span>WASD/Arrows 360° Glide</span>
             <span>·</span>
-            <span>W/Space Jump</span>
+            <span>Space Brake</span>
             <span>·</span>
             <span>J/Click Strike</span>
             <span>·</span>
@@ -1616,10 +1770,13 @@ export function LatentDriftShell({
                   )}
                 </div>
 
-                {/* Inline Axiom Seed + Copy */}
+                {/* Inline Axiom Seed + Run Habit Axiom + Copy */}
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                   <span className="font-mono-num text-xs font-bold text-cyan-200">
                     {hud.axiomLabel}
+                  </span>
+                  <span className="font-mono-num text-[10px] font-semibold tracking-wider text-indigo-300/90">
+                    HABIT · {hud.v2.runHabitAxiomLabel}
                   </span>
                   <button
                     type="button"

@@ -172,17 +172,18 @@ export const MODE_CONTROLS_GUIDES: Readonly<Record<ModeSpeedId, ModeControlsGuid
   latent_drift: {
     id: 'latent_drift',
     title: 'LATENT DRIFT',
-    goal: 'Collapse dual-state echoes, weave Attention Thread polygons, and finish the Sentence.',
+    goal: 'Glide the zero-floor Embedding Arena, break habits for Perplexity Crits, ride rare branches, and feint the Cathedral Mandala boss.',
     keyboard: [
-      { action: 'Move / Jump', binding: 'A/D or ←/→ · W/Space' },
+      { action: '360° Glide', binding: 'WASD / Arrow Keys' },
+      { action: 'Resonance Brake', binding: 'Space (hold)' },
       { action: 'Strike / Collapse', binding: 'J / Z / Left Click' },
       { action: 'Pulse / Parry', binding: 'K / F / Right Click' },
-      { action: 'Thread Dash', binding: 'Shift / C' },
+      { action: 'Thread / Branch Dash', binding: 'Shift / C' },
       { action: 'Temperature Dial', binding: 'Q (cooler) · E (hotter) · Wheel' },
       { action: 'Pause / Relic Pick', binding: 'Esc · 1–3' },
     ],
-    gamepad: 'Stick move · A jump · X strike · Y parry · B/RT dash · LB/RB temp · Start pause',
-    tip: 'Drop to Crystal to parry volleys, then crank to Fracture before closing a Star.',
+    gamepad: 'Stick glide · X strike · Y parry · B/RT dash · LB/RB temp · Start pause',
+    tip: 'Dash through winding-up ghost branches for a BRANCH RIDE, or cross quadrants to morph constructs and break habits.',
   },
 };
 

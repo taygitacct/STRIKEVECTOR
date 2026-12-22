@@ -281,12 +281,57 @@
     radial-gradient(70% 42% at 50% 0%, color-mix(in srgb, var(--sv-hero-accent) 12%, transparent) 0%, transparent 65%);
 }
 
+@keyframes sv-screen-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sv-page-enter-next {
+  0% {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sv-page-enter-prev {
+  0% {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .sv-hero-copy-enter {
   animation: sv-hero-copy-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sv-hero-fade-in {
   animation: sv-hero-fade-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-screen-enter {
+  animation: sv-screen-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-page-enter-next {
+  animation: sv-page-enter-next 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-page-enter-prev {
+  animation: sv-page-enter-prev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sv-launch-portal {
@@ -547,7 +592,10 @@
 
 .sv-reduced-motion .sv-panel-enter,
 .sv-reduced-motion .sv-hero-copy-enter,
-.sv-reduced-motion .sv-hero-fade-in {
+.sv-reduced-motion .sv-hero-fade-in,
+.sv-reduced-motion .sv-screen-enter,
+.sv-reduced-motion .sv-page-enter-next,
+.sv-reduced-motion .sv-page-enter-prev {
   animation: none !important;
 }
 
@@ -564,6 +612,9 @@
   .sv-panel-enter,
   .sv-hero-copy-enter,
   .sv-hero-fade-in,
+  .sv-screen-enter,
+  .sv-page-enter-next,
+  .sv-page-enter-prev,
   .animate-marquee-even,
   .animate-marquee-odd,
   .animate-reel-spin,

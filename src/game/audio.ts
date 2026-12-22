@@ -24,6 +24,13 @@ import {
   PickupPitchChainController,
   computeEqualPowerCrossfade,
 } from '../sim/audioThrottle.ts';
+import {
+  buildBossFeintChord,
+  buildBranchOverrideIntervals,
+  buildPerplexityCritVoicing,
+  computeCathedralDroneTargets,
+  type CathedralDroneInput,
+} from './latentDriftAudioParams.ts';
 import type { PickupType } from './types';
 import type { RangedWeaponId } from './weapons';
 
@@ -32,8 +39,8 @@ const ASSET_BASE = import.meta.env.BASE_URL.endsWith('/')
   : `${import.meta.env.BASE_URL}/`;
 
 const BGM_TRACKS = [
-  `${ASSET_BASE}assets/aistudio/Game-Music-001_1ba3bbc7.mp3`,
-  `${ASSET_BASE}assets/aistudio/Game-Music-002_d50a59c2.mp3`,
+  `${ASSET_BASE}assets/music/Game-Music-001_1ba3bbc7.mp3`,
+  `${ASSET_BASE}assets/music/Game-Music-002_d50a59c2.mp3`,
   `${ASSET_BASE}assets/music/arcade-01-neon-brawler.mp3`,
   `${ASSET_BASE}assets/music/arcade-02-cyber-dojo.mp3`,
   `${ASSET_BASE}assets/music/arcade-03-boss-overdrive.mp3`,
@@ -109,6 +116,15 @@ export class AudioEngine {
   private bossThemeOverride: ArcadeTrackDef | null = null;
   private menuMusicLocked = false;
   private vectormonTownScope: number | null = null;
+  private cathedralDrone: {
+    subOsc: OscillatorNode;
+    padOsc: OscillatorNode;
+    fifthOsc: OscillatorNode;
+    fifthGain: GainNode;
+    filter: BiquadFilterNode;
+    gain: GainNode;
+  } | null = null;
+  private cathedralDroneStopTimer: number | null = null;
 
   constructor(
     initialMuted = false,
@@ -676,6 +692,7 @@ export class AudioEngine {
     }
     if (muted) {
       this.stopSymphonicLoop();
+      this.stopCathedralDrone();
     } else {
       this.unlock();
       this.ensureActiveMusicPlaying();
@@ -926,6 +943,7 @@ export class AudioEngine {
     }
     this.pendingBossThemeId = undefined;
     this.stopSymphonicLoop();
+    this.stopCathedralDrone();
     if (this.bgm) {
       this.bgm.removeEventListener('ended', this.handleBgmEnded);
       this.bgm.removeEventListener('error', this.handleBgmError);
@@ -2656,6 +2674,347 @@ export class AudioEngine {
       g.connect(lp);
       osc.start(start);
       osc.stop(start + dur + 0.04);
+    });
+  }
+
+  /**
+   * Continuous sub-harmonic manifold drone for LATENT DRIFT v2.0 Phase D.
+   * Blends filter cutoff, fifth shimmer, and chorus detune across the 4
+   * Embedding Space quadrants, Origin Aperture, and Movement I → IV.
+   * Routed through `musicBus` so Master/Music volume and Mute govern it cleanly.
+   */
+  public updateCathedralDrone(input: CathedralDroneInput): void {
+    if (this.destroyed || this.muted || !this.ctx || !this.master) {
+      if (this.cathedralDrone) this.stopCathedralDrone();
+      return;
+    }
+    if (input.paused) {
+      this.stopCathedralDrone();
+      return;
+    }
+    if (this.cathedralDroneStopTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.cathedralDroneStopTimer);
+      this.cathedralDroneStopTimer = null;
+    }
+
+    const targets = computeCathedralDroneTargets(input);
+    const now = this.ctx.currentTime;
+
+    if (!this.cathedralDrone) {
+      const dest = this.musicBus ?? this.master;
+      const subOsc = this.ctx.createOscillator();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(targets.rootFreqHz, now);
+
+      const padOsc = this.ctx.createOscillator();
+      padOsc.type = 'triangle';
+      padOsc.frequency.setValueAtTime(targets.rootFreqHz * 2, now);
+
+      const fifthOsc = this.ctx.createOscillator();
+      fifthOsc.type = 'sine';
+      fifthOsc.frequency.setValueAtTime(targets.rootFreqHz * 1.498, now);
+
+      const fifthGain = this.ctx.createGain();
+      fifthGain.gain.setValueAtTime(targets.fifthGain, now);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(targets.cutoffHz, now);
+      filter.Q.setValueAtTime(targets.qValue, now);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+
+      subOsc.connect(filter);
+      padOsc.connect(filter);
+      fifthOsc.connect(fifthGain);
+      fifthGain.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+
+      subOsc.start(now);
+      padOsc.start(now);
+      fifthOsc.start(now);
+
+      this.cathedralDrone = { subOsc, padOsc, fifthOsc, fifthGain, filter, gain };
+    }
+
+    const d = this.cathedralDrone;
+    const tc = 0.085;
+    d.subOsc.frequency.setTargetAtTime(targets.rootFreqHz, now, tc);
+    d.subOsc.detune.setTargetAtTime(targets.subDetuneCents, now, tc);
+    d.padOsc.frequency.setTargetAtTime(targets.rootFreqHz * 2, now, tc);
+    d.padOsc.detune.setTargetAtTime(targets.padDetuneCents, now, tc);
+    d.fifthOsc.frequency.setTargetAtTime(targets.rootFreqHz * 1.498, now, tc);
+    d.fifthGain.gain.setTargetAtTime(targets.fifthGain, now, tc);
+    d.filter.frequency.setTargetAtTime(targets.cutoffHz, now, tc);
+    d.filter.Q.setTargetAtTime(targets.qValue, now, tc);
+    d.gain.gain.setTargetAtTime(targets.gain, now, 0.14);
+  }
+
+  /** Smoothly fades out and tears down the continuous manifold drone. */
+  public stopCathedralDrone(): void {
+    const d = this.cathedralDrone;
+    if (!d) return;
+
+    if (this.cathedralDroneStopTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.cathedralDroneStopTimer);
+      this.cathedralDroneStopTimer = null;
+    }
+
+    const cleanup = () => {
+      this.cathedralDroneStopTimer = null;
+      try {
+        d.subOsc.stop();
+        d.padOsc.stop();
+        d.fifthOsc.stop();
+        d.subOsc.disconnect();
+        d.padOsc.disconnect();
+        d.fifthOsc.disconnect();
+        d.fifthGain.disconnect();
+        d.filter.disconnect();
+        d.gain.disconnect();
+      } catch {
+        // Ignore already-stopped nodes during teardown
+      }
+      if (this.cathedralDrone === d) {
+        this.cathedralDrone = null;
+      }
+    };
+
+    if (this.destroyed || !this.ctx || this.ctx.state === 'closed') {
+      cleanup();
+      return;
+    }
+
+    try {
+      const now = this.ctx.currentTime;
+      d.gain.gain.cancelScheduledValues(now);
+      d.gain.gain.setTargetAtTime(0.0001, now, 0.055);
+    } catch {
+      cleanup();
+      return;
+    }
+
+    if (typeof window !== 'undefined') {
+      this.cathedralDroneStopTimer = window.setTimeout(cleanup, 220);
+    } else {
+      cleanup();
+    }
+  }
+
+  /** Crystalline Lydian Maj9 chime triggered on Perplexity Crits (H > 0.72). */
+  public playPerplexityCrit(temperature: number): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const decision = this.pickupThrottle.tryTrigger(now * 1000, 64);
+    if (!decision.allowed) return;
+    const dest = this.sfxBus ?? this.master;
+
+    const freqs = buildPerplexityCritVoicing(temperature);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3400, now);
+    lp.frequency.exponentialRampToValueAtTime(1150, now + 0.56);
+    lp.Q.value = 1.1;
+    lp.connect(dest);
+
+    freqs.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const start = now + idx * 0.024;
+      const osc = this.ctx.createOscillator();
+      osc.type = idx < 2 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.detune.setValueAtTime(idx % 2 === 0 ? -4 : 4, start);
+
+      const g = this.ctx.createGain();
+      const peak = (0.048 - idx * 0.004) * decision.gainMultiplier;
+      g.gain.setValueAtTime(0.0005, start);
+      g.gain.linearRampToValueAtTime(Math.max(0.012, peak), start + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0005, start + 0.44 + idx * 0.03);
+
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(start);
+      osc.stop(start + 0.52 + idx * 0.03);
+    });
+  }
+
+  /** Taut plucked harmonic string leaping upward on a Probability Branch Ride override. */
+  public playBranchOverride(rare = false): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const decision = this.pickupThrottle.tryTrigger(now * 1000, 56);
+    if (!decision.allowed) return;
+    const dest = this.sfxBus ?? this.master;
+
+    const { baseHz, targetHz, overtoneHz } = buildBranchOverrideIntervals(rare);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(rare ? 3200 : 2500, now);
+    lp.frequency.exponentialRampToValueAtTime(760, now + 0.34);
+    lp.Q.value = 1.6;
+    lp.connect(dest);
+
+    // Primary taut glide
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseHz, now);
+    osc.frequency.exponentialRampToValueAtTime(targetHz, now + 0.085);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.095 * decision.gainMultiplier, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.36);
+
+    osc.connect(g);
+    g.connect(lp);
+    osc.start(now);
+    osc.stop(now + 0.39);
+
+    // Bell-like overtone shimmer
+    const chime = this.ctx.createOscillator();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(overtoneHz, now + 0.045);
+
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(0.0005, now + 0.045);
+    cg.gain.linearRampToValueAtTime((rare ? 0.068 : 0.045) * decision.gainMultiplier, now + 0.06);
+    cg.gain.exponentialRampToValueAtTime(0.0005, now + 0.42);
+
+    chime.connect(cg);
+    cg.connect(lp);
+    chime.start(now + 0.045);
+    chime.stop(now + 0.45);
+  }
+
+  /** Gentle downward pitch-detune muffled pulse when Mode Collapse (H < 0.28) begins. */
+  public playModeCollapseWarning(): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.sfxBus ?? this.master;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.34);
+    lp.Q.value = 2.6;
+    lp.connect(dest);
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(164.81, now);
+    osc.frequency.exponentialRampToValueAtTime(116.54, now + 0.32);
+
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(82.41, now);
+    sub.frequency.exponentialRampToValueAtTime(61.74, now + 0.32);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.36);
+
+    osc.connect(g);
+    sub.connect(g);
+    g.connect(lp);
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 0.39);
+    sub.stop(now + 0.39);
+  }
+
+  /** Glass-fracture suspended cluster decaying into a soft cathedral breath on WEIGHT MISMATCH. */
+  public playBossFeintMismatch(): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.sfxBus ?? this.master;
+
+    const freqs = buildBossFeintChord();
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1250, now);
+    hp.frequency.exponentialRampToValueAtTime(620, now + 0.38);
+    hp.Q.value = 1.4;
+    hp.connect(dest);
+
+    freqs.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const start = now + idx * 0.012;
+      const osc = this.ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      osc.detune.setValueAtTime((idx - 2) * 5, start);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0005, start);
+      g.gain.linearRampToValueAtTime(0.044, start + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.0005, start + 0.34);
+
+      osc.connect(g);
+      g.connect(hp);
+      osc.start(start);
+      osc.stop(start + 0.37);
+    });
+
+    // Soft 0.15s cathedral breath tail
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const nf = this.ctx.createBiquadFilter();
+      nf.type = 'bandpass';
+      nf.frequency.setValueAtTime(1850, now + 0.06);
+      nf.Q.value = 0.85;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0005, now + 0.06);
+      ng.gain.linearRampToValueAtTime(0.032, now + 0.12);
+      ng.gain.exponentialRampToValueAtTime(0.0005, now + 0.27);
+      noise.connect(nf);
+      nf.connect(ng);
+      ng.connect(dest);
+      noise.start(now + 0.06);
+      noise.stop(now + 0.3);
+    }
+  }
+
+  /** Deep resonant cathedral bell sweep triggered on boss 25% HP Re-Weighting. */
+  public playCathedralReweight(): void {
+    if (this.muted || !this.ctx || !this.master) return;
+    const now = this.ctx.currentTime;
+    const dest = this.sfxBus ?? this.master;
+
+    const partials: Array<{ hz: number; peak: number; dur: number; type: OscillatorType }> = [
+      { hz: 65.41, peak: 0.14, dur: 0.92, type: 'sine' },
+      { hz: 130.81, peak: 0.08, dur: 0.78, type: 'triangle' },
+      { hz: 196.0, peak: 0.055, dur: 0.65, type: 'sine' },
+      { hz: 311.13, peak: 0.035, dur: 0.52, type: 'sine' },
+    ];
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1350, now);
+    lp.frequency.exponentialRampToValueAtTime(240, now + 0.95);
+    lp.Q.value = 0.9;
+    lp.connect(dest);
+
+    partials.forEach((p) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(p.hz * 1.04, now);
+      osc.frequency.exponentialRampToValueAtTime(p.hz, now + 0.16);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(p.peak, now + 0.022);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + p.dur);
+
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(now);
+      osc.stop(now + p.dur + 0.05);
     });
   }
 

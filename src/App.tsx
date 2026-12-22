@@ -6768,6 +6768,7 @@ export default function App() {
         musicVolume={records.musicVolume}
         sfxVolume={records.sfxVolume}
         reducedFlashing={isReducedFlashing}
+        preferredPadIndex={parseGamepadIndex(playerInputs[0])}
         compendium={bossCompendium}
         playingBossId={galleryPlayingBossId}
         nowPlayingTitle={hud.musicTrackTitle ?? 'Boss Theme'}

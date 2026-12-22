@@ -17,7 +17,11 @@ import type { RenderEditionId } from '../rendering/renderEdition';
 import type { DisplaySettings } from '../game/displaySettings';
 import { getResolutionOption } from '../game/displaySettings';
 import type { MmtmSettings } from '../game/mmtm';
-import { DOCK_ACCENTS } from '../game/menuColorSystem';
+import {
+  DOCK_ACCENTS,
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import { SaveBackupHub } from './SaveBackupHub';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
@@ -188,21 +192,31 @@ export function MenuSettingsModal({
 
   const activeMeta =
     SIDEBAR_SECTIONS.find((s) => s.id === activeSection) ?? SIDEBAR_SECTIONS[0];
-  const accentHex = isSouthParkActive ? '#e2e8f0' : DOCK_ACCENTS.settings.hex;
+  const accentHex = isSouthParkActive ? '#cbd5e1' : DOCK_ACCENTS.settings.hex;
+  const settingsAtmosphereStyle = {
+    '--sv-hero-accent': accentHex,
+    '--sv-hero-accent-2': isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(accentHex),
+    '--sv-hero-base': isSouthParkActive ? '#171f2b' : deriveAmbientBaseColor(accentHex),
+  } as React.CSSProperties;
 
   return (
     <div
       data-sv-menu-overlay="true"
-      className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-5 md:p-7 transition-all duration-200 ${
+      className={`fixed inset-0 z-50 h-screen w-screen overflow-hidden transition-opacity duration-200 ${
         themeModalOpen
-          ? 'bg-black/10 opacity-12 pointer-events-none'
-          : 'bg-black/78 backdrop-blur-sm opacity-100'
+          ? 'opacity-12 pointer-events-none'
+          : 'bg-[#0b0d12] opacity-100'
       }`}
     >
-      <div className="flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-indigo-500/25 bg-[#0b0d12] text-slate-100 shadow-2xl">
+      <div
+        style={settingsAtmosphereStyle}
+        className={`sv-screen-enter sv-home-atmosphere flex h-full w-full flex-col overflow-hidden text-slate-100 ${
+          isSouthParkActive ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+        }`}
+      >
         {/* Switch-style Top Bar */}
         <header
-          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-4 shrink-0"
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0"
           style={isSouthParkActive ? undefined : DOCK_ACCENTS.settings.modalHeaderStyle}
         >
           <div className="flex items-center gap-3.5 min-w-0">
@@ -232,7 +246,7 @@ export function MenuSettingsModal({
           {/* Left Category Rail */}
           <nav
             aria-label="Settings Categories"
-            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10] px-3 py-2.5 md:px-4 md:py-5"
+            className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
           >
             {SIDEBAR_SECTIONS.map((section) => {
               const Icon = section.icon;
@@ -448,7 +462,7 @@ export function MenuSettingsModal({
         </div>
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017] px-5 sm:px-7 py-3 shrink-0">
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="hidden sm:inline-flex items-center gap-1.5">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

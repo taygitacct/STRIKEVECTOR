@@ -5,16 +5,15 @@
  * the render loop) and supports:
  * - Temperature-reactive dark-indigo observatory backdrop & musical lattice
  * - Floating harmonic platforms with motif-coded trim
- * - Dual-rig superposition echoes (reusing `RigCache`/`drawRigToCanvas` with
- *   clean vector archetype fallbacks for prototype IDs)
+ * - Sculpted morphable Fractal Constructs (Oktas, Torsion Core, Shatter
+ *   Prism, Hollow Loom) replacing legacy stick-fighter echo silhouettes
  * - Attention Thread chains, closure preview polygon, Anchor Nodes & FX
  * - Mirror Ghost duet ribbon trail + cross-cut harmony tether
- * - Finale boss monolith (*The Unfinished Sentence*) with discarded facets
- *   and exact volley windup telegraphs
+ * - Finale boss monolith (*The Unfinished Sentence*) with discarded facets,
+ *   4-bastion Cathedral Mandala enclosure, and exact volley windup telegraphs
  * - Full `reducedFlashing` support (calm tints, zero shake, shape readability)
  */
 
-import { getBossCatalogEntry } from '../game/bossCatalog.ts';
 import {
   CONTEXT_WINDOW_SEC,
   GHOST_SAMPLE_INTERVAL,
@@ -23,18 +22,12 @@ import {
   LATENT_FLOOR_Y,
   getTemperatureBand,
   type AttentionNode,
-  type EchoArchetype,
-  type EchoFormRef,
   type LatentDriftState,
   type LatentEcho,
   type LatentPlatform,
   type UnfinishedBossState,
 } from '../game/latentDriftLogic.ts';
-import type { FighterAction } from '../game/types.ts';
-import {
-  RigCache,
-  drawRigToCanvas,
-} from './canvas2dRigAdapter.ts';
+import { RigCache } from './canvas2dRigAdapter.ts';
 import {
   DEFAULT_LATENT_VESSEL_ID,
   drawLatentVessel,
@@ -42,6 +35,30 @@ import {
   getLatentVesselDef,
   type LatentVesselId,
 } from './latentDriftPlayerModels.ts';
+import { createSeededRng } from '../game/seededChallenges.ts';
+import {
+  BOSS_FRACTURE_FINISH_HP_RATIO,
+  createHabitPredictor,
+  generateBranchTree,
+  lerpConstructWeights,
+  predictNextPosition,
+  sampleEmbeddingWeightsAt,
+  toEmbeddingCoords,
+  type BranchTree,
+  type ConstructBlendWeights,
+  type EmbeddingAxisId,
+  type PredictionGhostTarget,
+} from '../game/latentDriftV2Core.ts';
+import { LatentDriftCathedralBackdrop } from './latentDriftBackdrop.ts';
+import {
+  archetypeToBaseWeights,
+  drawBossPredictionGhost,
+  drawCathedralMandalaHalo,
+  drawEmbeddingQuadrantTicks,
+  drawFractalConstruct,
+  drawPerplexityHalo,
+  drawProbabilityBranchTrees,
+} from './latentDriftConstructs.ts';
 import {
   buildSeededStarPositions,
   clamp01,
@@ -70,6 +87,14 @@ export interface RenderLatentDriftOptions {
   hideBanner?: boolean;
   /** Selected bespoke AI-native player vessel sprite. */
   vesselId?: LatentVesselId;
+  /** Optional live Perplexity entropy (`0..1`) override for the player halo. */
+  perplexityEntropy?: number;
+  /** Optional Mode Collapse flag draining backdrop chromatic tides. */
+  modeCollapseActive?: boolean;
+  /** Optional Perplexity Crit chromatic flare (`0..1`). */
+  critFlare?: number;
+  /** Optional precomputed boss prediction ghost target. */
+  predictionGhost?: PredictionGhostTarget | null;
 }
 
 /**
@@ -78,10 +103,18 @@ export interface RenderLatentDriftOptions {
  */
 export class LatentDriftRenderCache {
   public readonly rigs = new RigCache();
+  public readonly backdrop = new LatentDriftCathedralBackdrop();
   private cachedSeed = '';
   private stars: StarMote[] = [];
   private readonly activeKeys = new Set<string>();
   private readonly dashTrail: Array<{ x: number; y: number; facing: 1 | -1; life: number }> = [];
+  private readonly echoWeights = new Map<number, ConstructBlendWeights>();
+  private lastPolygonsClosed = 0;
+  private lastBossQuarter = 4;
+  private wavePulse = 0;
+  private zRollCurrentDeg = 0;
+  private zRollTargetDeg = 0;
+  private readonly fallbackPredictor = createHabitPredictor();
 
   public getStars(seedCode: string): StarMote[] {
     if (this.cachedSeed !== seedCode || this.stars.length === 0) {
@@ -101,6 +134,74 @@ export class LatentDriftRenderCache {
 
   public endFrame(): void {
     this.rigs.prune(this.activeKeys);
+  }
+
+  public getEchoWeights(echo: LatentEcho, dt: number): ConstructBlendWeights {
+    const base = archetypeToBaseWeights(echo.activeRef.archetype);
+    const emb = sampleEmbeddingWeightsAt(echo.x, echo.y);
+    const target: ConstructBlendWeights = {
+      wCrystal: base.wCrystal * 0.45 + emb.wCrystal * 0.55,
+      wGravity: base.wGravity * 0.45 + emb.wGravity * 0.55,
+      wMirror: base.wMirror * 0.45 + emb.wMirror * 0.55,
+      wVoid: base.wVoid * 0.45 + emb.wVoid * 0.55,
+    };
+    const prev = this.echoWeights.get(echo.id);
+    const next = prev ? lerpConstructWeights(prev, target, dt) : target;
+    this.echoWeights.set(echo.id, next);
+    return next;
+  }
+
+  public pruneEchoWeights(activeIds: Set<number>): void {
+    for (const id of this.echoWeights.keys()) {
+      if (!activeIds.has(id)) this.echoWeights.delete(id);
+    }
+  }
+
+  public stepCathedralReactiveState(state: LatentDriftState, dt: number, reducedFlashing: boolean): {
+    wavePulse: number;
+    zRollDeg: number;
+  } {
+    if (state.polygonsClosed > this.lastPolygonsClosed) {
+      this.wavePulse = 1.0;
+    } else if (state.polygonsClosed < this.lastPolygonsClosed) {
+      this.wavePulse = 0;
+    }
+    this.lastPolygonsClosed = state.polygonsClosed;
+    this.wavePulse = Math.max(0, this.wavePulse - dt * 1.15);
+
+    if (state.boss) {
+      const quarter = Math.ceil((state.boss.hp / Math.max(1, state.boss.maxHp)) * 4);
+      if (quarter < this.lastBossQuarter && !reducedFlashing) {
+        this.zRollTargetDeg = (this.zRollTargetDeg + 45) % 360;
+      }
+      this.lastBossQuarter = quarter;
+    } else {
+      this.lastBossQuarter = 4;
+      this.zRollTargetDeg = 0;
+    }
+
+    if (reducedFlashing) {
+      this.zRollCurrentDeg = 0;
+    } else {
+      const diff = this.zRollTargetDeg - this.zRollCurrentDeg;
+      this.zRollCurrentDeg += diff * Math.min(1, dt * 2.8);
+    }
+
+    return {
+      wavePulse: this.wavePulse,
+      zRollDeg: this.zRollCurrentDeg,
+    };
+  }
+
+  public getFallbackPredictionGhost(state: LatentDriftState): PredictionGhostTarget | null {
+    if (!state.boss) return null;
+    return predictNextPosition(
+      this.fallbackPredictor,
+      state.player.x,
+      state.player.y - 34,
+      state.player.vx,
+      state.player.vy,
+    );
   }
 
   public stepDashTrail(state: LatentDriftState, dt: number, reducedFlashing: boolean): void {
@@ -128,9 +229,24 @@ export class LatentDriftRenderCache {
 
   public clear(): void {
     this.rigs.clear();
+    this.backdrop.dispose();
     this.activeKeys.clear();
     this.dashTrail.length = 0;
+    this.echoWeights.clear();
   }
+}
+
+/**
+ * Pure progress helper mapping the live state cleanly into `[0, 1]` within its
+ * current Movement (`1..4`) so the Fractal Cathedral visibly deepens wave by wave
+ * and throughout the Finale boss fight.
+ */
+export function computeAscentProgressInMovement(state: Pick<LatentDriftState, 'movement' | 'waveInMovement' | 'wavesPerMovement' | 'boss'>): number {
+  if (state.movement === 4 && state.boss) {
+    return clamp01(1 - state.boss.hp / Math.max(1, state.boss.maxHp));
+  }
+  const total = Math.max(1, state.wavesPerMovement);
+  return clamp01((state.waveInMovement - 1) / total);
 }
 
 export function computeArenaViewportTransform(
@@ -183,18 +299,19 @@ export function renderLatentDriftFrame(
   ctx.rect(0, 0, LATENT_ARENA_W, LATENT_ARENA_H);
   ctx.clip();
 
-  drawObservatoryBackdrop(ctx, state, palette, stars, animTime, reducedFlashing);
+  drawObservatoryBackdrop(ctx, state, cache, palette, stars, animTime, dt, reducedFlashing, opts);
   drawContextWindowHorizon(ctx, state, palette, animTime, reducedFlashing);
   drawFloorDeck(ctx, palette, animTime, reducedFlashing);
   drawPlatforms(ctx, state.platforms, palette, animTime);
   drawClosedPolygonsFx(ctx, state, reducedFlashing);
   drawAttentionThreads(ctx, state, palette, animTime, reducedFlashing);
   drawMirrorGhost(ctx, state, vesselId, palette, animTime, reducedFlashing);
-  drawEchoes(ctx, state.echoes, cache, palette, animTime, dt, reducedFlashing);
+  drawEchoes(ctx, state, cache, palette, animTime, dt, reducedFlashing);
   if (state.boss) {
-    drawUnfinishedBoss(ctx, state.boss, state.player.x, state.player.y, palette, animTime, reducedFlashing);
+    const ghost = opts.predictionGhost ?? cache.getFallbackPredictionGhost(state);
+    drawUnfinishedBoss(ctx, state.boss, state.player.x, state.player.y, palette, animTime, reducedFlashing, ghost);
   }
-  drawPlayer(ctx, state, cache, vesselId, palette, animTime, reducedFlashing);
+  drawPlayer(ctx, state, cache, vesselId, palette, animTime, reducedFlashing, opts);
   drawProjectiles(ctx, state, reducedFlashing);
   drawRingsFx(ctx, state, reducedFlashing);
   drawPopupsFx(ctx, state);
@@ -216,43 +333,52 @@ export function renderLatentDriftFrame(
 function drawObservatoryBackdrop(
   ctx: CanvasRenderingContext2D,
   state: LatentDriftState,
+  cache: LatentDriftRenderCache,
   palette: ObservatoryPalette,
   stars: StarMote[],
   animTime: number,
+  dt: number,
   reducedFlashing: boolean,
+  opts: RenderLatentDriftOptions,
 ): void {
   const accentRgb = hexToRgb(palette.accentHex);
   const secondRgb = hexToRgb(palette.secondaryHex);
 
-  // Soft radial dome wash behind the arena center
-  const dome = ctx.createRadialGradient(
-    LATENT_ARENA_W * 0.5,
-    LATENT_FLOOR_Y * 0.72,
-    40,
-    LATENT_ARENA_W * 0.5,
-    LATENT_FLOOR_Y * 0.72,
-    640,
-  );
-  dome.addColorStop(0, palette.horizonGlow);
-  dome.addColorStop(0.65, 'rgba(7, 10, 24, 0.04)');
-  dome.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
-  ctx.fillStyle = dome;
-  ctx.fillRect(0, 0, LATENT_ARENA_W, LATENT_ARENA_H);
+  const playerEmb = toEmbeddingCoords(state.player.x, state.player.y - 34);
+  const reactive = cache.stepCathedralReactiveState(state, dt, reducedFlashing);
+  const progressInMovement = computeAscentProgressInMovement(state);
 
-  // Seeded observatory starfield
+  // Live progressive Fractal Cathedral backdrop (Tier A WebGL2 KIFS shader / Tier B Canvas 2D)
+  cache.backdrop.draw(ctx, LATENT_ARENA_W, LATENT_ARENA_H, {
+    movement: state.movement,
+    progressInMovement,
+    animTime,
+    playerNx: playerEmb.nx,
+    playerNy: playerEmb.ny,
+    wavePulse: reactive.wavePulse,
+    zRollDeg: reactive.zRollDeg,
+    reducedFlashing,
+    modeCollapseActive: Boolean(opts.modeCollapseActive),
+    critFlare: opts.critFlare ?? 0,
+  });
+
+  // Subtle seeded starfield floating lightly over the outer cathedral bay
   for (let i = 0; i < stars.length; i++) {
     const s = stars[i]!;
     const twinkle = reducedFlashing
-      ? 0.85
-      : 0.65 + 0.35 * Math.sin(animTime * s.twinkleSpeed + s.twinklePhase);
+      ? 0.55
+      : 0.4 + 0.25 * Math.sin(animTime * s.twinkleSpeed + s.twinklePhase);
     const sx = s.nx * LATENT_ARENA_W;
     const sy = s.ny * LATENT_ARENA_H;
     const starColor = s.tintMix > 0.65 ? accentRgb : s.tintMix < 0.25 ? secondRgb : { r: 226, g: 232, b: 240 };
     ctx.beginPath();
-    ctx.arc(sx, sy, s.radius, 0, Math.PI * 2);
-    ctx.fillStyle = rgbToRgba(starColor, s.alpha * twinkle);
+    ctx.arc(sx, sy, s.radius * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = rgbToRgba(starColor, s.alpha * twinkle * 0.58);
     ctx.fill();
   }
+
+  // Diegetic Embedding Quadrant Compass ticks around the perimeter
+  drawEmbeddingQuadrantTicks(ctx, reducedFlashing);
 
   // Blueprint / astrolabe grid depending on temperature motif
   ctx.save();
@@ -393,10 +519,10 @@ function drawFloorDeck(
 ): void {
   const accentRgb = hexToRgb(palette.accentHex);
 
-  // Under-deck observatory abyss gradient
+  // Translucent glass-rail deck so the infinite fractal cathedral breathes beneath
   const floorGrad = ctx.createLinearGradient(0, LATENT_FLOOR_Y, 0, LATENT_ARENA_H);
-  floorGrad.addColorStop(0, palette.floorFill);
-  floorGrad.addColorStop(1, '#04060d');
+  floorGrad.addColorStop(0, rgbToRgba(hexToRgb(palette.floorFill), 0.42));
+  floorGrad.addColorStop(1, 'rgba(4, 6, 13, 0.68)');
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, LATENT_FLOOR_Y, LATENT_ARENA_W, LATENT_ARENA_H - LATENT_FLOOR_Y);
 
@@ -746,210 +872,90 @@ function drawMirrorGhost(
 
 function drawEchoes(
   ctx: CanvasRenderingContext2D,
-  echoes: LatentEcho[],
+  state: LatentDriftState,
   cache: LatentDriftRenderCache,
   palette: ObservatoryPalette,
   animTime: number,
   dt: number,
   reducedFlashing: boolean,
 ): void {
+  const echoes = state.echoes;
+  const activeIds = new Set<number>();
+  const branchTrees: BranchTree[] = [];
+
   for (const e of echoes) {
-    // Contact ground shadow
+    activeIds.add(e.id);
+    if (e.windupTimer > 0 && e.windupDuration > 0) {
+      const rng = createSeededRng((e.id * 7919 + state.movement * 101) >>> 0);
+      branchTrees.push(
+        generateBranchTree(
+          e.id,
+          e.x,
+          e.y - 36,
+          state.player.x,
+          state.player.y - 36,
+          state.temperature,
+          rng,
+        ),
+      );
+    }
+  }
+  cache.pruneEchoWeights(activeIds);
+
+  // Render live probability branch ghost paths underneath constructs (capped to 3 closest)
+  if (branchTrees.length > 0) {
+    drawProbabilityBranchTrees(
+      ctx,
+      branchTrees,
+      state.player.x,
+      state.player.y - 36,
+      animTime,
+      reducedFlashing,
+    );
+  }
+
+  for (const e of echoes) {
+    const bob = reducedFlashing ? 0 : Math.sin(animTime * 2.6 + e.flickerPhase) * 3.5;
+    const weights = cache.getEchoWeights(e, dt);
+
+    // Soft floating anchor shadow
     ctx.beginPath();
-    ctx.ellipse(e.x, e.y + 1, 22, 5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    ctx.ellipse(e.x, e.y + 1, 22, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
     ctx.fill();
 
-    if (!e.collapsed) {
-      // Shimmering overlapping superposition of State A & State B
-      const phaseShift = reducedFlashing ? 7 : Math.sin(e.flickerPhase) * 9;
-      const alphaA = reducedFlashing ? 0.55 : 0.46 + Math.sin(e.flickerPhase) * 0.22;
-      const alphaB = reducedFlashing ? 0.55 : 0.46 - Math.sin(e.flickerPhase) * 0.22;
+    // Sculpted morphable Fractal Construct (zero stick-fighter silhouette pop-in)
+    drawFractalConstruct(ctx, {
+      x: e.x,
+      y: e.y - 38 + bob,
+      radius: 26,
+      weights,
+      collapsed: e.collapsed,
+      chosenForm: e.chosenForm,
+      hitFlash: e.hitFlash > 0,
+      accentHex: e.collapsed ? (e.chosenForm === 'fragile' ? '#67e8f9' : '#fbbf24') : e.activeRef.accentHex,
+      secondaryHex: palette.secondaryHex,
+      animTime,
+      flickerPhase: e.flickerPhase,
+      reducedFlashing,
+    });
 
-      ctx.save();
-      ctx.globalAlpha = clamp01(alphaA);
-      drawEchoForm(ctx, `echo_${e.id}_a`, e.stateA, e.x - phaseShift, e.y, e.facing, e, cache, animTime, dt, reducedFlashing);
-      ctx.globalAlpha = clamp01(alphaB);
-      drawEchoForm(ctx, `echo_${e.id}_b`, e.stateB, e.x + phaseShift, e.y, e.facing, e, cache, animTime, dt, reducedFlashing);
-      ctx.restore();
-
-      // Dual-bracket superposition frame (shape cue)
-      ctx.save();
-      ctx.strokeStyle = rgbToRgba(hexToRgb(palette.secondaryHex), 0.55);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.ellipse(e.x, e.y - 38, 34, 46, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-    } else {
-      // Collapsed single definite form
-      const formColor = e.chosenForm === 'fragile' ? '#67e8f9' : '#fbbf24';
-      const formRgb = hexToRgb(formColor);
-
-      ctx.save();
-      ctx.strokeStyle = rgbToRgba(formRgb, 0.72);
-      ctx.lineWidth = e.chosenForm === 'dissonant' ? 2.6 : 1.6;
-      if (e.chosenForm === 'fragile') {
-        // Diamond fragile halo
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y - 84);
-        ctx.lineTo(e.x + 30, e.y - 38);
-        ctx.lineTo(e.x, e.y + 4);
-        ctx.lineTo(e.x - 30, e.y - 38);
-        ctx.closePath();
-        ctx.stroke();
-      } else {
-        // Armored hexagonal bracket
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const ang = (i / 6) * Math.PI * 2 - Math.PI / 6;
-          const px = e.x + Math.cos(ang) * 34;
-          const py = e.y - 38 + Math.sin(ang) * 40;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      drawEchoForm(ctx, `echo_${e.id}_c`, e.activeRef, e.x, e.y, e.facing, e, cache, animTime, dt, reducedFlashing);
-    }
-
-    // Windup telegraph arc (clearly readable even with reducedFlashing)
+    // Windup progress ring (clearly readable even with reducedFlashing)
     if (e.windupTimer > 0 && e.windupDuration > 0) {
       const progress = clamp01(1 - e.windupTimer / e.windupDuration);
       const tColor = e.activeRef.archetype === 'sniper' || e.activeRef.archetype === 'prism' ? '#f472b6' : '#fbbf24';
       ctx.save();
       ctx.beginPath();
-      ctx.arc(e.x, e.y - 38, 42 * (1 - progress * 0.35), -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * progress);
+      ctx.arc(e.x, e.y - 38 + bob, 40 * (1 - progress * 0.28), -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * progress);
       ctx.strokeStyle = tColor;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Compact HP micro-bar & archetype glyph
+    // Compact HP micro-bar & A|B superposition glyph
     drawEchoHealthBar(ctx, e);
   }
-}
-
-function drawEchoForm(
-  ctx: CanvasRenderingContext2D,
-  key: string,
-  ref: EchoFormRef,
-  x: number,
-  y: number,
-  facing: 1 | -1,
-  echo: LatentEcho,
-  cache: LatentDriftRenderCache,
-  animTime: number,
-  dt: number,
-  reducedFlashing: boolean,
-): void {
-  const entry = getBossCatalogEntry(ref.bossId);
-  const action: FighterAction =
-    echo.stunTimer > 0
-      ? 'staggered'
-      : echo.windupTimer > 0
-        ? 'windup'
-        : Math.abs(echo.vx) > 25
-          ? 'run'
-          : 'idle';
-
-  if (entry) {
-    cache.markKey(key);
-    const { rig, appearance } = cache.rigs.getBossRig(key, entry, x, y, facing, 0.72, reducedFlashing);
-    appearance.reducedFlashing = reducedFlashing;
-    drawRigToCanvas(ctx, {
-      rig,
-      x,
-      y,
-      facing,
-      action,
-      runPhase: animTime * 7 + echo.id,
-      vy: echo.vy,
-      time: animTime,
-      dt,
-      appearance,
-      flashWhite: echo.hitFlash > 0 && !reducedFlashing,
-      isWindup: echo.windupTimer > 0,
-      glowAlpha: reducedFlashing ? 0 : 0.2,
-    });
-    return;
-  }
-
-  // Clean geometric vector silhouette fallback for prototype EchoFormRefs
-  drawPrototypeArchetypeSilhouette(ctx, ref.archetype, x, y, facing, ref.accentHex, echo.hitFlash > 0, animTime);
-}
-
-function drawPrototypeArchetypeSilhouette(
-  ctx: CanvasRenderingContext2D,
-  archetype: EchoArchetype,
-  x: number,
-  y: number,
-  facing: 1 | -1,
-  accentHex: string,
-  hitFlash: boolean,
-  animTime: number,
-): void {
-  const stroke = hitFlash ? '#ffffff' : accentHex;
-  const bob = Math.sin(animTime * 4) * 2;
-  ctx.save();
-  ctx.translate(x, y - 34 + bob);
-  ctx.scale(facing, 1);
-  ctx.fillStyle = hitFlash ? '#f8fafc' : '#0f172a';
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 2.4;
-
-  ctx.beginPath();
-  if (archetype === 'lancer') {
-    ctx.moveTo(0, -28);
-    ctx.lineTo(18, 0);
-    ctx.lineTo(0, 28);
-    ctx.lineTo(-14, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Forward lance vector
-    ctx.beginPath();
-    ctx.moveTo(4, -2);
-    ctx.lineTo(30, -8);
-    ctx.stroke();
-  } else if (archetype === 'sniper') {
-    ctx.moveTo(-14, -26);
-    ctx.lineTo(22, 0);
-    ctx.lineTo(-14, 26);
-    ctx.lineTo(-6, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (archetype === 'bulwark') {
-    ctx.roundRect(-20, -26, 40, 52, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(14, -22);
-    ctx.lineTo(14, 22);
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-  } else {
-    // prism
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const px = Math.cos(ang) * 20;
-      const py = Math.sin(ang) * 24;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 function drawEchoHealthBar(ctx: CanvasRenderingContext2D, e: LatentEcho): void {
@@ -982,11 +988,26 @@ function drawPlayer(
   _palette: ObservatoryPalette,
   animTime: number,
   reducedFlashing: boolean,
+  opts: RenderLatentDriftOptions,
 ): void {
   const p = state.player;
   const band = getTemperatureBand(state.temperature);
   const vesselDef = getLatentVesselDef(vesselId);
   const slashHex = band === 'fracture' ? '#f472b6' : vesselDef.accentHex;
+
+  // Diegetic Perplexity Halo around the active player vessel
+  const liveEntropy = opts.perplexityEntropy ?? clamp01(0.42 + state.combo * 0.045);
+  const isCollapse = Boolean(opts.modeCollapseActive);
+  drawPerplexityHalo(
+    ctx,
+    p.x,
+    p.y - 38,
+    liveEntropy,
+    isCollapse,
+    !isCollapse && liveEntropy > 0.72,
+    animTime,
+    reducedFlashing,
+  );
 
   // Dash afterimages matching the active vessel silhouette
   const trail = cache.getDashTrail();
@@ -998,7 +1019,7 @@ function drawPlayer(
   // Contact shadow
   ctx.beginPath();
   ctx.ellipse(p.x, Math.min(LATENT_FLOOR_Y + 2, p.y + 1), 22, 4.5, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
   ctx.fill();
 
   // Pick nearest Attention Node or enemy as subtle gaze/needle anchor
@@ -1091,12 +1112,33 @@ function drawUnfinishedBoss(
   palette: ObservatoryPalette,
   animTime: number,
   reducedFlashing: boolean,
+  predictionGhost: PredictionGhostTarget | null = null,
 ): void {
   const bx = boss.x;
   const by = boss.y - 62 + (reducedFlashing ? 0 : Math.sin(boss.pulsePhase) * 6);
   const avoidedColor = getTemperatureBandColor(boss.avoidedBand);
   const mainRgb = hexToRgb(boss.phase === 2 ? '#f472b6' : avoidedColor);
   const flash = boss.hitFlash > 0 && !reducedFlashing;
+  const hpRatio = clamp01(boss.hp / Math.max(1, boss.maxHp));
+  const avoidedAxis: EmbeddingAxisId =
+    boss.avoidedBand === 'crystal' ? 'crystal' : boss.avoidedBand === 'fracture' ? 'gravity' : 'mirror';
+
+  // Faint silver-indigo 0.45s prediction ghost target
+  if (predictionGhost) {
+    drawBossPredictionGhost(ctx, predictionGhost, bx, by, animTime, reducedFlashing);
+  }
+
+  // Towering 4-bastion Cathedral Mandala enclosure
+  drawCathedralMandalaHalo(ctx, {
+    x: bx,
+    y: by,
+    bastionsRemaining: Math.max(0, Math.min(4, Math.ceil(hpRatio * 4))),
+    avoidedQuadrant: avoidedAxis,
+    apertureExposed: boss.staggerTimer > 0,
+    fractureReady: hpRatio <= BOSS_FRACTURE_FINISH_HP_RATIO,
+    animTime,
+    reducedFlashing,
+  });
 
   ctx.save();
   // Ground anchor shadow

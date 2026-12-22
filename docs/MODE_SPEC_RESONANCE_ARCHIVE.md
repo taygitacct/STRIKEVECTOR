@@ -120,7 +120,7 @@ At the end of every run (win or lose), players stamp a **3-Word Axiom** into a t
 > **Playtest Diagnosis:** v1 proved the shell, audio, Switch-glass menus, and deterministic Axiom seeds, *but* moment-to-moment play still feels too close to a standard side-view StrikeVector wave arena (static floor, jump/strike/parry, stat relics).  
 > **v2.0 Goal:** Break away structurally, mechanically, and visually so within **0.5 seconds** of launching, players know they are playing something no human action template produces—**a game about perplexity, probability sampling, spatial embeddings, habit prediction, and living recursive geometry.**
 
-**Visual Inspiration Reference:** `public/assets/aistudio/Recording_2026-12-21_202237_e19b724b.mp4`  
+**Visual Inspiration Reference:** `docs/references/Recording_2026-12-21_202237_e19b724b.mp4`  
 *(4-fold/8-fold recursive Mandelbox/KIFS cathedral tunnel folding endlessly toward a luminous square central aperture, etched with micro-circuit lattice reliefs and swept by shifting iridescent dual-tone chromatic tides.)*
 
 ---
@@ -201,15 +201,20 @@ Replace the v1 preset-based boss adaptation with a **genuine lightweight online 
 ---
 
 ### 8.5 Living Fractal Stage & Backdrop ("The Infinite Manifold Cathedral")
-Directly inspired by `public/assets/aistudio/Recording_2026-12-21_202237_e19b724b.mp4`, the background becomes a **living, depth-breathing recursive architectural tunnel** centered behind the Embedding plane.
+Directly inspired by `docs/references/Recording_2026-12-21_202237_e19b724b.mp4`, the background becomes a **living, depth-breathing recursive architectural tunnel** centered behind the Embedding plane.
 
 - **Architectural Anatomy:**
   1. **4-Fold / 8-Fold Recursive Vaulting:** Symmetrical tiered pillars, recessed square coffers, and interlocking lattice arches repeating infinitely down the Z-axis toward a luminous square focal core (`Origin`).
   2. **Etched Micro-Circuit Reliefs:** Crisp geometric stair-stepped sub-blocks and hairline cathedral ribbing—echoing library stacks, silicon die maps, and sacred geometry fused together.
   3. **Chromatic Tide Waves:** Dual-tone iridescent energy sweeps traveling radially outward from the glowing core (mirroring the reference video's shifting harmonic moods: **teal/indigo**, **violet/chartreuse**, **crimson/gold**, **emerald/cobalt**, **sapphire/amber**).
+- **Progressive Per-Level Cathedral Ascent *(Every Movement Builds Toward the Reference Finale)*:** Calibrated directly to 5 keyframes sampled from `docs/references/Recording_2026-12-21_202237_e19b724b.mp4`, the cathedral unfolds monotonically via `getCathedralAscentProfile(movement, progress, options)`:
+  - **Movement I — *Outer Nave*:** Sparse **4-fold** sanctuary frame (`fractalDepth 0.22–0.40`, `microCircuitDensity 0.16–0.36`, calm **Seafoam Jade & Periwinkle** mood from `0.8s`), faint central square aperture.
+  - **Movement II — *Coffered Cloister*:** Stepped Mandelbox piers & flanking columns (`4 → 6`-fold, `fractalDepth 0.42–0.60`, emerging lit window-grid micro-reliefs, unlocks **Orchid Violet & Chartreuse** from `3.2s`).
+  - **Movement III — *Filigree Vaults*:** Recursive buttresses & dense filigree grids (`6 → 8`-fold, `fractalDepth 0.61–0.80`, active radial chromatic waves + parallax tilt, unlocks **Antique Gold & Emerald** `6.2s` and **Verdigris & Bone Ivory** `11.6s`).
+  - **Movement IV — *Infinite Manifold Cathedral (Finale)*:** Full **8-fold** KIFS/Mandelbox hyper-depth tunnel (`fractalDepth 0.81–1.0`, maximum micro-circuit strips & core radiance, unlocks all 5 moods incl. **Amethyst & Electric Lime** `9.2s`, plus `45°` `Re-Weight` Z-axis rolls).
 - **Reactive Stage Coupling (Never Just Wallpaper):**
   - **Depth Velocity:** Slow hypnotic drift in Crystal, brisk rhythmic forward glide in Flow, surging cathedral zoom on Fracture and big closures (capped cleanly under `reducedFlashing`).
-  - **Player Parallax Tilt:** Subtle camera vanishing-point tilt (`±3.5°`) follows the player's Embedding coordinates, grounding the floating plane inside a vast 3D space.
+  - **Player Parallax Tilt:** Subtle camera vanishing-point tilt (`±1.2° → ±3.5°` across ascent) follows the player's Embedding coordinates, grounding the floating plane inside a vast 3D space.
   - **Event Echoes Down the Tunnel:**
     - *Attention Polygon Close* → luminous geometric frame stamp expands backward into the tunnel walls like a standing chord wave.
     - *Perplexity Crit* → brief warm-to-iridescent chromatic inversion sweep radiating from the aperture.
@@ -258,26 +263,25 @@ Echo the hypnotic, resonant, meditative-yet-electric tone of the uploaded refere
 ---
 
 ### 8.8 v2.0 Implementation Phases (Pure Simulation First)
-1. **Phase A — Pure AI-Native Simulation Core (`src/game/latentDriftLogic.ts` + tests):**
-   - Replace `LATENT_FLOOR_Y` gravity/jump physics with 360° Embedding-Space gliding, soft manifold containment, and `sampleEmbeddingWeights(x, y)` cosine blending across the 4 quadrants + Origin Aperture.
-   - Add pure testable subsystems:
-     - `perplexityTracker` (14-token ring buffer, bigram/trigram entropy `H`, Mode Collapse & Perplexity Crit detection).
-     - `branchSampler` (temperature-scaled 2–3 branch distributions + override collision math).
-     - `habitPredictor` (lightweight online Markov transition table + `0.45s` prediction ghost target + feint/mismatch detection).
-   - Add mid-flight construct morphing and the updated `Unfinished Sentence v2` multi-bastion boss phase flow.
-   - Keep existing 3-Word Axiom seeds, Synthesis Relics (updating relic wording where needed for 360° glide & branch overrides), Context Window Mirror Ghost, and `saveBackup` compatibility intact.
-2. **Phase B — WebGL2 Fractal Cathedral Shader + Canvas 2D Fallback (`src/rendering/latentDriftBackdrop.ts` & `latentDriftVisuals.ts`):**
-   - Build the low-res upscaled WebGL2 KIFS/Mandelbox cathedral tunnel shader (`0.5×–0.75×` DPR cap, locked 60 FPS, parallax tilt, chromatic tides, tunnel shock-waves, `reducedFlashing` safe mode).
-   - Build matching procedural Canvas 2D fallback tunnel for non-WebGL2 environments.
-   - Upgrade `latentDriftRenderer.ts` with the **Weaver** kite rig + Perplexity Halo, the 4 morphable **Fractal Construct** silhouettes, probability branch ghost trees (capped to 3 nearest windups), Mirror Ghost ribbon duet, boss prediction ghost, and the **Cathedral Mandala** finale boss.
-3. **Phase C — Controls, Diegetic HUD & Switch-Glass Shell Polish (`LatentDriftShell.tsx`):**
-   - Update keyboard/gamepad controls (`WASD`/Left Stick 360° glide, `Space`/`LB` Resonance Brake, `Q/E`/bumpers Temperature, `J`/`X` Strike, `K`/`Y` Parry/Pulse, `Shift`/`B` Thread Dash).
-   - Add ultra-minimal Switch-glass HUD accents: subtle Quadrant Compass dot, Perplexity breath ring/strip, compact Branch-Ride counter, and boss Prediction Mismatch badge—keeping `>= 85%` of the viewport pure living art.
-   - Preserve all existing Switch-glass overlays, immediate gamepad autofocus, `inputBuffer`, and `ModePauseOverlay` integration.
-4. **Phase D — Cathedral Audio Synthesis (`src/game/audio.ts`):**
-   - Add ambient radial-aperture drone modulation, Mode Collapse detune, Perplexity Crit chord swells, Branch Override plucks, and Boss Feint glass resonance (all respectful of master mute/volume settings).
-5. **Phase E — Catalog Copy, Docs, Tests & Visual Verification:**
-   - Update `modeControlsData.ts`, `modeCatalog.ts` tagline/summary, unit tests covering all new pure modules (`perplexityTracker`, `branchSampler`, `habitPredictor`, `sampleEmbeddingWeights`, visual palette & `reducedFlashing` clamps), plus `compile_applet`, `lint_applet`, and live visual browser check.
+1. **Phase A — Pure AI-Native Simulation Core (**Completed** — `src/game/latentDriftV2Core.ts` + `src/game/latentDriftV2Core.test.ts`, keeping v1 `latentDriftLogic.ts` backward-compatible until Phase B/C integration):**
+   - Zero-floor 360° Embedding-Space gliding (`stepEmbeddingGlide`), Resonance Brake, soft elastic balustrade rebound, and `sampleEmbeddingWeights(nx, ny)` cosine blending across the 4 quadrants + Origin Aperture.
+   - Progressive **Fractal Cathedral Ascent** (`getCathedralAscentProfile`, `CATHEDRAL_REFERENCE_MOODS` calibrated to 5 video keyframes, monotonic `4 → 6 → 8`-fold climb, `<= 0.38` luminance cap, `reducedFlashing` & Mode Collapse overrides).
+   - Pure testable subsystems:
+     - `perplexityTracker` (14-token ring buffer, bigram/trigram entropy `H`, Mode Collapse + 40% Habit Shield, Perplexity Crit `1.65×`).
+     - `branchSampler` (temperature-scaled 2–3 branch distributions, `BRANCH_RIDE` quadratic-bezier override collision, 3-closest windup render cap).
+     - `habitPredictor` (online Markov transition table w/ Laplace smoothing & recency decay, `0.45s` prediction ghost target, `WEIGHT MISMATCH` feint detection, Run Habit Axiom builder).
+   - Mid-flight construct morphing (`lerpConstructWeights` over `0.35s`) and the `Unfinished Sentence v2` 4-bastion Cathedral Mandala boss flow (`applyMandalaBossDamage`, `resolveMandalaSentence` at `<= 8% HP` via final 5-node Star).
+   - Existing v1 3-Word Axiom seeds, Synthesis Relics, custom vessels, Mirror Ghost, and `saveBackup` compatibility remain untouched.
+2. **Phase B — WebGL2 Fractal Cathedral Shader + Canvas 2D Fallback (**Completed** — `src/rendering/latentDriftBackdrop.ts`, `src/rendering/latentDriftConstructs.ts`, `src/rendering/latentDriftRenderer.ts`, `src/rendering/latentDriftVisuals.test.ts`):**
+   - Low-res upscaled **Tier A WebGL2 KIFS/Mandelbox cathedral tunnel shader** (`0.56×–0.68×` internal resolution, capped `840×472`, bounded raymarch, `<= 0.38` luminance cap, parallax tilt, standing chord waves, `45°` boss `Re-Weight` Z-roll, Mode Collapse desaturation, and `reducedFlashing` safe clamps) paired with automatic **Tier B procedural Canvas 2D coffered vault fallback** driven by `getCathedralAscentProfile` across **Movements I → IV**.
+   - Upgraded `latentDriftRenderer.ts` with sculpted morphable **Fractal Constructs** (`Oktas`, `Torsion Core`, `Shatter Prism`, `Hollow Loom`), diegetic **Perplexity Halo** around the player's custom vessel, **Probability Branch Ghost Trees** (3-closest windup cap w/ `%` pips), **`0.45s` Boss Prediction Ghost**, **4-bastion Cathedral Mandala** enclosure (opening to a harmonic pentagram at `<= 8% HP`), translucent glass-rail deck, and etched **Embedding Quadrant Compass** ticks — preserving all 3 custom vessels, Mirror Ghost, Attention Threads, and v1 playability.
+3. **Phase C — Controls, Diegetic HUD & Switch-Glass Shell Polish (**Completed** — `src/game/latentDriftV2Session.ts`, `src/game/latentDriftV2Session.test.ts`, `src/components/LatentDriftShell.tsx`):**
+   - Wired zero-floor 360° Embedding-Space gliding (`WASD`/Arrows/Gamepad), `Space` **Resonance Brake**, live **Perplexity Combat** (`COLLAPSE` vs. `PERPLEXITY CRIT`), **Branch Override** (`BRANCH RIDE`) rewards, and **Habit-Predicting Boss** `0.45s` prediction ghost + `WEIGHT MISMATCH` feints directly into `LatentDriftShell` via `stepLatentDriftV2Overlay` (preserving v1 playability, CPU Auto-Play, Demo Mode, `inputBuffer`, and `reducedFlashing`).
+   - Added ultra-minimal Switch-glass HUD accents: **Quadrant Compass dot** + axis/origin bonus cue, live **Perplexity surprise strip**, compact **`BRANCH` / `MISMATCH`** counters, updated bottom key hints, and **Run Habit Axiom** on the Run Summary screen.
+4. **Phase D — Cathedral Audio Synthesis (**Completed** — `src/game/latentDriftAudioParams.ts`, `src/game/latentDriftAudioParams.test.ts`, `src/game/audio.ts`, `src/components/LatentDriftShell.tsx`):**
+   - Pure synthesis parameter curves drive a continuous `musicBus` sub-harmonic dual-oscillator + fifth pad **Manifold Drone** (per-quadrant cutoff/chorus timbre, Origin Aperture swell, gentle Movement I → IV lift, and Mode Collapse `<= 260 Hz` detune clamp) plus dedicated `sfxBus` cues (`playPerplexityCrit`, `playBranchOverride`, `playModeCollapseWarning`, `playBossFeintMismatch`, `playCathedralReweight`), all governed by master mute/volume and torn down cleanly on pause, exit, mute, destroy, and unmount.
+5. **Phase E — Catalog Copy, Docs, Tests & Visual Verification (**Completed** — `src/game/modeCatalog.ts`, `src/game/modeControlsData.ts`, `src/rendering/latentDriftRenderer.ts`):**
+   - Refreshed `MODE_CATALOG` tagline/meta (`Cathedral · AI-Native`) and `modeControlsData.ts` `?` controls popover for v2.0 gliding, `Space` Resonance Brake, `BRANCH RIDE`, Perplexity Crits, and boss feints; removed unused Phase B silhouette helpers (`drawEchoForm`, `drawPrototypeArchetypeSilhouette`); synced all 5 guiding docs; and verified `57/57` related unit tests plus `compile_applet` and `lint_applet`.
 
 ---
 
