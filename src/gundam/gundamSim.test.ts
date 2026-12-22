@@ -429,3 +429,30 @@ test('Audit: dead-unit compaction keeps active array lean and spatialGrid accura
   assert.ok(lateTarget.hp < startHp, 'Late-spawned unit must remain indexed and hittable after compaction');
 });
 
+test('M3b: Loum broadside corridor stays non-lethal with hero safety floor and Odessa lowers radar clarity', () => {
+  const loum = new GundamSim(GUNDAM_SCENARIO_MAP.uc_battle_of_loum!, {
+    autoSpawnInitialArmies: false,
+  });
+  const hero = loum.spawnUnit('eff_rx78_2', 'camp_a', 0, 0, 0, 0);
+  hero.possessedByPlayer = true;
+  hero.hp = hero.maxHp * 0.28;
+  assert.equal(loum.broadsidePhase, 'calm');
+  loum.elapsedSec = 15;
+  assert.equal(loum.broadsidePhase, 'telegraph');
+  loum.elapsedSec = 19;
+  assert.equal(loum.broadsidePhase, 'sweep');
+  for (let i = 0; i < 60 * 10; i += 1) {
+    loum.elapsedSec = 18.5;
+    loum.stepFixed(1 / 60);
+  }
+  assert.equal(hero.alive, true, 'Ambient corridor sweep must never wipe out a hero pilot');
+  assert.ok(hero.hp >= hero.maxHp * 0.249, 'Hero HP must remain at or above 25% safety floor');
+
+  const odessa = new GundamSim(GUNDAM_SCENARIO_MAP.uc_operation_odessa!, {
+    autoSpawnInitialArmies: false,
+  });
+  assert.ok(odessa.getRadarMultiplierAt(0, 0) < 0.6, 'Odessa central valley must reduce radar clarity');
+  assert.equal(odessa.getRadarMultiplierAt(-280, -100), 1, 'Base ridge stays clear of Minovsky fog');
+});
+
+

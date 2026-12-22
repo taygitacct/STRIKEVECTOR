@@ -32,6 +32,25 @@ import {
   GUNDAM_WEAPONS,
 } from './gundamCatalog.ts';
 import { GundamNavGrid, type FlowVectorOut } from './gundamNavGrid.ts';
+import {
+  HERO_WORKER_BOOST,
+  RELAY_INFLUENCE_RADIUS_M,
+  STRUCTURE_INFLUENCE_RADIUS_M,
+  TECH_UPGRADE_DEFS,
+  buildCapturableFrontlineSuits,
+  createInitialCampTechState,
+  getTechBranchLevel,
+  getTechMultipliers,
+  getVeterancyBonusMult,
+  isPointInsideInfluence,
+  resolveVeterancyRank,
+  setTechBranchLevel,
+  type CampTechState,
+  type GundamCapturableSuit,
+  type GundamTechBranch,
+  type GundamVeterancyRank,
+  type InfluenceCircle,
+} from './gundamRtsMacro.ts';
 import type {
   GundamAltitudeBand,
   GundamCamp,
@@ -118,6 +137,10 @@ export interface GundamUnitEntity {
   possessedByPlayer: boolean;
   readonly weaponSlots: GundamWeaponSlotState[];
   readonly meleeSlot: GundamWeaponSlotState | null;
+  isHeroStarter?: boolean;
+  kills?: number;
+  captures?: number;
+  veterancyRank?: GundamVeterancyRank;
   alive: boolean;
 }
 
@@ -248,7 +271,10 @@ export type GundamSimEvent =
       defId: string;
       camp: GundamCamp;
       triggerReason: 'time' | 'momentum';
-    };
+    }
+  | { kind: 'upgrade_complete'; camp: GundamCamp; branch: GundamTechBranch; level: number }
+  | { kind: 'suit_captured'; capturableId: string; unitId: number; defId: string; camp: GundamCamp }
+  | { kind: 'unit_promoted'; unitId: number; defId: string; rank: GundamVeterancyRank; camp: GundamCamp };
 
 export interface GundamSimConfig {
   /** Deterministic PRNG seed (string or uint32). */
@@ -259,6 +285,12 @@ export interface GundamSimConfig {
   spatialCellSizeM?: number;
   /** Optional starting winner check override (tests can leave enabled). */
   autoSpawnInitialArmies?: boolean;
+  /**
+   * Opening roster preset:
+   * - `'scenario_default'` (default, keeps M0 scenario tests identical)
+   * - `'worker_hero_skirmish'` (HQ + workers + upgraded worker hero + neutral capturable MS)
+   */
+  openingMode?: 'scenario_default' | 'worker_hero_skirmish';
 }
 
 function makeWeaponSlot(weaponId: string): GundamWeaponSlotState {
@@ -305,9 +337,12 @@ export class GundamSim {
   public readonly nodes: GundamNodeState[] = [];
   public readonly obstacles: GundamObstacleState[] = [];
   public readonly relays: GundamRelayState[] = [];
+  public readonly capturables: GundamCapturableSuit[] = [];
   public readonly events: GundamSimEvent[] = [];
 
   public readonly economy: Record<GundamCamp, GundamCampEconomy>;
+  public readonly tech: Record<GundamCamp, CampTechState>;
+  public readonly openingMode: 'scenario_default' | 'worker_hero_skirmish';
 
   public elapsedSec = 0;
   public tickCount = 0;
@@ -364,6 +399,11 @@ export class GundamSim {
         salvageEarned: 0,
       },
     };
+    this.tech = {
+      camp_a: createInitialCampTechState(),
+      camp_b: createInitialCampTechState(),
+    };
+    this.openingMode = config.openingMode ?? 'scenario_default';
 
     for (const n of scenario.resourceNodes) {
       this.nodes.push({
@@ -406,6 +446,30 @@ export class GundamSim {
   public get phaseProgress01(): number {
     if (this.scenario.parTimeSec <= 0) return 0;
     return Math.min(1, Math.max(0, this.elapsedSec / this.scenario.parTimeSec));
+  }
+
+  /**
+   * Cyclic non-lethal ambient broadside sweep phase for space corridor maps:
+   * `calm` (14s) -> `telegraph` (4s) -> `sweep` (3s).
+   */
+  public get broadsidePhase(): 'calm' | 'telegraph' | 'sweep' {
+    const hasCorridor = this.scenario.hazards.some((h) => h.kind === 'solar_ray_corridor');
+    if (!hasCorridor) return 'calm';
+    const cycle = this.elapsedSec % 21;
+    if (cycle < 14) return 'calm';
+    if (cycle < 18) return 'telegraph';
+    return 'sweep';
+  }
+
+  /** Return radar clarity multiplier (`0.42..1.0`) at world `(x, z)` accounting for Minovsky clouds. */
+  public getRadarMultiplierAt(x: number, z: number): number {
+    let mult = 1;
+    for (const haz of this.scenario.hazards) {
+      if (Math.abs(x - haz.x) <= haz.halfW && Math.abs(z - haz.z) <= haz.halfD) {
+        if (haz.radarMultiplier < mult) mult = haz.radarMultiplier;
+      }
+    }
+    return mult;
   }
 
   public drainEvents(): GundamSimEvent[] {
@@ -467,17 +531,52 @@ export class GundamSim {
       else this.seenCampB = true;
 
       const facing = spawn.camp === 'camp_a' ? Math.PI * 0.5 : -Math.PI * 0.5;
-      for (const group of spawn.initialUnits) {
-        for (let i = 0; i < group.count; i += 1) {
-          const spread = (i - (group.count - 1) * 0.5) * 16;
+      if (this.openingMode === 'worker_hero_skirmish') {
+        const workerId = spawn.camp === 'camp_a' ? 'eff_ball' : 'zeon_zaku_i';
+        // 2 utility workers + 1 hero-upgraded industrial rig; capture or build to earn true MS!
+        for (let i = 0; i < 2; i += 1) {
           this.spawnUnit(
-            group.unitId,
+            workerId,
             spawn.camp,
-            spawn.basePos.x + group.offsetX,
-            spawn.basePos.z + group.offsetZ + spread,
+            spawn.basePos.x + (spawn.camp === 'camp_a' ? 28 : -28),
+            spawn.basePos.z + (i === 0 ? -24 : 24),
             facing,
           );
         }
+        const hero = this.spawnUnit(
+          workerId,
+          spawn.camp,
+          spawn.basePos.x + (spawn.camp === 'camp_a' ? 42 : -42),
+          spawn.basePos.z,
+          facing,
+        );
+        hero.isHeroStarter = true;
+        hero.maxHp = Math.round(hero.maxHp * HERO_WORKER_BOOST.hpMult);
+        hero.hp = hero.maxHp;
+        hero.maxShieldHp = Math.round(hero.maxShieldHp * HERO_WORKER_BOOST.shieldMult);
+        hero.shieldHp = hero.maxShieldHp;
+        hero.maxEn = Math.round(hero.maxEn * HERO_WORKER_BOOST.enMult);
+        hero.en = hero.maxEn;
+      } else {
+        for (const group of spawn.initialUnits) {
+          for (let i = 0; i < group.count; i += 1) {
+            const spread = (i - (group.count - 1) * 0.5) * 16;
+            this.spawnUnit(
+              group.unitId,
+              spawn.camp,
+              spawn.basePos.x + group.offsetX,
+              spawn.basePos.z + group.offsetZ + spread,
+              facing,
+            );
+          }
+        }
+      }
+    }
+    if (this.openingMode === 'worker_hero_skirmish') {
+      const neutralSuits = buildCapturableFrontlineSuits(this.scenario);
+      for (const s of neutralSuits) {
+        const snapped = this.snapToWalkablePos(s.x, s.z);
+        this.capturables.push({ ...s, x: snapped.x, z: snapped.z });
       }
     }
     this.recomputeSupply();
@@ -535,8 +634,21 @@ export class GundamSim {
       possessedByPlayer: false,
       weaponSlots: def.weapons.map(makeWeaponSlot),
       meleeSlot: def.meleeWeaponId ? makeWeaponSlot(def.meleeWeaponId) : null,
+      isHeroStarter: false,
+      kills: 0,
+      captures: 0,
+      veterancyRank: 'rookie',
       alive: true,
     };
+    const tMult = getTechMultipliers(this.tech[camp]);
+    if (tMult.hpMult > 1) {
+      entity.maxHp = Math.round(entity.maxHp * tMult.hpMult);
+      entity.hp = entity.maxHp;
+    }
+    if (tMult.enMult > 1) {
+      entity.maxEn = Math.round(entity.maxEn * tMult.enMult);
+      entity.en = entity.maxEn;
+    }
     this.units.push(entity);
     this.unitById.set(entity.id, entity);
     if (camp === 'camp_a') this.seenCampA = true;
@@ -601,6 +713,31 @@ export class GundamSim {
     return true;
   }
 
+  /** Stop movement cleanly and hold current position (clearing queued goals). */
+  public issueHoldOrder(unitId: number): boolean {
+    const u = this.unitById.get(unitId);
+    if (!u || !u.alive) return false;
+    u.orderKind = 'idle';
+    u.orderGoalX = u.x;
+    u.orderGoalZ = u.z;
+    u.orderTargetUnitId = null;
+    u.orderNodeId = null;
+    u.vx *= 0.2;
+    u.vz *= 0.2;
+    return true;
+  }
+
+  /** Update rally coordinates for a friendly production structure (clamped inside bounds). */
+  public setStructureRally(structureId: number, camp: GundamCamp, x: number, z: number): boolean {
+    const s = this.structures.find((st) => st.id === structureId && st.alive && st.camp === camp);
+    if (!s) return false;
+    const maxX = Math.max(10, this.scenario.halfWidthM - 12);
+    const maxZ = Math.max(10, this.scenario.halfDepthM - 12);
+    s.rallyX = Math.max(-maxX, Math.min(maxX, x));
+    s.rallyZ = Math.max(-maxZ, Math.min(maxZ, z));
+    return true;
+  }
+
   /** Eject a tiny EVA / Normal Suit pilot from a living non-pilot unit (GBO2 / Titanfall style). */
   public ejectPilot(unitId: number): GundamUnitEntity | null {
     const unit = this.unitById.get(unitId);
@@ -633,13 +770,63 @@ export class GundamSim {
     return pilot;
   }
 
-  /** Place a new RTS structure (checks funds, map bounds, and extractor node link). */
+  /** Return active Area-of-Control circles owned by `camp` (completed structures + captured Relays). */
+  public getCampInfluenceCircles(camp: GundamCamp): InfluenceCircle[] {
+    const out: InfluenceCircle[] = [];
+    for (let i = 0; i < this.structures.length; i += 1) {
+      const s = this.structures[i]!;
+      if (!s.alive || !s.built || s.camp !== camp) continue;
+      const radiusM = STRUCTURE_INFLUENCE_RADIUS_M[s.kind];
+      if (radiusM > 0) out.push({ x: s.x, z: s.z, radiusM, kind: s.kind });
+    }
+    for (let i = 0; i < this.relays.length; i += 1) {
+      const r = this.relays[i]!;
+      if (r.owner === camp) {
+        out.push({ x: r.x, z: r.z, radiusM: RELAY_INFLUENCE_RADIUS_M, kind: 'relay' });
+      }
+    }
+    return out;
+  }
+
+  public isInsideCampInfluence(camp: GundamCamp, x: number, z: number): boolean {
+    return isPointInsideInfluence(x, z, this.getCampInfluenceCircles(camp), 0);
+  }
+
+  /** Begin researching a classic Tech Armory upgrade tier for `camp`. */
+  public startTechResearch(camp: GundamCamp, branch: GundamTechBranch): boolean {
+    const tech = this.tech[camp];
+    if (tech.activeResearch) return false;
+    const hasArmory = this.structures.some(
+      (s) => s.alive && s.built && s.camp === camp && s.kind === 'tech_armory',
+    );
+    if (!hasArmory) return false;
+    const def = TECH_UPGRADE_DEFS[branch];
+    const currentLv = getTechBranchLevel(tech, branch);
+    if (currentLv >= def.maxLevel) return false;
+    const alloyCost = def.alloyCosts[currentLv] ?? 9999;
+    const fuelCost = def.fuelCosts[currentLv] ?? 9999;
+    const econ = this.economy[camp];
+    if (econ.alloy < alloyCost || econ.fuel < fuelCost) return false;
+
+    econ.alloy -= alloyCost;
+    econ.fuel -= fuelCost;
+    tech.activeResearch = {
+      branch,
+      targetLv: currentLv + 1,
+      progressSec: 0,
+      durationSec: def.researchSec[currentLv] ?? 18,
+    };
+    return true;
+  }
+
+  /** Place a new RTS structure (checks funds, map bounds, extractor node link, and optional Area of Control). */
   public placeStructure(
     camp: GundamCamp,
     kind: GundamStructureKind,
     x: number,
     z: number,
     nodeId?: string,
+    enforceInfluence = false,
   ): GundamStructureEntity | null {
     const def = GUNDAM_STRUCTURES[kind];
     const econ = this.economy[camp];
@@ -657,7 +844,8 @@ export class GundamSim {
     } else if (
       Math.abs(sx) + def.radiusM > this.scenario.halfWidthM ||
       Math.abs(sz) + def.radiusM > this.scenario.halfDepthM ||
-      !this.navGrid.isWorldWalkable(sx, sz)
+      !this.navGrid.isWorldWalkable(sx, sz) ||
+      (enforceInfluence && !this.isInsideCampInfluence(camp, sx, sz))
     ) {
       return null;
     }
@@ -764,9 +952,11 @@ export class GundamSim {
 
     this.rebuildSpatialGrid();
     this.stepStructures(dt);
+    this.stepTechResearch(dt);
     this.stepUnits(dt);
     this.stepProjectiles(dt);
     this.stepRelays(dt);
+    this.stepCapturables(dt);
     this.checkWinCondition();
   }
 
@@ -958,8 +1148,10 @@ export class GundamSim {
         u.en = Math.min(u.maxEn, u.en + def.enRegenPerSec * dt);
       }
 
-      // Heavy inertia acceleration scaled by mass + theater drag
-      const maxSpeed = u.boostActive ? def.boostSpeedMps : def.moveSpeedMps;
+      // Heavy inertia acceleration scaled by mass + theater drag + Tech Thrusters + hero boost
+      const tMult = getTechMultipliers(this.tech[u.camp]);
+      const heroSpd = u.isHeroStarter ? HERO_WORKER_BOOST.speedMult : 1.0;
+      const maxSpeed = (u.boostActive ? def.boostSpeedMps : def.moveSpeedMps) * tMult.speedMult * heroSpd;
       const massFactor = Math.max(0.45, Math.min(1.6, 60 / Math.max(10, def.massTons)));
       const accel = (u.boostActive ? 110 : 72) * (0.65 + 0.35 * massFactor);
 
@@ -1028,15 +1220,23 @@ export class GundamSim {
         u.grounded = false;
       }
 
-      // Active hazard corridor damage (e.g. Battle of Loum Solar Ray lane)
+      // Light ambient hazard corridor pressure (non-lethal; heroes keep >= 25% HP floor so map flair never wipes out a pilot)
       if (this.navGrid.isHazardAt(u.x, u.z)) {
+        const activeSweep = this.broadsidePhase === 'sweep';
         for (const haz of this.scenario.hazards) {
           if (
             haz.dpsWhenActive > 0 &&
+            (haz.kind !== 'solar_ray_corridor' || activeSweep) &&
             Math.abs(u.x - haz.x) <= haz.halfW &&
             Math.abs(u.z - haz.z) <= haz.halfD
           ) {
-            this.applyDamage(u, haz.dpsWhenActive * dt, 0, 0.5, null, null, false, true);
+            const safetyFloor = u.maxHp * (u.possessedByPlayer || u.isHeroStarter ? 0.25 : 0.1);
+            if (u.hp > safetyFloor) {
+              const tick = Math.min(haz.dpsWhenActive * dt, u.hp - safetyFloor);
+              if (tick > 0) {
+                this.applyDamage(u, tick, 0, 0.25, null, null, false, true);
+              }
+            }
           }
         }
       }
@@ -1247,7 +1447,9 @@ export class GundamSim {
     const startY = u.y + unitDef.heightM * unitDef.cockpitEyeRatio;
     const startZ = u.z + dirZ * muzzleDist;
 
-    this.projectiles.push({
+      const tMult = getTechMultipliers(this.tech[u.camp]);
+      const vetMult = getVeterancyBonusMult(u.veterancyRank ?? 'rookie');
+      this.projectiles.push({
       id: this.nextEntityId++,
       camp: u.camp,
       sourceUnitId: u.id,
@@ -1263,12 +1465,12 @@ export class GundamSim {
       vy: dirY * def.projectileSpeedMps,
       vz: dirZ * def.projectileSpeedMps,
       radiusM: def.projectileRadiusM,
-      damage: def.damage,
+      damage: def.damage * tMult.damageMult * vetMult,
       stagger: def.stagger,
       armorPen: def.armorPen,
       splashRadiusM: def.splashRadiusM,
       colorHex: def.colorHex,
-      ttlSec: def.rangeM / Math.max(10, def.projectileSpeedMps) + 0.15,
+      ttlSec: (def.rangeM * tMult.rangeMult) / Math.max(10, def.projectileSpeedMps) + 0.15,
       alive: true,
     });
 
@@ -1299,9 +1501,11 @@ export class GundamSim {
     const target = this.findNearestEnemy(u, def.rangeM + 6);
     if (!target) return true;
 
+    const tMult = getTechMultipliers(this.tech[u.camp]);
+    const vetMult = getVeterancyBonusMult(u.veterancyRank ?? 'rookie');
     const hitDmg = this.applyDamage(
       target,
-      def.damage,
+      def.damage * tMult.damageMult * vetMult,
       def.stagger,
       def.armorPen,
       u.id,
@@ -1411,6 +1615,35 @@ export class GundamSim {
           this.applySplashDamage(p, hitTarget.id);
         }
         p.alive = false;
+      } else {
+        // Check swept projectile hit against enemy structures so HQs/turrets/factories are destructible
+        for (let sIdx = 0; sIdx < this.structures.length; sIdx += 1) {
+          const s = this.structures[sIdx]!;
+          if (!s.alive || s.camp === p.camp) continue;
+          const sDef = GUNDAM_STRUCTURES[s.kind];
+          const t = sweptSegmentCircleT(
+            p.prevX,
+            p.prevZ,
+            p.x,
+            p.z,
+            s.x,
+            s.z,
+            sDef.radiusM + p.radiusM,
+          );
+          if (t < 0) continue;
+          const hitY = p.prevY + (p.y - p.prevY) * t;
+          if (hitY < s.y - p.radiusM - 3 || hitY > s.y + sDef.heightM + p.radiusM + 4) continue;
+          s.hp = Math.max(0, s.hp - p.damage);
+          if (s.hp <= 0) {
+            s.alive = false;
+            this.recomputeSupply();
+            if (p.camp === 'camp_a' || p.camp === 'camp_b') {
+              this.economy[p.camp].salvageEarned += Math.round(sDef.alloyCost * 0.35);
+            }
+          }
+          p.alive = false;
+          break;
+        }
       }
     }
 
@@ -1530,7 +1763,13 @@ export class GundamSim {
       }
     }
 
-    const finalDmg = computeMitigatedDamage(rawDamage, tDef.armor, armorPen, target.staggerTimer > 0);
+    const tMult = getTechMultipliers(this.tech[target.camp]);
+    const finalDmg = computeMitigatedDamage(
+      rawDamage,
+      tDef.armor + tMult.armorAdd,
+      armorPen,
+      target.staggerTimer > 0,
+    );
     target.hp = Math.max(0, target.hp - finalDmg);
     if (rawStagger > 0) {
       this.addStagger(target, rawStagger, attackerId);
@@ -1551,6 +1790,13 @@ export class GundamSim {
         killerEcon.kills += 1;
         killerEcon.salvageEarned += salvage;
         if (attackerWasPlayer) killerEcon.fpsHeroKills += 1;
+
+        if (attackerId !== null) {
+          const killer = this.unitById.get(attackerId);
+          if (killer && killer.alive) {
+            this.awardUnitVeterancy(killer, 1, 0);
+          }
+        }
       }
 
       this.recomputeSupply();
@@ -1611,6 +1857,119 @@ export class GundamSim {
       if (r.owner) {
         this.economy[r.owner].alloy += RELAY_ALLOY_PER_SEC * dt;
         this.economy[r.owner].fuel += RELAY_FUEL_PER_SEC * dt;
+      }
+    }
+  }
+
+  private awardUnitVeterancy(unit: GundamUnitEntity, addKills: number, addCaptures: number): void {
+    const prevRank = unit.veterancyRank ?? 'rookie';
+    unit.kills = (unit.kills ?? 0) + addKills;
+    unit.captures = (unit.captures ?? 0) + addCaptures;
+    const nextRank = resolveVeterancyRank(unit.kills, unit.captures);
+    if (nextRank !== prevRank) {
+      unit.veterancyRank = nextRank;
+      const ratio = getVeterancyBonusMult(nextRank) / getVeterancyBonusMult(prevRank);
+      unit.maxHp = Math.round(unit.maxHp * ratio);
+      unit.hp = Math.min(unit.maxHp, Math.round(unit.hp * ratio));
+      this.pushEvent({ kind: 'unit_promoted', unitId: unit.id, defId: unit.defId, rank: nextRank, camp: unit.camp });
+    }
+  }
+
+  private stepTechResearch(dt: number): void {
+    for (const camp of ['camp_a', 'camp_b'] as const) {
+      const tech = this.tech[camp];
+      const active = tech.activeResearch;
+      if (!active) continue;
+      const hasArmory = this.structures.some(
+        (s) => s.alive && s.built && s.camp === camp && s.kind === 'tech_armory',
+      );
+      if (!hasArmory) continue;
+      active.progressSec += dt;
+      if (active.progressSec >= active.durationSec) {
+        setTechBranchLevel(tech, active.branch, active.targetLv);
+        tech.activeResearch = null;
+        // Apply newly completed Armor / Thrusters boosts immediately to live camp units!
+        const tMult = getTechMultipliers(tech);
+        for (let i = 0; i < this.units.length; i += 1) {
+          const u = this.units[i]!;
+          if (!u.alive || u.camp !== camp) continue;
+          const def = GUNDAM_UNITS[u.defId]!;
+          const heroHp = u.isHeroStarter ? HERO_WORKER_BOOST.hpMult : 1.0;
+          const heroEn = u.isHeroStarter ? HERO_WORKER_BOOST.enMult : 1.0;
+          const vetMult = getVeterancyBonusMult(u.veterancyRank ?? 'rookie');
+          const nextMaxHp = Math.round(def.maxHp * tMult.hpMult * heroHp * vetMult);
+          if (nextMaxHp > u.maxHp) {
+            u.hp += nextMaxHp - u.maxHp;
+            u.maxHp = nextMaxHp;
+          }
+          const nextMaxEn = Math.round(def.maxEn * tMult.enMult * heroEn);
+          if (nextMaxEn > u.maxEn) {
+            u.en += nextMaxEn - u.maxEn;
+            u.maxEn = nextMaxEn;
+          }
+        }
+        this.pushEvent({ kind: 'upgrade_complete', camp, branch: active.branch, level: active.targetLv });
+      }
+    }
+  }
+
+  private stepCapturables(dt: number): void {
+    for (let sIdx = 0; sIdx < this.capturables.length; sIdx += 1) {
+      const cap = this.capturables[sIdx]!;
+      if (cap.captured) continue;
+      let aCount = 0;
+      let bCount = 0;
+      let firstCaptorA: GundamUnitEntity | null = null;
+      let firstCaptorB: GundamUnitEntity | null = null;
+      const n = this.spatialGrid.queryRadiusInto(
+        cap.x,
+        cap.z,
+        cap.captureRadiusM,
+        this.unitXs,
+        this.unitZs,
+        this.queryBuf,
+      );
+      for (let i = 0; i < n; i += 1) {
+        const u = this.units[this.queryBuf[i]!]!;
+        if (!u.alive) continue;
+        if (u.camp === 'camp_a') {
+          aCount += 1;
+          if (!firstCaptorA || u.isHeroStarter || u.possessedByPlayer) firstCaptorA = u;
+        } else {
+          bCount += 1;
+          if (!firstCaptorB || u.isHeroStarter || u.possessedByPlayer) firstCaptorB = u;
+        }
+      }
+      if (aCount > 0 && bCount === 0) {
+        const rate = 0.28 * getTechMultipliers(this.tech.camp_a).captureMult;
+        if (cap.capturingCamp === 'camp_a' || cap.capturingCamp === null) {
+          cap.capturingCamp = 'camp_a';
+          cap.captureProgress = Math.min(1, cap.captureProgress + rate * dt);
+        } else {
+          cap.captureProgress = Math.max(0, cap.captureProgress - rate * dt);
+          if (cap.captureProgress === 0) cap.capturingCamp = 'camp_a';
+        }
+        if (cap.captureProgress >= 1) {
+          cap.captured = true;
+          const unit = this.spawnUnit(cap.defId, 'camp_a', cap.x, cap.z, cap.yaw, cap.y);
+          if (firstCaptorA) this.awardUnitVeterancy(firstCaptorA, 0, 1);
+          this.pushEvent({ kind: 'suit_captured', capturableId: cap.id, unitId: unit.id, defId: cap.defId, camp: 'camp_a' });
+        }
+      } else if (bCount > 0 && aCount === 0) {
+        const rate = 0.28 * getTechMultipliers(this.tech.camp_b).captureMult;
+        if (cap.capturingCamp === 'camp_b' || cap.capturingCamp === null) {
+          cap.capturingCamp = 'camp_b';
+          cap.captureProgress = Math.min(1, cap.captureProgress + rate * dt);
+        } else {
+          cap.captureProgress = Math.max(0, cap.captureProgress - rate * dt);
+          if (cap.captureProgress === 0) cap.capturingCamp = 'camp_b';
+        }
+        if (cap.captureProgress >= 1) {
+          cap.captured = true;
+          const unit = this.spawnUnit(cap.defId, 'camp_b', cap.x, cap.z, cap.yaw, cap.y);
+          if (firstCaptorB) this.awardUnitVeterancy(firstCaptorB, 0, 1);
+          this.pushEvent({ kind: 'suit_captured', capturableId: cap.id, unitId: unit.id, defId: cap.defId, camp: 'camp_b' });
+        }
       }
     }
   }

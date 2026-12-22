@@ -30,7 +30,8 @@ export type ModeSpeedId =
   | 'draft_arena'
   | 'training_lab'
   | 'rhythm_boss'
-  | 'latent_drift';
+  | 'latent_drift'
+  | 'gundam_command';
 
 export type ModeSpeedSupport = 'live' | 'locked' | 'saved_phase2';
 

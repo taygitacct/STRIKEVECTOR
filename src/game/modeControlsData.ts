@@ -185,6 +185,23 @@ export const MODE_CONTROLS_GUIDES: Readonly<Record<ModeSpeedId, ModeControlsGuid
     gamepad: 'Stick glide · X strike · Y parry · B/RT dash · LB/RB temp · Start pause',
     tip: 'Dash through winding-up ghost branches for a BRANCH RIDE, or cross quadrants to morph constructs and break habits.',
   },
+  gundam_command: {
+    id: 'gundam_command',
+    title: 'Mobile Suit Command',
+    goal: 'Command your faction in live RTS skirmishes, capture derelict Mobile Suits, expand your Area of Control, and drop into Cockpit FPS or 3rd-Person at any time.',
+    keyboard: [
+      { action: 'Pan RTS / Move Unit', binding: 'WASD / Arrow Keys' },
+      { action: 'Select / Same-Type', binding: 'Drag Box · Double-Click Unit' },
+      { action: 'Smart Orders / Atk-Move', binding: 'Right-Click · Shift+A + Click' },
+      { action: 'Control Groups / Army', binding: 'Ctrl+1–4 · 1–4 (×2 center) · F1/F2' },
+      { action: 'Cockpit & Chase Dive', binding: 'Tab / V · F5 / Y' },
+      { action: 'Fire / Melee / Eject', binding: 'LMB Fire · F / J Melee · E Eject' },
+      { action: 'Cockpit Squad Orders', binding: 'Hold Q Wheel · 1–4 Hotkeys' },
+      { action: 'Pause / Dock / Cancel', binding: 'P pause · H dock · Esc cancel' },
+    ],
+    gamepad: 'Right stick steers cockpit/chase aim · Esc exits lock or cancels placement',
+    tip: 'Click alert pings or the bottom-left Radar to jump across the sector; right-click the Radar to issue formation moves.',
+  },
 };
 
 export function getModeControlsGuide(modeId: ModeSpeedId): ModeControlsGuide {

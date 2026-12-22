@@ -1,6 +1,6 @@
 # STRIKEVECTOR — Gundam Multiverse 3D RTS/FPS Hybrid Mode (`R&D Blueprint`)
 
-> **Status:** Research & Development Specification (**Pre-Production — No Code Written Yet**) · **Created:** `2026-12-21`  
+> **Status:** Active Implementation (**M0–M3 Verified**) · **Created:** `2026-12-21` · **Updated:** `2026-12-22`  
 > **Working Codename:** **Project G-COMMAND** *(Mobile Suit Command)*  
 > **Rendering Milestone:** First STRIKEVECTOR game mode built **solely on the 3D-HD engine (`Three.js` WebGL2)**, shipping with articulated placeholder/kitbash primitives first and supporting drop-in `.glb` part upgrades over time.
 
@@ -25,9 +25,9 @@
 | :--- | :--- | :--- |
 | **Natural Selection 2** | Pure top-down Commander bottlenecks ruin fun when one side plays passive chores; **resource nodes must be combat hotspots**. | Physical asteroid veins, solar relays, and colony reactors generate economy **only when held**, pulling FPS duels right onto strategic expansion points. |
 | **Executive Assault 2** | Decentralizing command lets players seamlessly shift between fleet CEO and individual ship/mech pilot. | Player is *both* Commander and Ace: drop into any MS or Battleship turret instantly (`V`) without abandoning the macro layer. |
-| **Battlezone (1998/Redux)** | Grounding strategy UI inside the cockpit keeps immersion intact instead of slapping a clunky mouse cursor over an FPS. | Cockpit includes a **diegetic minimap & quick-command radial** (Attack-Move, Defend Carrier, Rally Here, Retreat & Repair) so you can issue fleet orders *mid-firefight*. |
+| **Battlezone (1998/Redux)** | Grounding strategy UI inside the cockpit keeps immersion intact instead of slapping a clunky mouse cursor over an FPS. | Cockpit & RTS share a **diegetic `144×144` Tactical Radar minimap** (LMB pan, RMB formation move) plus a **Hold `Q` / `1–4` quick-command radial** *(Push Forward, Rally on Me, Hold Position, Focus Aim Target)* so you can issue fleet orders *mid-firefight*. |
 | **Silica** | Clean cognitive separation between FPS controls and overhead RTS camera prevents motion sickness and UI clutter. | **Distinct HUD layouts per camera mode** + a crisp `0.6s` orbital-dive/zoom transition so the player's brain always re-indexes position and facing. |
-| **StarCraft II** | Crisp macro cadence (`Workers → Supply → Production → Upgrades → Army`) creates addictive flow. | Streamlined **2-resource + Supply** macro loop with **shift-queued builds**, **one-key production cycling**, plus optional **Tactical Pause (`Space`) & `0.5×–2×` Speed** (via STRIKEVECTOR's `useGameClockControl` plan) so solo players never drown in APM stress. |
+| **StarCraft II** | Crisp macro cadence (`Workers → Supply → Production → Upgrades → Army`) creates addictive flow. | Streamlined **2-resource + Supply** macro loop with **shift-queued builds**, **one-key production cycling (`F1`/`F2`, `Ctrl+1–4`)**, plus **Tactical Pause (`P`)** *(planned `0.5×–2×` Speed via `useGameClockControl`)* so solo players never drown in APM stress. |
 
 ### 2.2 Heavy Mecha Feel & Cockpit Immersion (*Senjou no Kizuna*, *GBO2*, *Rise from the Ashes*, *Extreme Vs.*)
 * **Weight & Inertia (*GBO2*):** Mobile suits must feel like 18-meter, 60-ton war machines—not floaty human FPS skins. Add boost inertia, thruster landing lag under Earth gravity, directional braking plumes, and heavy footstep camera bob (toggled down when `reducedFlashing` / motion sensitivity is enabled).
@@ -119,11 +119,11 @@ The **"Story" playthrough progresses strictly in anime broadcast release order**
 ### 5.2 Seamless Camera & Control Modes
 | Mode | Hotkey | Controls & Role |
 | :--- | :---: | :--- |
-| **Tactical RTS View** | `Tab` / `V` *(exit)* | Classic tilted overhead orbit camera, box-select, right-click move/attack, hotkeyed production groups (`1–9`), build placement ghost. |
-| **Unit FPS Cockpit** | `V` *(enter selected)* | **True first-person panoramic cockpit** (`WASD` move/strafe, `Space` boost-ascend, `Shift` quick-dash, `LMB` main weapon, `RMB` shield/aim/sub-weapon, `F` melee combo, `Q/R` OP/EX skills, `1–3` funnel/weapon swap, `E` eject pilot, `C` radial fleet orders). |
-| **3rd-Person Action Cam** | `F5` / `Y` *(toggle)* | Optional **Grand Theft Auto / Gundam Breaker 4-style trailing chase camera** behind your possessed MS or Pilot—same snappy action controls, dynamic collision pull-in, and full visibility of your custom Gunpla build, wings, shields, and melee combos. |
-| **Battleship Bridge** | `V` *(on carrier)* | Broadside aiming, Mega-Particle Cannon charge, MS squad catapult launch (`1–4`), fleet-wide repair recall pulse. |
-| **Commander Pause / Speed** | `P` / `0.5×–2×` | Full `useGameClockControl` compliance so players can pause, queue builds, swap pilots, and admire space battles at cinematic slow-mo. |
+| **Tactical RTS View** | `Tab` / `V` *(exit)* | Classic tilted overhead orbit camera, box-select, double-click same-type, right-click smart orders, `Shift+A` Attack-Move, `Ctrl+1–4` groups, `F1`/`F2` worker/army, clickable Radar & alert jumps, influence-bound build placement ghost. |
+| **Unit FPS Cockpit** | `Tab` / `V` *(enter selected)* | **True first-person panoramic cockpit** (`WASD` move/strafe, `Space` boost-ascend, `Shift` quick-dash, `LMB` main weapon, `RMB` shield/aim/sub-weapon, `F`/`J` melee combo, `E` eject pilot, **Hold `Q` radial fleet orders + `1–4` hotkeys**). |
+| **3rd-Person Action Cam** | `F5` / `Y` *(toggle)* | Optional **Grand Theft Auto / Gundam Breaker 4-style trailing chase camera** behind your possessed MS or Pilot—same snappy action controls, dynamic collision pull-in, ADS zoom (`RMB`), and full visibility of your custom Gunpla build. |
+| **Battleship Bridge** | `Tab` / `V` *(on carrier)* | Broadside aiming, Mega-Particle Cannon charge, MS squad catapult launch (`M4+` full recall pulse). |
+| **Commander Pause / Speed** | `P` *(live)* · `0.5×–2×` *(planned)* | **Tactical Pause (`P`)** works live while panning/selecting/building/researching; `useGameClockControl` speed control queued for M3+. |
 
 ---
 
@@ -156,10 +156,12 @@ To run **150–300+ active MS/ships/projectiles** smoothly at 60 FPS in WebGL2 (
    ```text
    renderer.autoClear = false;
    1. renderer.clear();
-   2. renderer.render(sceneWorld, cameraWorld);   // near = 0.5, far = 2400 (zero Z-fighting!)
-   3. renderer.clearDepth();
-   4. renderer.render(sceneCockpit, cameraCockpit); // near = 0.01, far = 12 (zero wall clipping!)
-   5. Crisp DOM/Canvas2D panoramic HUD overlay (pointer-events: none; tabular-nums)
+   2. Hide possessed unit exterior hull during settled fps_cockpit (prevents chest-anchor clipping)
+   3. renderer.render(sceneWorld, cameraWorld);     // near = 0.5, far = 4500 (zero Z-fighting + full Loum Earth limb!)
+   4. Restore possessed unit exterior hull visibility immediately
+   5. renderer.clearDepth();
+   6. renderer.render(sceneCockpit, cameraCockpit); // near = 0.01, far = 12 (zero wall clipping!)
+   7. Crisp DOM/Canvas2D panoramic HUD overlay (pointer-events: none; tabular-nums)
    ```
 4. **O(1) Spatial Hash Grid + Flow Field Pathfinding:**
    * Partition the battlefield into fixed `10–16m` spatial cells for zero-lag targeting, projectile sweeps, and boid separation.
@@ -196,7 +198,7 @@ src/components/
 | :--- | :--- | :--- |
 | **M0 — Headless Sim Core** | Pure TS economy, 2-faction AI, spatial grid, flow field, unit stats, stagger/heat/EN math, save schema. | `npx tsx --test src/gundam/gundamSim.test.ts` passes deterministically (`100+` simulated units `< 4 ms/tick`). |
 | **M1 — 3D Sandbox & Cockpit FPS (`M1.1–M1.6`)** | Split in `docs/TODO.md` §11: (`M1.1`) socket rig contracts/PBR armor textures/`.glb` loader, (`M1.2`) *RX-78-2* & *GM* rigs, (`M1.3`) *Zaku II / Char's Zaku / Gouf* & carriers, (`M1.4`) pose kinematics & Two-Layer arenas, (`M1.5`) Dual-Camera zero-clip cockpit + `F5`/`Y` 3rd-person cam + RTS orbit, (`M1.6`) VFX/audio/Mode Dropdown sandbox. | Smooth 60 FPS switching between overhead orbit, FPS cockpit, and 3rd-person chase cam with crisp Gunpla-grade articulated rigs, shooting, melee, and hitstop. |
-| **M2 — RTS Macro Layer** | Box-select, Flow-Field move/attack orders, 2 resources, Extractors/Factory/Hangars/Shipyard, Build Queue, AI Opponent, diegetic cockpit radial orders. | Playable full skirmish from base startup → carrier launch → win/loss loop with seamless FPS drop-in at any moment. |
+| **M2 — RTS Macro Layer (`M2a–M2d`)** | (`M2a`) Area-of-Control influence rules, `worker_hero_skirmish` opening (upgraded *Ball*/*Zaku I* + capturable neutral MS), 4-branch Tech Armory upgrades & unit veterancy, 3D sync bridge; (`M2b`) box-select, `Ctrl+1–4`, Flow-Field orders & **Hold `Q` radial wheel + `1–4` hotkeys** in Cockpit/Chase; (`M2c`) influence-bound snap placement ghost, Alloy/Fuel/Supply HUD, queues & classic upgrade UI; (`M2d`) live AI opponent, Rival Ace, Tactical Pause (`P`), carrier launch & `S/A/B/C` end card. | Playable full skirmish from upgraded-worker start → MS capture/tech rush → carrier launch → win/loss loop with seamless FPS drop-in at any moment. |
 | **M3 — 3-Theater Scenario Pack** | *Side 7* (O'Neill Colony), *Battle of Loum* (Space/Asteroids), *Operation Odessa* (Earth Gravity) + Rival Ace Invasion + GET Gauge + Score Rank. | All 3 theaters feel physically distinct, honor `reducedFlashing`, and run cleanly across desktop & mobile. |
 | **M4 — Gundam Breaker Hangar & Fleet Meta** | 3D turntable assembly, 6 sockets + Builder Parts, Synthesis (Enhance/Inherit/Evolve), EX/OP Mastery, 6-slot Warship Crew, Dev Tree, Offline Dispatch. | Full *"Sortie → Salvage → Customize → Dispatch → Next Scenario"* hook loop working end-to-end. |
 | **M5 — Multiverse Expansion & `.glb` Upgrades** | Roll out Chapters 2–11 (**FC, AC, AW, CC, CE, AD, AG, RC, PD, AS**) in exact anime release order, add custom `.glb` kitbash imports validated via `check:models`, and keep the deterministic sim ready if optional direct-connect Co-Op/PvP is ever explored later. | All 11 timelines playable; optional perfected `.glb` parts swap in with zero errors; zero external multiplayer server dependency. |

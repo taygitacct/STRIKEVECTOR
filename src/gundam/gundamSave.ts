@@ -25,6 +25,16 @@ import type {
 export const GUNDAM_SAVE_STORAGE_KEY = 'strikevector_gundam_save_v1';
 export const GUNDAM_SAVE_SCHEMA_VERSION = 1;
 export const GUNPLA_PART_MAX_LEVEL = 50;
+export const GET_GAUGE_MAX = 100;
+export const GET_GAUGE_PER_HERO_KILL = 25;
+export const GET_GAUGE_VICTORY_BONUS = 20;
+
+/** Featured unlockable suit linked to each UC 1979 theater's GET Gauge. */
+export const SCENARIO_FEATURED_GET_UNIT: Readonly<Record<string, string>> = {
+  uc_side_7: 'zeon_char_zaku',
+  uc_battle_of_loum: 'eff_white_base',
+  uc_operation_odessa: 'zeon_gouf',
+};
 
 export type GundamScenarioRank = 'S' | 'A' | 'B' | 'C';
 
@@ -90,6 +100,7 @@ export interface GundamSaveDataV1 {
   totalFpsHeroKills: number;
   unlockedTimelines: GundamTimelineId[];
   unlockedUnits: string[];
+  getGauges: Record<string, number>;
   completedScenarios: Record<string, GundamScenarioRecord>;
   pilots: Record<string, GundamPilotRecord>;
   partsInventory: GundamPartInstance[];
@@ -113,6 +124,17 @@ export interface GundamScenarioSummaryInput {
   readonly fpsHeroKills: number;
   readonly salvageEarned: number;
   readonly pilotId?: string;
+  readonly featuredUnitId?: string;
+  readonly getPointsEarned?: number;
+}
+
+export interface GundamSortieRewardSummary {
+  readonly rank: GundamScenarioRank;
+  readonly featuredUnitId: string | null;
+  readonly getPrev: number;
+  readonly getNext: number;
+  readonly unlockedUnitNow: string | null;
+  readonly lootPart: GundamPartInstance | null;
 }
 
 export interface GundamPartStats {
@@ -303,6 +325,7 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
     totalFpsHeroKills: 0,
     unlockedTimelines: ['uc'],
     unlockedUnits: ['eff_ball', 'eff_core_fighter', 'eff_gm', 'eff_rx78_2', 'zeon_zaku_i', 'zeon_zaku_ii'],
+    getGauges: {},
     completedScenarios: {},
     pilots: {
       amuro_ray: {
@@ -370,6 +393,14 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
     }
   }
   if (unlockedUnits.length === 0) unlockedUnits.push(...fallback.unlockedUnits);
+
+  const getGauges: Record<string, number> = {};
+  if (obj.getGauges && typeof obj.getGauges === 'object') {
+    for (const [key, val] of Object.entries(obj.getGauges as Record<string, unknown>)) {
+      if (!VALID_UNIT_IDS.has(key)) continue;
+      getGauges[key] = Math.round(clampFinite(val, 0, 0, GET_GAUGE_MAX));
+    }
+  }
 
   const completedScenarios: Record<string, GundamScenarioRecord> = {};
   if (obj.completedScenarios && typeof obj.completedScenarios === 'object') {
@@ -528,6 +559,7 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
     totalFpsHeroKills: Math.round(clampFinite(obj.totalFpsHeroKills, 0, 0, 999_999_999)),
     unlockedTimelines,
     unlockedUnits,
+    getGauges,
     completedScenarios,
     pilots,
     partsInventory,
@@ -639,6 +671,123 @@ export function recordScenarioResult(
   }
 
   return rank;
+}
+
+/** Read current 0..100 GET Gauge progress for a suit (returns 100 if already unlocked). */
+export function getGetGaugeProgress(save: GundamSaveDataV1, unitId: string): number {
+  if (save.unlockedUnits.includes(unitId)) return GET_GAUGE_MAX;
+  return Math.max(0, Math.min(GET_GAUGE_MAX, Math.round(save.getGauges[unitId] ?? 0)));
+}
+
+/** Increment GET Gauge toward permanently unlocking `unitId` in `save.unlockedUnits`. */
+export function awardGetGauge(
+  save: GundamSaveDataV1,
+  unitId: string,
+  delta: number,
+): { prev: number; next: number; unlockedNow: boolean } {
+  if (!VALID_UNIT_IDS.has(unitId)) return { prev: 0, next: 0, unlockedNow: false };
+  const alreadyUnlocked = save.unlockedUnits.includes(unitId);
+  const prev = alreadyUnlocked ? GET_GAUGE_MAX : Math.max(0, Math.min(GET_GAUGE_MAX, Math.round(save.getGauges[unitId] ?? 0)));
+  if (alreadyUnlocked) {
+    save.getGauges[unitId] = GET_GAUGE_MAX;
+    return { prev, next: GET_GAUGE_MAX, unlockedNow: false };
+  }
+  const safeDelta = Math.max(0, Math.round(Number.isFinite(delta) ? delta : 0));
+  const next = Math.min(GET_GAUGE_MAX, prev + safeDelta);
+  save.getGauges[unitId] = next;
+  let unlockedNow = false;
+  if (next >= GET_GAUGE_MAX) {
+    save.unlockedUnits.push(unitId);
+    unlockedNow = true;
+  }
+  return { prev, next, unlockedNow };
+}
+
+/** Deterministic rarity-scaled modular Gunpla part drop for completed sorties. */
+export function rollSortieLootPart(
+  scenarioId: string,
+  rank: GundamScenarioRank,
+  victory: boolean,
+  seedMs: number,
+): GundamPartInstance | null {
+  if (!victory) return null;
+  const sourceUnitId = SCENARIO_FEATURED_GET_UNIT[scenarioId] ?? 'zeon_zaku_ii';
+  const unitDef = GUNDAM_UNITS[sourceUnitId] ?? GUNDAM_UNITS.zeon_zaku_ii!;
+  const bodySlots: readonly ('head' | 'torso' | 'left_arm' | 'right_arm' | 'legs' | 'backpack')[] = [
+    'head',
+    'torso',
+    'left_arm',
+    'right_arm',
+    'legs',
+    'backpack',
+  ];
+  const slot = bodySlots[Math.abs(Math.floor(seedMs)) % bodySlots.length]!;
+  const socketKeyMap: Record<
+    (typeof bodySlots)[number],
+    'head' | 'torso' | 'leftArm' | 'rightArm' | 'legs' | 'backpack'
+  > = {
+    head: 'head',
+    torso: 'torso',
+    left_arm: 'leftArm',
+    right_arm: 'rightArm',
+    legs: 'legs',
+    backpack: 'backpack',
+  };
+  const partId = unitDef.sockets[socketKeyMap[slot]] ?? `${sourceUnitId}_${slot}`;
+  const rarity: GundamPartRarity =
+    rank === 'S' ? 'epic' : rank === 'A' ? 'rare' : 'common';
+  const affixId: GundamPartAffix['id'] =
+    slot === 'legs' ? 'boost_speed_pct' : slot === 'backpack' ? 'en_pct' : slot === 'head' ? 'stagger_pct' : 'hp_pct';
+  const affixVal = rarity === 'epic' ? 7 : rarity === 'rare' ? 5 : 3;
+  return {
+    instanceId: `loot_${sourceUnitId}_${slot}_${Math.abs(Math.floor(seedMs))}`,
+    partId,
+    sourceUnitId: unitDef.id,
+    slot,
+    rarity,
+    level: rank === 'S' ? 3 : rank === 'A' ? 2 : 1,
+    xp: 0,
+    affixes: [{ id: affixId, value: affixVal }],
+    exSkillId: null,
+    customPaintHex: null,
+  };
+}
+
+/** Atomically record sortie outcome, pilot XP, GET Gauge delta, unlock, and loot drop. */
+export function applySortieRewards(
+  save: GundamSaveDataV1,
+  summary: GundamScenarioSummaryInput,
+  nowMs = Date.now(),
+): GundamSortieRewardSummary {
+  const rank = recordScenarioResult(save, summary, nowMs);
+  const featuredUnitId = summary.featuredUnitId ?? SCENARIO_FEATURED_GET_UNIT[summary.scenarioId] ?? null;
+  let getPrev = 0;
+  let getNext = 0;
+  let unlockedUnitNow: string | null = null;
+  if (featuredUnitId) {
+    const computedDelta =
+      summary.getPointsEarned ??
+      summary.fpsHeroKills * GET_GAUGE_PER_HERO_KILL + (summary.victory ? GET_GAUGE_VICTORY_BONUS : 10);
+    const res = awardGetGauge(save, featuredUnitId, computedDelta);
+    getPrev = res.prev;
+    getNext = res.next;
+    if (res.unlockedNow) unlockedUnitNow = featuredUnitId;
+  }
+
+  let lootPart: GundamPartInstance | null = null;
+  if (summary.victory && save.partsInventory.length < 180) {
+    lootPart = rollSortieLootPart(summary.scenarioId, rank, true, nowMs);
+    if (lootPart) save.partsInventory.push(lootPart);
+  }
+  save.updatedAtMs = nowMs;
+  return {
+    rank,
+    featuredUnitId,
+    getPrev,
+    getNext,
+    unlockedUnitNow,
+    lootPart,
+  };
 }
 
 /** Derive stat bonuses and Gunpla Power Score for a single modular part. */

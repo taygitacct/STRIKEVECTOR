@@ -140,6 +140,9 @@ const BongoBossShell = lazy(() =>
 const LatentDriftShell = lazy(() =>
   import('./components/LatentDriftShell').then((m) => ({ default: m.LatentDriftShell })),
 );
+const GundamCommandShell = lazy(() =>
+  import('./components/GundamCommandShell').then((m) => ({ default: m.GundamCommandShell })),
+);
 const VectorChessShell = lazy(() =>
   import('./components/VectorChessShell').then((m) => ({ default: m.VectorChessShell })),
 );
@@ -1102,6 +1105,7 @@ export default function App() {
   const [vectormonPvpActive, setVectormonPvpActive] = useState<boolean>(false);
   const [bongoBossActive, setBongoBossActive] = useState<boolean>(false);
   const [latentDriftActive, setLatentDriftActive] = useState<boolean>(false);
+  const [gundamCommandActive, setGundamCommandActive] = useState<boolean>(false);
   const [bongoWardrobeInitOpen, setBongoWardrobeInitOpen] = useState<boolean>(false);
   const [splashActive, setSplashActive] = useState<boolean>(() => {
     if (typeof window === 'undefined' || hasBootSplashCompleted()) return false;
@@ -1937,7 +1941,7 @@ export default function App() {
 
   // Mirror outer game state onto body.dataset.state when SideScrollShell/Vectormon/Rhythm/VectorChess/BossPlay/ArenaForge/VectorBrawl isn't overriding it
   useEffect(() => {
-    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive || latentDriftActive) return;
+    if (megaSonicActive || vectormonActive || rhythmActive || vectorChessActive || bossPlayActive || arenaForgeActive || vectorBrawlActive || coreSiegeActive || draftArenaActive || vectormonPvpActive || bongoBossActive || latentDriftActive || gundamCommandActive) return;
     if (gameState === 'TITLE_MENU') {
       document.body.dataset.state = menuTab === 'vampire_survivors' ? 'playing' : 'title';
     } else if (gameState === 'PAUSED') {
@@ -1947,7 +1951,7 @@ export default function App() {
     } else {
       document.body.dataset.state = 'playing';
     }
-  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive, latentDriftActive]);
+  }, [gameState, menuTab, megaSonicActive, vectormonActive, rhythmActive, vectorChessActive, bossPlayActive, arenaForgeActive, vectorBrawlActive, coreSiegeActive, draftArenaActive, vectormonPvpActive, bongoBossActive, latentDriftActive, gundamCommandActive]);
 
   useEffect(() => {
     if (gameState !== 'TITLE_MENU') return;
@@ -2505,6 +2509,7 @@ export default function App() {
     setVectormonPvpActive(false);
     setBongoBossActive(false);
     setLatentDriftActive(false);
+    setGundamCommandActive(false);
     setBongoWardrobeInitOpen(false);
   }, []);
 
@@ -2610,6 +2615,9 @@ export default function App() {
         } else if (seg.id === 'latent_drift') {
           setMenuTab('survival');
           setLatentDriftActive(true);
+        } else if (seg.id === 'gundam_command') {
+          setMenuTab('survival');
+          setGundamCommandActive(true);
         }
       }
     },
@@ -3876,6 +3884,29 @@ export default function App() {
           }}
         />
       )}
+      {/* Project G-COMMAND: Mobile Suit Command (3D-HD UC 1979 Sandbox) */}
+      {!shutdownComplete && gundamCommandActive && (
+        <GundamCommandShell
+          demoMode={demoActive}
+          audio={engineRef.current?.audio ?? null}
+          muted={records.muted}
+          masterVolume={records.masterVolume}
+          musicVolume={records.musicVolume}
+          sfxVolume={records.sfxVolume}
+          reducedFlashing={isReducedFlashing}
+          onToggleMute={handleToggleMute}
+          onChangeVolumes={handleChangeAudioVolumes}
+          onToggleReducedFlashing={handleToggleReducedFlashing}
+          onExitToMenu={() => {
+            if (demoActive) {
+              exitDemoMode();
+              return;
+            }
+            setGundamCommandActive(false);
+            engineRef.current?.clearBossThemePreview(menuTab);
+          }}
+        />
+      )}
       {/* Vectormon PvP Bridge (Hot-Seat 2P / AI / SVTM1 Import) */}
       {!shutdownComplete && vectormonPvpActive && (
         <VectormonPvpShell
@@ -3987,7 +4018,7 @@ export default function App() {
       )}
 
       {/* Title Screen — Nintendo Switch Home Shelf + Fullscreen Hero + Circular Icon Dock */}
-      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && !latentDriftActive && (() => {
+      {!shutdownComplete && gameState === 'TITLE_MENU' && menuTab !== 'vampire_survivors' && !megaSonicActive && !vectormonActive && !rhythmActive && !vectorChessActive && !bossPlayActive && !arenaForgeActive && !vectorBrawlActive && !coreSiegeActive && !draftArenaActive && !vectormonPvpActive && !bongoBossActive && !latentDriftActive && !gundamCommandActive && (() => {
         const allCatalogModes = getCatalogModes(IS_STATIC_ITCH);
         const focusedMode =
           getModeCatalogEntry(focusedModeId) ??
@@ -4056,6 +4087,10 @@ export default function App() {
               return;
             case 'latent_drift':
               setLatentDriftActive(true);
+              triggerModeIntro(mode.id);
+              return;
+            case 'gundam_command':
+              setGundamCommandActive(true);
               triggerModeIntro(mode.id);
               return;
             case 'vampire_survivors':

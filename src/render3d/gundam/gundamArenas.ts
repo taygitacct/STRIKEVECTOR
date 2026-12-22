@@ -651,6 +651,9 @@ export function buildGundamArena(
 
   // Hazard volumes (Minovsky clouds, Solar Ray corridor strips, Debris fields)
   const driftGroups: THREE.InstancedMesh[] = [];
+  const solarWarnMats: THREE.MeshBasicMaterial[] = [];
+  const solarSweepBeams: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; halfW: number }[] = [];
+  const dustMeshes: THREE.InstancedMesh[] = [];
   for (const hz of scenario.hazards) {
     const hg = new THREE.Group();
     hg.name = `hazard_${hz.id}`;
@@ -658,7 +661,7 @@ export function buildGundamArena(
     if (hz.kind === 'minovsky_fog') {
       const fogMat = trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#b894ff',
+          color: scenario.theaterId === 'earth_gravity' ? '#d4b483' : '#b894ff',
           transparent: true,
           opacity: 0.12,
           depthWrite: false,
@@ -672,19 +675,36 @@ export function buildGundamArena(
     } else if (hz.kind === 'solar_ray_corridor') {
       const warnMat = trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#ff526e',
+          color: '#f59e0b',
           transparent: true,
-          opacity: 0.16,
+          opacity: 0.1,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
+      solarWarnMats.push(warnMat);
       const strip = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(hz.halfW * 2, hz.halfD * 2)), warnMat);
       strip.rotation.x = -Math.PI * 0.5;
       strip.position.y = 0.25;
       hg.add(strip);
+
+      // Sweeping ambient non-lethal broadside flair cylinder
+      const beamMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#7dd3fc',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      const beam = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(5, 5, hz.halfW * 2, 12, 1, true)), beamMat);
+      beam.rotation.z = Math.PI * 0.5;
+      beam.position.y = 10;
+      hg.add(beam);
+      solarSweepBeams.push({ mesh: beam, mat: beamMat, halfW: hz.halfW });
     } else {
-      // Drifting debris shrapnel via single InstancedMesh draw call
+      // Drifting debris / hull-breach spark fragments via single InstancedMesh draw call
       const count = 28;
       const fragGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.9, 1.4));
       const inst = new THREE.InstancedMesh(fragGeo, obsSecondaryMat, count);
@@ -707,6 +727,40 @@ export function buildGundamArena(
       driftGroups.push(inst);
     }
     hazardGroup.add(hg);
+  }
+
+  // Operation Odessa ambient ochre steppe dust drift (single InstancedMesh)
+  if (scenario.theaterId === 'earth_gravity') {
+    const dustCount = 26;
+    const dustGeo = trackGeo(new THREE.PlaneGeometry(24, 10));
+    const dustMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#cbb289',
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const dustInst = new THREE.InstancedMesh(dustGeo, dustMat, dustCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < dustCount; i++) {
+      dummy.position.set(
+        (rand() - 0.5) * scenario.halfWidthM * 1.7,
+        3 + rand() * 14,
+        (rand() - 0.5) * scenario.halfDepthM * 1.7,
+      );
+      dummy.rotation.y = rand() * Math.PI;
+      const sc = 0.8 + rand() * 1.1;
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      dustInst.setMatrixAt(i, dummy.matrix);
+    }
+    dustInst.instanceMatrix.needsUpdate = true;
+    dustInst.computeBoundingSphere();
+    dustInst.name = 'odessa_steppe_dust';
+    tacticalLayer.add(dustInst);
+    dustMeshes.push(dustInst);
   }
 
   // ── 4. Layer 2: Astronomical Landmark Vista (Epic Gundam Scale!) ──────────
@@ -908,6 +962,24 @@ export function buildGundamArena(
     }
     for (let i = 0; i < driftGroups.length; i++) {
       driftGroups[i].rotation.y += safeDt * 0.04;
+    }
+    for (let i = 0; i < dustMeshes.length; i++) {
+      dustMeshes[i].position.x = Math.sin(elapsedSec * 0.08 + i) * 26;
+      dustMeshes[i].position.z = Math.cos(elapsedSec * 0.05 + i) * 10;
+    }
+    // Sync cyclic broadside warning lane glow (soft & calm under reducedFlashing)
+    const cycle = elapsedSec % 21;
+    const isTelegraph = cycle >= 14 && cycle < 18;
+    const isSweep = cycle >= 18;
+    for (let i = 0; i < solarWarnMats.length; i++) {
+      solarWarnMats[i]!.opacity = reducedFlashing
+        ? isSweep ? 0.14 : isTelegraph ? 0.1 : 0.05
+        : isSweep ? 0.22 : isTelegraph ? 0.12 + 0.06 * Math.sin(elapsedSec * 8) : 0.05;
+    }
+    for (let i = 0; i < solarSweepBeams.length; i++) {
+      const sb = solarSweepBeams[i]!;
+      sb.mat.opacity = isSweep ? (reducedFlashing ? 0.16 : 0.34) : 0;
+      sb.mesh.position.y = 9 + Math.sin(elapsedSec * 2.5) * 2;
     }
     // Dynamic Two-Layer Scale landmark approach (e.g. looming colony/Axis drop)
     loomLandmark.position.z = computeLandmarkLoomFactor(metrics, phaseProgress01);

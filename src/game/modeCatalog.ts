@@ -13,7 +13,8 @@ export type StandaloneArcadeModeId =
   | 'draft_arena'
   | 'vectormon_pvp'
   | 'bongo_boss'
-  | 'latent_drift';
+  | 'latent_drift'
+  | 'gundam_command';
 
 export type InlineSelectableModeId =
   | 'survival'
@@ -155,6 +156,8 @@ function pickModeIcon(id: string, group: ModeGroupId): ModeIconKey {
       return 'smile';
     case 'latent_drift':
       return 'waves';
+    case 'gundam_command':
+      return 'shield';
     default:
       return group === 'themed' ? 'layers' : 'sparkles';
   }
@@ -398,9 +401,22 @@ const ARCADE_MODE_ENTRIES: ModeCatalogEntry[] = [
     launchKind: 'standalone',
     hasCustomizeOptions: false,
   }),
+  buildEntry({
+    id: 'gundam_command',
+    group: 'arcade',
+    groupLabel: 'Arcade Mode',
+    title: 'Mobile Suit Command',
+    shortTitle: 'G-Command',
+    monogram: 'GC',
+    tagline: 'Pilot UC 1979 Mobile Suits across RTS, Cockpit FPS, and Chase views.',
+    meta: '3D-HD · Mecha RTS/FPS',
+    accentHex: '#38bdf8',
+    launchKind: 'standalone',
+    hasCustomizeOptions: false,
+  }),
 ];
 
-/** Canonical unified catalog covering all 40 playable modes (39 on static itch builds). */
+/** Canonical unified catalog covering all 41 playable modes (40 on static itch builds). */
 export const MODE_CATALOG: readonly ModeCatalogEntry[] = [
   ...CORE_MODE_ENTRIES,
   ...NON_STANDARD_ENTRIES.filter((m) => m.group === 'special'),

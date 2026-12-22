@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  applySortieRewards,
+  awardGetGauge,
   computePartStats,
   computeScenarioRank,
   createDefaultGundamSave,
+  GET_GAUGE_MAX,
+  getGetGaugeProgress,
   GUNDAM_SAVE_SCHEMA_VERSION,
   GUNDAM_SAVE_STORAGE_KEY,
   type GundamStorageLike,
@@ -138,6 +142,62 @@ test('Gunpla Part Synthesis merges matching-slot fodder, bumps rarity/level, and
   assert.ok(save.credits < startCredits);
   assert.equal(save.partsInventory.some((p) => p.instanceId === 'fodder_legs_epic'), false);
   assert.ok(computePartStats(target).powerScore > beforeStats.powerScore);
+});
+
+test('M3a GET Gauge migrates cleanly, unlocks suits at 100%, and grants sortie loot', () => {
+  const storage = createMemoryStorage();
+  // Legacy v1 save without getGauges must sanitize cleanly
+  storage.setItem(
+    GUNDAM_SAVE_STORAGE_KEY,
+    JSON.stringify({
+      schemaVersion: 1,
+      credits: 600,
+      unlockedTimelines: ['uc'],
+      unlockedUnits: ['eff_rx78_2'],
+    }),
+  );
+  const legacy = loadGundamSave(storage);
+  assert.deepEqual(legacy.getGauges, {});
+  assert.equal(getGetGaugeProgress(legacy, 'zeon_char_zaku'), 0);
+
+  // Incremental GET fill -> permanent unlock exactly once
+  const first = awardGetGauge(legacy, 'zeon_char_zaku', 60);
+  assert.equal(first.unlockedNow, false);
+  assert.equal(first.next, 60);
+  const second = awardGetGauge(legacy, 'zeon_char_zaku', 55);
+  assert.equal(second.unlockedNow, true);
+  assert.equal(second.next, GET_GAUGE_MAX);
+  assert.ok(legacy.unlockedUnits.includes('zeon_char_zaku'));
+  const third = awardGetGauge(legacy, 'zeon_char_zaku', 25);
+  assert.equal(third.unlockedNow, false);
+
+  // Atomic applySortieRewards drops loot & updates GET for Loum
+  const startParts = legacy.partsInventory.length;
+  const reward = applySortieRewards(
+    legacy,
+    {
+      scenarioId: 'uc_battle_of_loum',
+      victory: true,
+      elapsedSec: 210,
+      parTimeSec: 480,
+      colonyIntegrityPct: 100,
+      kills: 6,
+      fpsHeroKills: 2,
+      salvageEarned: 300,
+      pilotId: 'amuro_ray',
+    },
+    123456,
+  );
+  assert.equal(reward.rank, 'S');
+  assert.equal(reward.featuredUnitId, 'eff_white_base');
+  assert.ok(reward.getNext >= 70);
+  assert.ok(reward.lootPart);
+  assert.equal(reward.lootPart.rarity, 'epic');
+  assert.equal(legacy.partsInventory.length, startParts + 1);
+  saveGundamSave(legacy, storage);
+  const reloaded = loadGundamSave(storage);
+  assert.equal(reloaded.getGauges.eff_white_base, reward.getNext);
+  assert.ok(reloaded.unlockedUnits.includes('zeon_char_zaku'));
 });
 
 test('gundamSave.ts stays strictly headless (zero DOM/Three/React/Pixi imports)', () => {

@@ -12,18 +12,18 @@ import {
   stepModeGalleryPage,
 } from './modeCatalog.ts';
 
-test('MODE_CATALOG exposes all 40 unique modes with accurate group counts', () => {
-  assert.equal(MODE_CATALOG.length, 40);
+test('MODE_CATALOG exposes all 41 unique modes with accurate group counts', () => {
+  assert.equal(MODE_CATALOG.length, 41);
   const ids = new Set(MODE_CATALOG.map((m) => m.id));
   assert.equal(ids.size, MODE_CATALOG.length);
 
   const count = (group: string) => MODE_CATALOG.filter((m) => m.group === group).length;
   assert.equal(count('core'), 6);
   assert.equal(count('special'), 5);
-  assert.equal(count('arcade'), 10);
+  assert.equal(count('arcade'), 11);
   assert.equal(count('themed'), 19);
 
-  assert.equal(getCatalogModes(true).length, 39);
+  assert.equal(getCatalogModes(true).length, 40);
   assert.equal(getCatalogModes(true).some((m) => m.id === 'online'), false);
 });
 
@@ -38,6 +38,9 @@ test('every mode uses relative drop-in PNG slots and concise taglines', () => {
   assert.equal(getModeCatalogEntry('latent_drift')?.launchKind, 'standalone');
   assert.equal(getModeCatalogEntry('latent_drift')?.accentHex, '#818cf8');
   assert.equal(getModeCatalogEntry('latent_drift')?.icon, 'waves');
+  assert.equal(getModeCatalogEntry('gundam_command')?.launchKind, 'standalone');
+  assert.equal(getModeCatalogEntry('gundam_command')?.accentHex, '#38bdf8');
+  assert.equal(getModeCatalogEntry('gundam_command')?.icon, 'shield');
   assert.equal(getModeCatalogEntry('survival')?.hasCustomizeOptions, true);
   assert.equal(getModeCatalogEntry('nonexistent'), null);
 });
