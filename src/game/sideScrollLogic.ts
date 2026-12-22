@@ -33,6 +33,33 @@ export interface MegaSonicHeroSpec {
   flightMaxUpSpeed: number;
 }
 
+export const GENESIS_SCALE = 1.4;
+export const GENESIS_VIEWPORT_HEIGHT = 360;
+
+/**
+ * Canonical Sega Genesis Sonic Physics Guide constants converted to 1.4x world px
+ * (where our ~52-55 px hero matches classic ~39 px Sonic at 320x224, 60 FPS).
+ */
+export const GENESIS_PHYSICS = {
+  topSpeed: 504, // 6 px/f * 60 * 1.4
+  groundAccel: 236.25, // 0.046875 px/f^2 * 3600 * 1.4
+  groundFriction: 236.25, // passive coasting friction
+  groundDecel: 2520, // 0.5 px/f^2 * 3600 * 1.4 active skid braking
+  rollFriction: 118.125, // 0.0234375 px/f^2 * 3600 * 1.4 rolling momentum
+  airAccel: 472.5, // 0.09375 px/f^2 * 3600 * 1.4
+  gravity: 1102.5, // 0.21875 px/f^2 * 3600 * 1.4
+  jumpVelocity: 546, // 6.5 px/f * 60 * 1.4
+  jumpReleaseCutoff: -336, // -4.0 px/f * 60 * 1.4 variable short-hop cap
+  airDragFactor: 0.96875, // per 60Hz tick while rising at high speed
+  airDragMinSpeed: 10.5 * 60 * 1.4, // threshold above which air drag applies
+  maxFallSpeed: 1344, // 16 px/f * 60 * 1.4
+  hardSpeedCap: 1344, // 16 px/f * 60 * 1.4
+  spinDashBaseSpeed: 672, // 8 px/f * 60 * 1.4
+  spinDashMaxSpeed: 1008, // 12 px/f * 60 * 1.4
+  camLookAheadMax: 90, // 64 Genesis px * 1.4
+  camMaxScrollPerSec: 1344, // 16 Genesis px/f * 60 * 1.4
+} as const;
+
 export const MEGA_SONIC_HEROES: Record<MegaSonicHeroId, MegaSonicHeroSpec> = {
   mega: {
     id: 'mega',
@@ -46,11 +73,11 @@ export const MEGA_SONIC_HEROES: Record<MegaSonicHeroId, MegaSonicHeroSpec> = {
     accentColor: '#facc15',
     visorColor: '#fef08a',
     baseHp: 120,
-    moveSpeed: 325,
-    jumpVelocity: 625,
-    flightMaxFuel: 1.65,
-    flightLiftAccel: 1480,
-    flightMaxUpSpeed: -245,
+    moveSpeed: 392,
+    jumpVelocity: GENESIS_PHYSICS.jumpVelocity,
+    flightMaxFuel: 1.55,
+    flightLiftAccel: 1320,
+    flightMaxUpSpeed: -225,
   },
   sonic: {
     id: 'sonic',
@@ -64,11 +91,11 @@ export const MEGA_SONIC_HEROES: Record<MegaSonicHeroId, MegaSonicHeroSpec> = {
     accentColor: '#ef4444',
     visorColor: '#4ade80',
     baseHp: 110,
-    moveSpeed: 415,
-    jumpVelocity: 665,
-    flightMaxFuel: 1.5,
-    flightLiftAccel: 1520,
-    flightMaxUpSpeed: -255,
+    moveSpeed: GENESIS_PHYSICS.topSpeed,
+    jumpVelocity: GENESIS_PHYSICS.jumpVelocity,
+    flightMaxFuel: 1.45,
+    flightLiftAccel: 1380,
+    flightMaxUpSpeed: -235,
   },
 };
 
@@ -724,6 +751,7 @@ export interface JumpFlightInput {
   flightLiftAccel: number;
   flightMaxUpSpeed: number;
   gravity: number;
+  jumpReleaseCutoff?: number;
   dt: number;
 }
 
@@ -735,9 +763,105 @@ export interface JumpFlightOutput {
   didJump: boolean;
 }
 
+export interface GenesisGroundVelocityInput {
+  vx: number;
+  vy: number;
+  moveX: number;
+  grounded: boolean;
+  rolling: boolean;
+  maxSpeed: number;
+  isSonic: boolean;
+  dt: number;
+}
+
+export interface GenesisGroundVelocityOutput {
+  vx: number;
+  skidding: boolean;
+}
+
+/**
+ * Pure 60Hz-normalized Sega Genesis horizontal momentum solver.
+ * - Sonic: smooth 236 px/s^2 ramp-up & coasting, 2520 px/s^2 skid braking,
+ *   118 px/s^2 rolling momentum, and 0.96875 rising air drag above threshold.
+ * - Mega Striker: tighter shoot-and-stop responsiveness using the same arc scale.
+ */
+export function stepGenesisGroundVelocity(
+  input: GenesisGroundVelocityInput,
+): GenesisGroundVelocityOutput {
+  let vx = input.vx;
+  const { vy, moveX, grounded, rolling, maxSpeed, isSonic, dt } = input;
+  let skidding = false;
+
+  const accel = grounded
+    ? isSonic
+      ? GENESIS_PHYSICS.groundAccel
+      : 1450
+    : isSonic
+      ? GENESIS_PHYSICS.airAccel
+      : 1180;
+  const friction = grounded
+    ? rolling
+      ? GENESIS_PHYSICS.rollFriction
+      : isSonic
+        ? GENESIS_PHYSICS.groundFriction
+        : 1650
+    : isSonic
+      ? 0
+      : 420;
+  const decel = isSonic ? GENESIS_PHYSICS.groundDecel : 2200;
+
+  if (moveX !== 0) {
+    const dir = Math.sign(moveX);
+    if (grounded && vx !== 0 && Math.sign(vx) !== dir) {
+      // Active opposite-direction skid braking!
+      skidding = isSonic && Math.abs(vx) > maxSpeed * 0.25;
+      vx += dir * decel * dt;
+      if (Math.sign(vx) === dir && rolling) {
+        vx = dir * Math.min(Math.abs(vx), maxSpeed);
+      }
+    } else if (!rolling) {
+      const cap = Math.max(maxSpeed, Math.abs(vx));
+      vx += dir * accel * dt;
+      // Only accelerate up to normal topSpeed; preserve bonus speed from springs/boosts/spin-dash
+      if (Math.abs(vx) > maxSpeed && Math.abs(input.vx) <= maxSpeed) {
+        vx = dir * maxSpeed;
+      } else if (Math.abs(vx) > cap) {
+        vx = dir * cap;
+      }
+    } else {
+      // Gentle rolling deceleration even while holding forward
+      if (Math.abs(vx) <= friction * dt) vx = 0;
+      else vx -= Math.sign(vx) * friction * dt;
+    }
+  } else if (friction > 0) {
+    if (Math.abs(vx) <= friction * dt) {
+      vx = 0;
+    } else {
+      vx -= Math.sign(vx) * friction * dt;
+    }
+  }
+
+  // Classic Genesis rising air drag (dampens extreme upward-jump horizontal bursts)
+  if (
+    !grounded &&
+    vy < 0 &&
+    Math.abs(vx) > GENESIS_PHYSICS.airDragMinSpeed
+  ) {
+    vx *= Math.pow(GENESIS_PHYSICS.airDragFactor, dt * 60);
+  }
+
+  // Global hard safety speed cap (16 Genesis px/f)
+  if (Math.abs(vx) > GENESIS_PHYSICS.hardSpeedCap) {
+    vx = Math.sign(vx) * GENESIS_PHYSICS.hardSpeedCap;
+  }
+
+  return { vx, skidding };
+}
+
 /**
  * Side-scroller Jump + Hold-Jump Short Flight/Hover controller.
  * - Initial jump launches off ground or during coyote grace window.
+ * - Releasing jump early applies Genesis variable short-hop velocity cutoff.
  * - Holding Jump while airborne after ascent slows or reverses downward velocity
  *   up to flightLiftAccel until flightFuel runs dry; landing recharges fuel rapidly.
  */
@@ -752,6 +876,7 @@ export function stepJumpAndFlight(input: JumpFlightInput): JumpFlightOutput {
     flightLiftAccel,
     flightMaxUpSpeed,
     gravity,
+    jumpReleaseCutoff,
     dt,
   } = input;
 
@@ -769,13 +894,16 @@ export function stepJumpAndFlight(input: JumpFlightInput): JumpFlightOutput {
     vy = -Math.abs(jumpVelocity);
     coyoteTimer = 0;
     didJump = true;
+  } else if (!grounded && !jumpHeld && jumpReleaseCutoff !== undefined && vy < jumpReleaseCutoff) {
+    // Classic Genesis variable jump height cutoff on early release
+    vy = jumpReleaseCutoff;
   } else if (!grounded && jumpHeld && flightFuel > 0.01 && vy > -150) {
     // Engage Hold-Jump short flight / hover!
     isFlying = true;
     flightFuel = Math.max(0, flightFuel - dt);
     vy = Math.max(flightMaxUpSpeed, vy - flightLiftAccel * dt);
   } else {
-    vy = Math.min(920, vy + gravity * dt);
+    vy = Math.min(GENESIS_PHYSICS.maxFallSpeed, vy + gravity * dt);
   }
 
   return {
@@ -883,6 +1011,38 @@ export interface BossArenaCameraResult {
 }
 
 /**
+ * Computes Genesis-proportioned run-mode world scale (~360px virtual height
+ * so our ~55px hero fills ~15-17% of screen height, matching 320x224 Genesis Sonic).
+ */
+export function computeRunCameraScale(canvasHeight: number): number {
+  return Math.max(1.15, Math.min(2.4, canvasHeight / GENESIS_VIEWPORT_HEIGHT));
+}
+
+/**
+ * Computes the world-space Y coordinate at the top edge of the viewport so the
+ * ground sits comfortably near the lower ~78% of the screen and rises gently on
+ * high jumps, springs, or elevated platform routes.
+ */
+export function computeCameraTopY(params: {
+  floorY: number;
+  viewH: number;
+  playerY: number;
+  bossGateLocked: boolean;
+}): number {
+  const { floorY, viewH, playerY, bossGateLocked } = params;
+  const maxCamY = floorY + 78 - viewH;
+  const minCamY = Math.min(maxCamY, -80);
+  if (bossGateLocked) {
+    return Math.max(minCamY, Math.min(maxCamY, floorY + 56 - viewH));
+  }
+  const desired = Math.min(
+    floorY + 74 - viewH,
+    playerY - viewH * 0.54,
+  );
+  return Math.max(minCamY, Math.min(maxCamY, desired));
+}
+
+/**
  * Computes centered Boss Arena camera coordinates and scale so that BOTH
  * far-left and far-right arena borders and the boss spawn stay visibly framed.
  */
@@ -893,7 +1053,7 @@ export function computeBossArenaCamera(params: {
   arenaRight: number;
 }): BossArenaCameraResult {
   const { canvasWidth, canvasHeight, arenaLeft, arenaRight } = params;
-  const baseScale = Math.max(0.8, Math.min(1.25, canvasHeight / 680));
+  const baseScale = computeRunCameraScale(canvasHeight);
   const arenaWidth = Math.max(320, arenaRight - arenaLeft);
   const fitScale = canvasWidth / (arenaWidth + 72);
   const worldScale = Math.max(0.42, Math.min(baseScale, fitScale));

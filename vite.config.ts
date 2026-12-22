@@ -40,6 +40,7 @@ export default defineConfig(() => {
         'pixi-filters',
         'three',
         'three/addons/environments/RoomEnvironment.js',
+        'three/addons/lights/RectAreaLightUniformsLib.js',
         'three/addons/loaders/GLTFLoader.js',
         'three/addons/postprocessing/EffectComposer.js',
         'three/addons/postprocessing/OutputPass.js',

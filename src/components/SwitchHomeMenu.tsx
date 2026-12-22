@@ -238,21 +238,26 @@ export function SwitchHomeMenu({
 
   const focusedModeIdRef = useRef(focusedMode.id);
   focusedModeIdRef.current = focusedMode.id;
-  const launchTimerRef = useRef<number | null>(null);
+  const launchTimersRef = useRef<number[]>([]);
   const launchingRef = useRef(false);
   const [launchAnim, setLaunchAnim] = useState<{
     mode: ModeCatalogEntry;
     rect: { top: number; left: number; width: number; height: number };
     expanded: boolean;
+    fadingOut: boolean;
     heroFailed: boolean;
   } | null>(null);
 
+  const clearLaunchTimers = () => {
+    for (const id of launchTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    launchTimersRef.current = [];
+  };
+
   useEffect(() => {
     return () => {
-      if (launchTimerRef.current !== null) {
-        window.clearTimeout(launchTimerRef.current);
-        launchTimerRef.current = null;
-      }
+      clearLaunchTimers();
       launchingRef.current = false;
     };
   }, []);
@@ -278,6 +283,7 @@ export function SwitchHomeMenu({
     const heroFailed = !heroImg || !heroImg.complete || heroImg.naturalWidth === 0;
 
     launchingRef.current = true;
+    clearLaunchTimers();
     setLaunchAnim({
       mode,
       rect: {
@@ -287,6 +293,7 @@ export function SwitchHomeMenu({
         height: rect.height,
       },
       expanded: false,
+      fadingOut: false,
       heroFailed,
     });
 
@@ -296,12 +303,25 @@ export function SwitchHomeMenu({
       });
     });
 
-    launchTimerRef.current = window.setTimeout(() => {
-      launchTimerRef.current = null;
-      launchingRef.current = false;
-      setLaunchAnim(null);
-      onLaunchMode(mode);
-    }, 390);
+    // Mount the mode intro & 3D scene behind the fullscreen preview image once zoomed in.
+    launchTimersRef.current.push(
+      window.setTimeout(() => {
+        onLaunchMode(mode);
+      }, 440),
+    );
+    // Hold the preview image comfortably so the handoff never feels like a glitch, then dissolve.
+    launchTimersRef.current.push(
+      window.setTimeout(() => {
+        setLaunchAnim((prev) => (prev ? { ...prev, fadingOut: true } : null));
+      }, 1080),
+    );
+    launchTimersRef.current.push(
+      window.setTimeout(() => {
+        clearLaunchTimers();
+        launchingRef.current = false;
+        setLaunchAnim(null);
+      }, 1480),
+    );
   };
 
   // Sync the hero showcase immediately when gamepad navigation moves across Quick Launch tiles.
@@ -760,6 +780,7 @@ export function SwitchHomeMenu({
                   borderStyle: 'solid',
                   borderColor: 'transparent',
                   boxShadow: 'none',
+                  opacity: launchAnim.fadingOut ? 0 : 1,
                 }
               : {
                   top: `${launchAnim.rect.top}px`,
@@ -773,6 +794,7 @@ export function SwitchHomeMenu({
                   boxShadow: isSouthParkActive
                     ? '0 20px 36px -14px rgba(0,0,0,0.85)'
                     : `0 24px 52px -12px rgba(0,0,0,0.88), 0 0 36px -4px ${launchAnim.mode.accentHex}66`,
+                  opacity: 1,
                 }
           }
         >

@@ -4,11 +4,14 @@ import { BOSS_CATALOG } from './bossCatalog.ts';
 import {
   buildMegaSonicStages,
   computeBossArenaCamera,
+  computeCameraTopY,
   computeRingShieldBonus,
+  computeRunCameraScale,
   computeStageClearBonus,
   consumeRingShieldHit,
   formatSpeedrunTime,
   generateStageLayout,
+  GENESIS_PHYSICS,
   getMegaSonicTransform,
   getWeaponUpgradeSpec,
   GHOST_STORAGE_KEY,
@@ -20,6 +23,7 @@ import {
   rollMegaSonicDrops,
   saveStageGhostIfFaster,
   stepDropMagnet,
+  stepGenesisGroundVelocity,
   stepJumpAndFlight,
   type GhostKeyframe,
 } from './sideScrollLogic.ts';
@@ -317,5 +321,107 @@ describe('Mega & Sonic Boss Rush Side-Scrolling Logic', () => {
       if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
       else delete (globalThis as { localStorage?: unknown }).localStorage;
     }
+  });
+
+  it('matches Sega Genesis Sonic momentum, skid braking, rolling coast, and rising air drag', () => {
+    const dt = 1 / 60;
+    // Smooth acceleration buildup from standstill (~2.13s to 504 px/s)
+    let vx = 0;
+    for (let i = 0; i < 60; i++) {
+      vx = stepGenesisGroundVelocity({
+        vx,
+        vy: 0,
+        moveX: 1,
+        grounded: true,
+        rolling: false,
+        maxSpeed: GENESIS_PHYSICS.topSpeed,
+        isSonic: true,
+        dt,
+      }).vx;
+    }
+    assert.ok(vx > 220 && vx < 260, `expected ~236 px/s after 1s, got ${vx}`);
+
+    // Passive coasting preserves momentum gently
+    const coast = stepGenesisGroundVelocity({
+      vx: 400,
+      vy: 0,
+      moveX: 0,
+      grounded: true,
+      rolling: false,
+      maxSpeed: GENESIS_PHYSICS.topSpeed,
+      isSonic: true,
+      dt,
+    });
+    assert.ok(coast.vx > 390 && coast.vx < 400);
+
+    // Opposite-direction input triggers skid braking
+    const skid = stepGenesisGroundVelocity({
+      vx: 400,
+      vy: 0,
+      moveX: -1,
+      grounded: true,
+      rolling: false,
+      maxSpeed: GENESIS_PHYSICS.topSpeed,
+      isSonic: true,
+      dt,
+    });
+    assert.equal(skid.skidding, true);
+    assert.ok(skid.vx < 370);
+
+    // Rolling coasts at half normal friction
+    const roll = stepGenesisGroundVelocity({
+      vx: 700,
+      vy: 0,
+      moveX: 0,
+      grounded: true,
+      rolling: true,
+      maxSpeed: GENESIS_PHYSICS.topSpeed,
+      isSonic: true,
+      dt,
+    });
+    assert.ok(700 - roll.vx < (400 - coast.vx) * 0.6);
+
+    // Rising high-speed jump triggers 0.96875 air drag
+    const drag = stepGenesisGroundVelocity({
+      vx: 1000,
+      vy: -200,
+      moveX: 0,
+      grounded: false,
+      rolling: false,
+      maxSpeed: GENESIS_PHYSICS.topSpeed,
+      isSonic: true,
+      dt,
+    });
+    assert.ok(drag.vx < 1000 && Math.abs(drag.vx - 1000 * GENESIS_PHYSICS.airDragFactor) < 0.01);
+  });
+
+  it('applies Genesis variable short-hop jump release cutoff', () => {
+    const hero = MEGA_SONIC_HEROES.sonic;
+    const cut = stepJumpAndFlight({
+      grounded: false,
+      vy: -520,
+      jumpHeld: false,
+      jumpJustPressed: false,
+      coyoteTimer: 0,
+      flightFuel: hero.flightMaxFuel,
+      maxFlightFuel: hero.flightMaxFuel,
+      jumpVelocity: hero.jumpVelocity,
+      flightLiftAccel: hero.flightLiftAccel,
+      flightMaxUpSpeed: hero.flightMaxUpSpeed,
+      gravity: GENESIS_PHYSICS.gravity,
+      jumpReleaseCutoff: GENESIS_PHYSICS.jumpReleaseCutoff,
+      dt: 1 / 60,
+    });
+    assert.equal(cut.vy, GENESIS_PHYSICS.jumpReleaseCutoff);
+  });
+
+  it('scales run camera to Genesis viewport proportions and tracks vertically on high jumps', () => {
+    const scale720 = computeRunCameraScale(720);
+    assert.equal(scale720, 2.0);
+    const viewH = 720 / scale720; // 360px
+    const groundCamY = computeCameraTopY({ floorY: 560, viewH, playerY: 560, bossGateLocked: false });
+    const highCamY = computeCameraTopY({ floorY: 560, viewH, playerY: 280, bossGateLocked: false });
+    assert.ok(560 - groundCamY > viewH * 0.7 && 560 - groundCamY < viewH * 0.85, 'ground sits near lower ~78%');
+    assert.ok(highCamY < groundCamY, 'camera rises smoothly when climbing high routes');
   });
 });

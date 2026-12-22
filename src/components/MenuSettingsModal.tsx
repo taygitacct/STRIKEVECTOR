@@ -22,6 +22,11 @@ import {
   deriveAmbientBaseColor,
   deriveSecondaryAccent,
 } from '../game/menuColorSystem';
+import {
+  MODE_INTRO_PREF_DESCRIPTIONS,
+  MODE_INTRO_PREF_LABELS,
+  type ModeIntroPreference,
+} from '../game/modeIntroLogic';
 import { SaveBackupHub } from './SaveBackupHub';
 import { VolumeControlButton, type AudioVolumesPatch } from './VolumeControlButton';
 
@@ -32,6 +37,7 @@ interface MenuSettingsModalProps {
   isReducedFlashing: boolean;
   graphicsQuality: GraphicsQualityId;
   renderEdition: RenderEditionId;
+  modeIntroPreference: ModeIntroPreference;
   isSouthParkActive: boolean;
   displaySettings: DisplaySettings;
   mmtmSettings: MmtmSettings;
@@ -45,6 +51,7 @@ interface MenuSettingsModalProps {
   onToggleReducedFlashing: () => void;
   onCycleGraphicsQuality: () => void;
   onToggleRenderEdition: () => void;
+  onCycleModeIntroPreference: () => void;
   onOpenDisplayModal: () => void;
   onOpenThemeModal: () => void;
   onToggleMmtm: () => void;
@@ -155,6 +162,7 @@ export function MenuSettingsModal({
   isReducedFlashing,
   graphicsQuality,
   renderEdition,
+  modeIntroPreference,
   isSouthParkActive,
   displaySettings,
   mmtmSettings,
@@ -168,6 +176,7 @@ export function MenuSettingsModal({
   onToggleReducedFlashing,
   onCycleGraphicsQuality,
   onToggleRenderEdition,
+  onCycleModeIntroPreference,
   onOpenDisplayModal,
   onOpenThemeModal,
   onToggleMmtm,
@@ -350,6 +359,15 @@ export function MenuSettingsModal({
                     accentTone="amber"
                     onClick={onToggleReducedFlashing}
                     icon={<EyeOff className="h-5 w-5" />}
+                  />
+                  <SettingsRowButton
+                    title="Mode Intros"
+                    description={MODE_INTRO_PREF_DESCRIPTIONS[modeIntroPreference]}
+                    valueLabel={MODE_INTRO_PREF_LABELS[modeIntroPreference]}
+                    active={modeIntroPreference !== 'off'}
+                    accentTone="sky"
+                    onClick={onCycleModeIntroPreference}
+                    icon={<Monitor className="h-5 w-5" />}
                   />
                   <SettingsRowButton
                     title="Menu Color Theme"

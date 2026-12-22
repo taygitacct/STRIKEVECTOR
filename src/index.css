@@ -336,14 +336,15 @@
 
 .sv-launch-portal {
   transition:
-    top 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    left 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 260ms ease-out,
-    box-shadow 260ms ease-out;
-  will-change: top, left, width, height, border-radius;
+    top 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms ease-out,
+    box-shadow 280ms ease-out,
+    opacity 380ms ease-out;
+  will-change: top, left, width, height, border-radius, opacity;
 }
 
 .sv-panel-enter {

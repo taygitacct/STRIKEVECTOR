@@ -7,6 +7,7 @@ import {
   type MusicVoiceProfile,
 } from './musicTracks';
 import { midiToHz } from './musicArrangements';
+import type { ModeIntroAudioProfile } from './modeIntroLogic';
 import {
   VOICE_BLIP_SPECS,
   getStemMix,
@@ -2312,6 +2313,151 @@ export class AudioEngine {
       osc.start(start);
       osc.stop(start + note.dur + 0.03);
     }
+  }
+
+  /**
+   * Plays a short mode-matched procedural launch sting routed through `sfxBus`
+   * so Master, SFX, and Mute govern it automatically. Returns stop/pause/resume controls.
+   */
+  public playModeIntroSting(
+    profile: ModeIntroAudioProfile,
+    durationSec: number,
+  ): { stop: () => void; pause: () => void; resume: () => void } {
+    this.unlock();
+    const noop = { stop: () => undefined, pause: () => undefined, resume: () => undefined };
+    if (this.muted || !this.ctx || !this.master) return noop;
+    const ctx = this.ctx;
+    const dest = this.sfxBus ?? this.master;
+    const now = ctx.currentTime;
+    const scale = Math.max(0.55, Math.min(1.2, durationSec / 3.0));
+
+    const stingGain = ctx.createGain();
+    stingGain.gain.setValueAtTime(1.0, now);
+    stingGain.connect(dest);
+
+    const oscs: OscillatorNode[] = [];
+    let stopped = false;
+
+    const addTone = (
+      tOffset: number,
+      freq: number,
+      dur: number,
+      type: OscillatorType,
+      gain: number,
+      endFreq?: number,
+    ) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      const start = now + tOffset;
+      osc.frequency.setValueAtTime(freq, start);
+      if (endFreq && endFreq > 0) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, start + Math.max(0.04, dur * 0.85));
+      }
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, start);
+      g.gain.linearRampToValueAtTime(gain, start + Math.min(0.03, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+      osc.connect(g);
+      g.connect(stingGain);
+      osc.start(start);
+      osc.stop(start + dur + 0.04);
+      oscs.push(osc);
+    };
+
+    if (profile === 'mega_sonic_hd') {
+      // Sub-boom + metallic golden-ring arpeggio + hero fifth shimmer
+      addTone(0.0, 96, 0.55, 'sine', 0.22, 36);
+      addTone(0.04, 192, 0.35, 'triangle', 0.12, 64);
+      const ringNotes = [587.33, 880, 1174.66, 1318.51, 1760];
+      ringNotes.forEach((f, idx) => {
+        addTone(0.18 + idx * 0.085, f, 0.48, 'sine', 0.1 - idx * 0.008);
+        addTone(0.18 + idx * 0.085, f * 2.0, 0.24, 'triangle', 0.045);
+      });
+      // Lock-in hero brass fifth
+      addTone(0.75 * Math.min(1.4, scale), 146.83, 0.95, 'sawtooth', 0.05);
+      addTone(0.75 * Math.min(1.4, scale), 220.0, 0.95, 'triangle', 0.08);
+      addTone(0.78 * Math.min(1.4, scale), 587.33, 0.9, 'sine', 0.09);
+    } else if (profile === 'south_park_paper') {
+      // Dry playful muted pluck & cardboard snare-pop (no neon shimmer)
+      addTone(0.0, 165, 0.11, 'triangle', 0.18, 72);
+      addTone(0.14, 293.66, 0.14, 'triangle', 0.13);
+      addTone(0.28, 369.99, 0.16, 'triangle', 0.12);
+      addTone(0.42, 440, 0.24, 'triangle', 0.14);
+    } else if (profile === 'latent_drift') {
+      // Warm cathedral fifth chord swell
+      addTone(0.0, 196.0, 1.15, 'sine', 0.11);
+      addTone(0.06, 293.66, 1.1, 'sine', 0.09);
+      addTone(0.14, 392.0, 1.05, 'triangle', 0.06);
+      addTone(0.26, 587.33, 0.9, 'sine', 0.075);
+    } else if (profile === 'dark_souls') {
+      // Solemn low sub-drone + metallic bell
+      addTone(0.0, 73.42, 1.25, 'triangle', 0.16);
+      addTone(0.02, 110.0, 1.15, 'sawtooth', 0.045);
+      addTone(0.24, 293.66, 1.0, 'sine', 0.09);
+      addTone(0.26, 440.0, 0.85, 'sine', 0.055);
+    } else if (profile === 'cyberpunk') {
+      // Tight punchy bass hit + fifth synth blip
+      addTone(0.0, 110, 0.34, 'sawtooth', 0.11, 48);
+      addTone(0.12, 329.63, 0.42, 'square', 0.045);
+      addTone(0.14, 493.88, 0.48, 'sawtooth', 0.055);
+    } else if (profile === 'retro_chip') {
+      // Crisp 8-bit square arpeggio fanfare
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        addTone(idx * 0.075, f, 0.18, 'square', 0.055);
+      });
+    } else if (profile === 'arcade_pulse') {
+      addTone(0.0, 261.63, 0.38, 'triangle', 0.12);
+      addTone(0.09, 329.63, 0.42, 'triangle', 0.1);
+      addTone(0.18, 523.25, 0.56, 'sine', 0.11);
+    } else {
+      addTone(0.0, 440, 0.45, 'sine', 0.09);
+      addTone(0.11, 659.25, 0.55, 'sine', 0.08);
+    }
+
+    return {
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const t = ctx.currentTime;
+        try {
+          stingGain.gain.cancelScheduledValues(t);
+          stingGain.gain.setTargetAtTime(0.0001, t, 0.025);
+        } catch {
+          // Ignore already-closed context
+        }
+        window.setTimeout(() => {
+          for (const osc of oscs) {
+            try {
+              osc.stop();
+              osc.disconnect();
+            } catch {
+              // Ignore stopped osc
+            }
+          }
+          try {
+            stingGain.disconnect();
+          } catch {
+            // Ignore already disconnected node
+          }
+        }, 90);
+      },
+      pause: () => {
+        if (stopped) return;
+        try {
+          stingGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.025);
+        } catch {
+          // Ignore closed context
+        }
+      },
+      resume: () => {
+        if (stopped || this.muted) return;
+        try {
+          stingGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.035);
+        } catch {
+          // Ignore closed context
+        }
+      },
+    };
   }
 
   public playBlock(): void {

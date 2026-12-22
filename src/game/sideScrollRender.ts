@@ -1,5 +1,4 @@
 import {
-  RING_SHIELD_MIN,
   interpolateGhostAtTime,
   type CollectibleRing,
   type CrumbleBridge,
@@ -9,11 +8,26 @@ import {
   type StageGhostRecord,
   type StageLayout,
 } from './sideScrollLogic';
-import { getTransformSpecByTier } from './transformations';
 import {
   drawBespokeBossSprite,
   hasBespokeBossSprite,
 } from '../rendering/bespokeBossSprite';
+import {
+  buildStageSetDressing,
+  drawStageBackdrop,
+  drawStageForegroundProps,
+  drawStageGround,
+  drawStagePlatform,
+  drawStageSetProps,
+  drawStageWeather,
+  resolveStageArtTheme,
+  type StageArtTheme,
+} from './sideScrollStageArt';
+import {
+  drawBespokeHero,
+  drawHeroAfterimage,
+  drawHeroGhost,
+} from './sideScrollHeroSprites';
 
 export interface RenderSlime {
   x: number;
@@ -115,6 +129,7 @@ export interface SideScrollRenderSnapshot {
   hero: MegaSonicHeroSpec;
   worldScale: number;
   camX: number;
+  camY?: number;
   shakeX: number;
   shakeY: number;
   time: number;
@@ -126,6 +141,8 @@ export interface SideScrollRenderSnapshot {
   facing: -1 | 1;
   grounded: boolean;
   isFlying: boolean;
+  onGrindRail?: boolean;
+  isSkidding?: boolean;
   walkCycle: number;
   squashX: number;
   squashY: number;
@@ -136,6 +153,7 @@ export interface SideScrollRenderSnapshot {
   spinDashTimer: number;
   speedBoostTimer: number;
   recoilTimer: number;
+  weaponLevel?: number;
   transformTier: number;
   transformBeamTimer: number;
   ringBank: number;
@@ -155,379 +173,60 @@ export interface SideScrollRenderSnapshot {
   particles: RenderParticle[];
   callouts: RenderCallout[];
   afterimages: RenderAfterimage[];
+  reducedFlashing?: boolean;
 }
 
-function drawBiomeBackdrop(
+
+function drawHero(
   ctx: CanvasRenderingContext2D,
-  st: MegaSonicStageDef,
-  camX: number,
-  w: number,
-  h: number,
-  time: number,
+  snap: SideScrollRenderSnapshot,
+  mattePaper: boolean,
 ): void {
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-  skyGrad.addColorStop(0, st.skyTop);
-  skyGrad.addColorStop(0.6, st.skyBottom);
-  skyGrad.addColorStop(1, '#050811');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Celestial / atmospheric hero glow
-  const glowX = w * 0.68 - ((camX * 0.03) % (w * 0.5));
-  const glowY = h * 0.28;
-  const glow = ctx.createRadialGradient(glowX, glowY, 12, glowX, glowY, Math.max(w, h) * 0.45);
-  glow.addColorStop(0, `${st.accentHex}38`);
-  glow.addColorStop(0.5, `${st.secondaryHex}14`);
-  glow.addColorStop(1, 'transparent');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, w, h);
-
-  if (st.motif === 'cosmic' || st.motif === 'cyber' || st.motif === 'snow') {
-    for (let i = 0; i < 48; i++) {
-      const sx = (((i * 197.3) % 1) * w - camX * 0.04 + w * 4) % w;
-      const sy = (((i * 79.1) % 1) * h * 0.72);
-      const tw = 0.35 + 0.65 * Math.abs(Math.sin(time * (1.2 + (i % 5) * 0.35) + i));
-      ctx.fillStyle = `rgba(248,250,252,${tw * 0.72})`;
-      ctx.fillRect(sx, sy, i % 7 === 0 ? 2.2 : 1.3, i % 7 === 0 ? 2.2 : 1.3);
-    }
-  }
-
-  // Far Parallax Layer (0.12x)
-  const farStep = 140;
-  const farOff = -(camX * 0.12) % farStep;
-  ctx.save();
-  ctx.fillStyle = st.horizonColor;
-  ctx.globalAlpha = 0.36;
-  for (let x = farOff - farStep; x < w + farStep; x += farStep) {
-    const idx = Math.round((x - farOff + camX * 0.12) / farStep);
-    const bh = 120 + (Math.abs(idx * 43 + st.stageNumber * 17) % 140);
-    if (st.motif === 'gothic') {
-      ctx.beginPath();
-      ctx.moveTo(x, h * 0.86);
-      ctx.lineTo(x + 25, h * 0.86 - bh * 0.6);
-      ctx.lineTo(x + 56, h * 0.86 - bh);
-      ctx.lineTo(x + 88, h * 0.86 - bh * 0.58);
-      ctx.lineTo(x + 114, h * 0.86);
-      ctx.closePath();
-      ctx.fill();
-    } else if (st.motif === 'forest' || st.motif === 'snow') {
-      ctx.beginPath();
-      ctx.moveTo(x - 16, h * 0.86);
-      ctx.lineTo(x + farStep * 0.5, h * 0.86 - bh);
-      ctx.lineTo(x + farStep + 16, h * 0.86);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillRect(x, h * 0.86 - bh, farStep - 24, bh + 60);
-    }
-  }
-  ctx.restore();
-
-  // Mid Parallax Layer (0.28x) with lit biome details
-  const midStep = 110;
-  const midOff = -(camX * 0.28) % midStep;
-  ctx.save();
-  for (let x = midOff - midStep; x < w + midStep; x += midStep) {
-    const idx = Math.round((x - midOff + camX * 0.28) / midStep);
-    const seed = Math.abs(idx * 29 + st.stageNumber * 11);
-    const bh = 70 + (seed % 95);
-    const by = h * 0.88 - bh;
-    if (st.motif === 'forest') {
-      // Pine silhouettes
-      ctx.fillStyle = 'rgba(6, 36, 28, 0.72)';
-      ctx.beginPath();
-      ctx.moveTo(x + 42, by - 22);
-      ctx.lineTo(x + 82, h * 0.9);
-      ctx.lineTo(x + 2, h * 0.9);
-      ctx.closePath();
-      ctx.fill();
-    } else if (st.motif === 'city' || st.motif === 'cyber') {
-      ctx.fillStyle = 'rgba(9, 14, 28, 0.78)';
-      ctx.fillRect(x, by, 78, bh + 80);
-      ctx.fillStyle = seed % 2 === 0 ? `${st.accentHex}44` : `${st.secondaryHex}3c`;
-      for (let wy = by + 12; wy < h * 0.86; wy += 16) {
-        if ((wy + seed) % 3 !== 0) ctx.fillRect(x + 10, wy, 58, 3);
-      }
-    } else if (st.motif === 'gothic') {
-      ctx.fillStyle = 'rgba(20, 10, 18, 0.82)';
-      ctx.fillRect(x + 16, by, 42, bh + 80);
-      ctx.fillStyle = `${st.accentHex}44`;
-      ctx.fillRect(x + 31, by + 14, 12, 24);
-    } else {
-      ctx.fillStyle = 'rgba(12, 18, 34, 0.62)';
-      ctx.fillRect(x + 6, by + 16, 72, bh + 80);
-    }
-  }
-  ctx.restore();
-
-  // Drifting ambient atmospheric motes / snowflakes / embers
-  ctx.save();
-  const isSnow = st.motif === 'snow';
-  const isGothic = st.motif === 'gothic';
-  for (let i = 0; i < 20; i++) {
-    const mx = (((i * 137.3 - camX * 0.22 + time * (isSnow ? -16 : 10)) % w) + w) % w;
-    const my = (((i * 89.7 + time * (isSnow ? 38 : isGothic ? -28 : -16)) % h) + h) % h;
-    ctx.globalAlpha = 0.22 + 0.2 * Math.sin(time * 2.2 + i);
-    ctx.fillStyle = isSnow ? '#e2e8f0' : isGothic ? '#fb923c' : st.accentHex;
-    ctx.beginPath();
-    ctx.arc(mx, my, isSnow ? 2.4 : 1.7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawLimb(
-  ctx: CanvasRenderingContext2D,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): void {
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.stroke();
-}
-
-function drawHero(ctx: CanvasRenderingContext2D, snap: SideScrollRenderSnapshot): void {
-  // Fading high-speed afterimages first
+  // Fading silhouette afterimages matching the actual hero rig
   for (const ai of snap.afterimages) {
-    ctx.save();
-    ctx.translate(ai.x, ai.y);
-    ctx.globalAlpha = ai.alpha * 0.55;
-    ctx.fillStyle = ai.color;
-    if (ai.spinning) {
-      ctx.beginPath();
-      ctx.arc(0, -19, 17, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillRect(-9, -34, 18, 22);
-      ctx.beginPath();
-      ctx.arc(0, -42, 10, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    drawHeroAfterimage(
+      ctx,
+      snap.hero.id,
+      ai.x,
+      ai.y,
+      ai.facing,
+      ai.color,
+      ai.alpha * (mattePaper ? 0.35 : 0.55),
+      ai.spinning,
+    );
   }
 
-  const tSpec = getTransformSpecByTier(snap.transformTier);
-  const tTime = snap.time;
-  const auraCol = tSpec.whiteTipHighlight ? '#f8fafc' : snap.hero.accentColor;
-
-  // Ground contact shadow
-  if (snap.grounded) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(snap.px, snap.py + 2, 19, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Ring Shield halo
-  if (snap.ringBank >= RING_SHIELD_MIN) {
-    ctx.save();
-    ctx.strokeStyle = '#fde047';
-    ctx.shadowColor = '#facc15';
-    ctx.shadowBlur = 12;
-    ctx.globalAlpha = 0.55 + Math.sin(tTime * 8) * 0.2;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(snap.px, snap.py - 24, 30, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // DBZ Transformation beam & aura
-  if (snap.transformBeamTimer > 0) {
-    ctx.save();
-    ctx.globalAlpha = Math.min(0.65, snap.transformBeamTimer);
-    ctx.fillStyle = auraCol;
-    ctx.fillRect(snap.px - 22, snap.py - 520, 44, 520);
-    ctx.restore();
-  }
-  if (tSpec.tier >= 2) {
-    ctx.save();
-    ctx.globalAlpha = 0.36 + Math.sin(tTime * 11) * 0.14;
-    ctx.strokeStyle = auraCol;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(snap.px, snap.py - 24, 24 + tSpec.tier * 1.4, 32 + tSpec.tier * 1.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  ctx.save();
-  ctx.translate(snap.px, snap.py);
-  const blink = snap.invulnTimer > 0 && Math.floor(tTime * 18) % 2 === 0;
-  if (blink) ctx.globalAlpha = 0.55;
-
-  // Sonic Spinball / Spin-Dash visual with spinning quill smear
-  if (snap.hero.id === 'sonic' && snap.spinDashTimer > 0) {
-    ctx.save();
-    ctx.translate(0, -19);
-    ctx.rotate(tTime * 30 * snap.facing);
-    ctx.fillStyle = snap.hurtFlashTimer > 0 ? '#ef4444' : snap.hero.primaryColor;
-    ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.arc(0, 0, 18, 0, Math.PI * 2);
-    ctx.fill();
-    // Quill fin arcs
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 15, a, a + 0.85);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.restore();
-    return;
-  }
-
-  // Squash & Stretch + Dynamic Lean
-  ctx.translate(0, -24);
-  ctx.rotate(snap.leanAngle);
-  ctx.scale(snap.facing * snap.squashX, snap.squashY);
-  ctx.translate(0, 24);
-
-  const running = snap.grounded && Math.abs(snap.pvx) > 25;
-  const runSin = running ? Math.sin(snap.walkCycle) : 0;
-  const bob = running ? Math.abs(Math.cos(snap.walkCycle)) * -3 : Math.sin(tTime * 4) * 1.4;
-  const hipY = -17 + bob;
-  const shY = -34 + bob;
-  const headY = -44 + bob;
-
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  // Hover / Flight Jet Flame
-  if (snap.isFlying) {
-    ctx.save();
-    ctx.fillStyle = snap.hero.id === 'mega' ? '#facc15' : '#38bdf8';
-    ctx.shadowColor = ctx.fillStyle;
-    ctx.shadowBlur = 14;
-    ctx.beginPath();
-    ctx.moveTo(-7, -2);
-    ctx.lineTo(0, 15 + Math.sin(tTime * 48) * 5);
-    ctx.lineTo(7, -2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Articulated Legs + Power Shoes / Mega Boots
-  ctx.strokeStyle = snap.hero.secondaryColor;
-  ctx.lineWidth = 4.6;
-  const lFootX = running ? -runSin * 11 : -6;
-  const rFootX = running ? runSin * 11 : 6;
-  const lKneeX = lFootX * 0.5 + 3;
-  const rKneeX = rFootX * 0.5 + 3;
-  drawLimb(ctx, 0, hipY, lKneeX, -9 + bob * 0.5, lFootX, -3);
-  drawLimb(ctx, 0, hipY, rKneeX, -9 + bob * 0.5, rFootX, -3);
-
-  const shoeColor = snap.hero.id === 'sonic' ? '#ef4444' : '#0ea5e9';
-  ctx.fillStyle = shoeColor;
-  ctx.fillRect(lFootX - 4, -6, 11, 6);
-  ctx.fillRect(rFootX - 4, -6, 11, 6);
-  if (snap.hero.id === 'sonic') {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(lFootX - 1, -5, 4, 4);
-    ctx.fillRect(rFootX - 1, -5, 4, 4);
-  }
-
-  // Swept Sonic Quills behind head
-  if (snap.hero.id === 'sonic') {
-    ctx.fillStyle = snap.hurtFlashTimer > 0 ? '#ef4444' : '#2563eb';
-    ctx.beginPath();
-    ctx.moveTo(-4, headY - 6);
-    ctx.lineTo(-21, headY - 2 + Math.sin(tTime * 14) * 2);
-    ctx.lineTo(-9, headY + 2);
-    ctx.lineTo(-19, headY + 7);
-    ctx.lineTo(-4, headY + 7);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Armored Torso
-  ctx.fillStyle = snap.hurtFlashTimer > 0 ? '#ef4444' : snap.hero.primaryColor;
-  ctx.beginPath();
-  ctx.roundRect(-9, shY, 18, 19, 4);
-  ctx.fill();
-  ctx.strokeStyle = snap.activeStolenColor ?? snap.hero.secondaryColor;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // Back arm
-  ctx.strokeStyle = snap.hero.secondaryColor;
-  ctx.lineWidth = 4;
-  drawLimb(ctx, -2, shY + 4, -8 + runSin * 6, shY + 11, -10 + runSin * 9, shY + 16);
-
-  // Leading arm: Mega X-Buster Arm Cannon OR Sonic sprint arm
-  if (snap.hero.id === 'mega') {
-    const recoil = snap.recoilTimer > 0 ? -4.5 * (snap.recoilTimer / 0.1) : 0;
-    const charged = snap.chargeTimer >= 0.45;
-    const cannonColor = snap.activeStolenColor ?? (charged ? '#facc15' : '#38bdf8');
-    ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = cannonColor;
-    ctx.lineWidth = 2;
-    ctx.fillRect(3 + recoil, shY + 4, 19, 10);
-    ctx.strokeRect(3 + recoil, shY + 4, 19, 10);
-    ctx.fillStyle = cannonColor;
-    ctx.fillRect(19 + recoil, shY + 6, 4, 6);
-
-    // Pulsing Buster Charge Ring
-    if (snap.chargeTimer > 0.1) {
-      const ratio = Math.min(1, snap.chargeTimer / 0.45);
-      ctx.save();
-      ctx.strokeStyle = charged ? '#fef08a' : '#38bdf8';
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = charged ? 18 : 10;
-      ctx.lineWidth = charged ? 3 : 2;
-      ctx.beginPath();
-      ctx.arc(24 + recoil, shY + 9, 4 + ratio * 10 + Math.sin(tTime * 35) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-  } else {
-    drawLimb(ctx, 2, shY + 4, 9 - runSin * 6, shY + 11, 12 - runSin * 9, shY + 14);
-  }
-
-  // Head + Visor + Mega Helmet ear-pod / DBZ spikes
-  ctx.fillStyle = snap.hurtFlashTimer > 0 ? '#ef4444' : snap.hero.primaryColor;
-  ctx.beginPath();
-  ctx.arc(0, headY, 10.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  if (snap.hero.id === 'mega') {
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(-4, headY, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = snap.hero.visorColor;
-  ctx.fillRect(2, headY - 4, 8, 4.5);
-
-  if (tSpec.tier >= 2) {
-    ctx.fillStyle = tSpec.whiteTipHighlight ? '#f8fafc' : '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(-7, headY - 8);
-    ctx.lineTo(-2, headY - 17 - tSpec.tier * 1.2);
-    ctx.lineTo(4, headY - 8);
-    ctx.lineTo(9, headY - 15 - tSpec.tier * 0.9);
-    ctx.lineTo(10, headY - 5);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.restore();
+  drawBespokeHero(ctx, {
+    hero: snap.hero,
+    x: snap.px,
+    y: snap.py,
+    vx: snap.pvx,
+    vy: snap.pvy,
+    facing: snap.facing,
+    grounded: snap.grounded,
+    isFlying: snap.isFlying,
+    onGrindRail: snap.onGrindRail,
+    isSkidding: snap.isSkidding,
+    walkCycle: snap.walkCycle,
+    squashX: snap.squashX,
+    squashY: snap.squashY,
+    leanAngle: snap.leanAngle,
+    time: snap.time,
+    invulnTimer: snap.invulnTimer,
+    hurtFlashTimer: snap.hurtFlashTimer,
+    chargeTimer: snap.chargeTimer,
+    spinDashTimer: snap.spinDashTimer,
+    speedBoostTimer: snap.speedBoostTimer,
+    recoilTimer: snap.recoilTimer,
+    weaponLevel: snap.weaponLevel ?? 1,
+    transformTier: snap.transformTier,
+    transformBeamTimer: snap.transformBeamTimer,
+    ringBank: snap.ringBank,
+    activeStolenColor: snap.activeStolenColor,
+    bossDefeated: snap.bossDefeated,
+    mattePaper,
+    reducedFlashing: snap.reducedFlashing,
+  });
 }
 
 function drawBoss(ctx: CanvasRenderingContext2D, b: RenderBoss, stage: MegaSonicStageDef, time: number): void {
@@ -665,44 +364,85 @@ function drawBoss(ctx: CanvasRenderingContext2D, b: RenderBoss, stage: MegaSonic
   ctx.restore();
 }
 
-function drawProp(ctx: CanvasRenderingContext2D, prop: RenderProp, stage: MegaSonicStageDef, time: number): void {
+function drawProp(
+  ctx: CanvasRenderingContext2D,
+  prop: RenderProp,
+  stage: MegaSonicStageDef,
+  theme: StageArtTheme,
+  time: number,
+): void {
   if (prop.broken) return;
   const dmgRatio = 1 - Math.max(0, prop.hp / Math.max(1, prop.maxHp));
   const shakeX = prop.shakeTimer > 0 ? Math.sin(time * 85) * 4 * (prop.shakeTimer / 0.2) : 0;
   const flash = prop.flashTimer > 0;
+  const matte = theme.mattePaper;
 
   ctx.save();
   ctx.translate(prop.x + prop.w * 0.5 + shakeX, prop.y + prop.h * 0.5);
   const hw = prop.w * 0.5;
   const hh = prop.h * 0.5;
 
+  // Ground contact shadow
+  ctx.fillStyle = matte ? 'rgba(0,0,0,0.22)' : 'rgba(2, 6, 23, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(0, hh + 1, hw * 0.95, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   if (prop.kind === 'crate') {
-    ctx.fillStyle = flash ? '#ffffff' : '#1e293b';
-    ctx.strokeStyle = flash ? '#ffffff' : stage.accentHex;
-    ctx.lineWidth = 2.2;
+    const isWood =
+      theme.variant === 'green_hill' ||
+      theme.variant === 'kingdom_wilds' ||
+      theme.variant === 'emerald_wilds' ||
+      theme.variant === 'snow_village' ||
+      matte;
+    const baseFill = flash ? '#ffffff' : isWood ? (matte ? '#a87c52' : '#92400e') : '#1e293b';
+    const trimFill = flash ? '#ffffff' : isWood ? (matte ? '#c9a176' : '#b45309') : stage.accentHex;
+    ctx.fillStyle = baseFill;
     ctx.fillRect(-hw, -hh, prop.w, prop.h);
+    // Horizontal plank slats or steel recess
+    ctx.fillStyle = flash ? '#ffffff' : isWood ? (matte ? '#855f3b' : '#78350f') : '#0f172a';
+    ctx.fillRect(-hw + 4, -hh + 6, prop.w - 8, prop.h - 12);
+    if (isWood) {
+      for (let py = -hh + 10; py < hh - 8; py += 9) {
+        ctx.fillStyle = flash ? '#ffffff' : matte ? '#9c7148' : '#a16207';
+        ctx.fillRect(-hw + 4, py, prop.w - 8, 6);
+      }
+    }
+    // Cross brace & corner rivets
+    ctx.strokeStyle = trimFill;
+    ctx.lineWidth = matte ? 2.5 : 2.2;
     ctx.strokeRect(-hw, -hh, prop.w, prop.h);
-    ctx.strokeStyle = 'rgba(148,163,184,0.45)';
     ctx.beginPath();
     ctx.moveTo(-hw + 5, -hh + 5);
     ctx.lineTo(hw - 5, hh - 5);
     ctx.moveTo(hw - 5, -hh + 5);
     ctx.lineTo(-hw + 5, hh - 5);
     ctx.stroke();
-    ctx.fillStyle = '#34d399';
+    // Glowing core badge (flat diamond for matte South Park)
+    ctx.fillStyle = flash ? '#ffffff' : isWood && matte ? '#d9534f' : isWood ? '#facc15' : '#34d399';
     ctx.fillRect(-5, -5, 10, 10);
+    if (matte) {
+      ctx.strokeStyle = theme.outline;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(-hw, -hh, prop.w, prop.h);
+    }
   } else {
-    ctx.fillStyle = flash ? '#ffffff' : '#450a0a';
-    ctx.strokeStyle = flash ? '#fef08a' : '#fb923c';
+    ctx.fillStyle = flash ? '#ffffff' : matte ? '#8f2d28' : '#7f1d1d';
+    ctx.strokeStyle = flash ? '#fef08a' : matte ? theme.outline : '#fb923c';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.roundRect(-hw, -hh, prop.w, prop.h, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#fb923c';
-    ctx.fillRect(-hw + 2, -hh + 7, prop.w - 4, 5);
-    ctx.fillRect(-hw + 2, hh - 12, prop.w - 4, 5);
-    ctx.fillStyle = '#fde047';
+    // Iron containment hoops
+    ctx.fillStyle = matte ? '#4b5563' : '#334155';
+    ctx.fillRect(-hw + 1, -hh + 6, prop.w - 2, 5);
+    ctx.fillRect(-hw + 1, hh - 11, prop.w - 2, 5);
+    if (!matte) {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(-hw + 5, -hh + 3, 5, prop.h - 6);
+    }
+    ctx.fillStyle = matte ? '#e8b948' : '#fde047';
     ctx.beginPath();
     ctx.moveTo(0, -6);
     ctx.lineTo(6, 0);
@@ -726,65 +466,70 @@ function drawProp(ctx: CanvasRenderingContext2D, prop: RenderProp, stage: MegaSo
 
 export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideScrollRenderSnapshot): void {
   const { w, h, stage: st, layout, worldScale, camX, shakeX, shakeY, time } = snap;
+  const calm = Boolean(snap.reducedFlashing);
+  const theme = resolveStageArtTheme(st);
+  const matte = theme.mattePaper;
+  const setPlan = buildStageSetDressing(st, layout);
 
-  // 1. Multi-layer biome parallax sky
-  drawBiomeBackdrop(ctx, st, camX, w, h, time);
+  // 1. Multi-layer biome parallax sky, landmarks, towns & horizons
+  drawStageBackdrop(ctx, st, theme, camX, w, h, time, calm);
 
   ctx.save();
   ctx.scale(worldScale, worldScale);
   const viewW = w / worldScale;
   const viewH = h / worldScale;
-  const floorOffset = Math.max(0, viewH - 640);
-  ctx.translate(-camX + shakeX, floorOffset + shakeY);
+  const offsetY =
+    typeof snap.camY === 'number' ? -snap.camY : Math.max(0, viewH - 640);
+  ctx.translate(-camX + shakeX, offsetY + shakeY);
 
-  // 2. Ground deck with bevels & checkered trim
-  ctx.fillStyle = st.groundColor;
-  ctx.fillRect(0, layout.floorY, layout.stageWidth, 320);
-  for (let tx = 0; tx < layout.stageWidth; tx += 52) {
-    if ((tx / 52) % 2 === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.07)';
-      ctx.fillRect(tx, layout.floorY + 6, 52, 34);
-    }
-  }
-  ctx.save();
-  ctx.fillStyle = st.accentHex;
-  ctx.shadowColor = st.accentHex;
-  ctx.shadowBlur = 10;
-  ctx.fillRect(0, layout.floorY, layout.stageWidth, 5);
-  ctx.restore();
+  // 1.5 Mid-ground village houses, windmills, palm groves, cathedrals, waterfalls & arena arches
+  drawStageSetProps(ctx, setPlan, theme, layout.floorY, camX, viewW, time, calm, 'mid');
 
-  // 3. Platforms with subtle underside truss depth
+  // 1.75 Ground-line near props (streetlamps, benches, fences, wildflowers, braziers, snowmen)
+  drawStageSetProps(ctx, setPlan, theme, layout.floorY, camX, viewW, time, calm, 'near');
+
+  // 2. Cached biome-textured ground deck with overhanging grass/snow/steel/paper caps
+  drawStageGround(ctx, theme, layout.floorY, layout.stageWidth, camX, viewW);
+
+  // 3. Architectural platforms with support pillars/trusses/icicles
   for (const plat of layout.platforms) {
-    ctx.fillStyle = st.platformColor;
-    ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.38)';
-    ctx.fillRect(plat.x, plat.y + plat.h - 5, plat.w, 5);
-    ctx.fillStyle = st.platformTrim;
-    ctx.fillRect(plat.x, plat.y, plat.w, 4);
+    if (plat.x + plat.w < camX - 120 || plat.x > camX + viewW + 120) continue;
+    drawStagePlatform(ctx, plat, theme, layout.floorY);
   }
 
-  // Grind rails with moving electric energy pulse
+  // Grind rails with stanchion collars & moving energy pulse (calm-gated)
   for (const rail of layout.grindRails) {
+    const stanchionH = Math.max(0, layout.floorY - (rail.y + 9));
+    ctx.fillStyle = matte ? '#4a5568' : '#1e293b';
+    ctx.fillRect(rail.x + 8, rail.y + 9, 6, stanchionH);
+    ctx.fillRect(rail.x + rail.w - 14, rail.y + 9, 6, stanchionH);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(rail.x, rail.y + 3, rail.w, 6);
     ctx.fillStyle = rail.color;
     ctx.fillRect(rail.x, rail.y, rail.w, 4);
-    const pulseX = rail.x + ((time * 240) % Math.max(10, rail.w));
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(pulseX, rail.y - 1, Math.min(26, rail.x + rail.w - pulseX), 6);
-    ctx.fillStyle = 'rgba(148,163,184,0.3)';
-    ctx.fillRect(rail.x + 8, rail.y + 9, 4, Math.max(0, layout.floorY - (rail.y + 9)));
-    ctx.fillRect(rail.x + rail.w - 12, rail.y + 9, 4, Math.max(0, layout.floorY - (rail.y + 9)));
+    if (!calm && !matte) {
+      const pulseX = rail.x + ((time * 240) % Math.max(10, rail.w));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(pulseX, rail.y - 1, Math.min(26, rail.x + rail.w - pulseX), 6);
+    }
+    ctx.fillStyle = matte ? '#1a1a1a' : '#64748b';
+    ctx.fillRect(rail.x - 3, rail.y - 2, 6, 11);
+    ctx.fillRect(rail.x + rail.w - 3, rail.y - 2, 6, 11);
   }
 
-  // Crumbling bridges with cracks
+  // Crumbling bridges with timber planks, iron brackets & cracks
   for (const cb of snap.crumbleStates) {
     if (cb.state === 'gone') continue;
-    const jx = cb.state === 'shaking' ? Math.sin(time * 85) * 4 : 0;
+    const jx = cb.state === 'shaking' && !calm ? Math.sin(time * 85) * 4 : 0;
     const br = cb.bridge;
-    ctx.fillStyle = cb.state === 'shaking' ? '#f59e0b' : '#78350f';
+    ctx.fillStyle = cb.state === 'shaking' ? '#d97706' : '#78350f';
     ctx.fillRect(br.x + jx, br.y, br.w, br.h);
-    ctx.strokeStyle = '#fbbf24';
+    // Plank dividers
+    ctx.fillStyle = '#451a03';
+    for (let px = br.x + 18; px < br.x + br.w - 4; px += 18) {
+      ctx.fillRect(px + jx, br.y, 2, br.h);
+    }
+    ctx.strokeStyle = cb.state === 'shaking' ? '#fef08a' : '#b45309';
     ctx.lineWidth = 2;
     ctx.strokeRect(br.x + jx, br.y, br.w, br.h);
     ctx.beginPath();
@@ -795,40 +540,55 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
     ctx.stroke();
   }
 
-  // Animated Bounce Springs
+  // Animated Bounce Springs with machined base & coiled helix
   for (const sp of layout.springs) {
-    const coil = Math.sin(time * 5 + sp.x * 0.03) * 1.4;
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(sp.x - 10, sp.y - 9 - coil, 20, 9 + coil);
-    ctx.fillStyle = '#ef4444';
+    const coil = calm ? 0 : Math.sin(time * 5 + sp.x * 0.03) * 1.4;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(sp.x - 16, sp.y - 4, 32, 4);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(sp.x - 17, sp.y - 17 - coil, 34, 9, 3);
+    ctx.moveTo(sp.x - 9, sp.y - 4);
+    ctx.lineTo(sp.x + 9, sp.y - 8 - coil * 0.5);
+    ctx.lineTo(sp.x - 9, sp.y - 12 - coil);
+    ctx.stroke();
+    ctx.fillStyle = matte ? '#c9403c' : '#ef4444';
+    ctx.beginPath();
+    ctx.roundRect(sp.x - 18, sp.y - 20 - coil, 36, 9, 3);
     ctx.fill();
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(sp.x - 12, sp.y - 19 - coil, 24, 3);
+    ctx.fillStyle = matte ? '#e8b948' : '#facc15';
+    ctx.fillRect(sp.x - 12, sp.y - 22 - coil, 24, 3);
+    if (matte) {
+      ctx.strokeStyle = theme.outline;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(sp.x - 18, sp.y - 20 - coil, 36, 9);
+    }
   }
 
-  // Scrolling Neon Boost Strips
+  // Scrolling Neon / Hazard Boost Strips
   for (const pad of layout.boostPads) {
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(pad.x, pad.y - 7, pad.w, 7);
-    const shift = (time * 90) % 18;
-    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(pad.x - 2, pad.y - 9, pad.w + 4, 9);
+    ctx.strokeStyle = matte ? theme.outline : '#475569';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(pad.x - 2, pad.y - 9, pad.w + 4, 9);
+    const shift = calm ? 0 : (time * 90) % 18;
+    ctx.fillStyle = matte ? '#e8b948' : '#22d3ee';
     for (let gx = pad.x + shift; gx < pad.x + pad.w - 8; gx += 18) {
       ctx.beginPath();
-      ctx.moveTo(gx, pad.y - 6);
-      ctx.lineTo(gx + 10, pad.y - 3.5);
-      ctx.lineTo(gx, pad.y - 1);
+      ctx.moveTo(gx, pad.y - 7);
+      ctx.lineTo(gx + 10, pad.y - 4.5);
+      ctx.lineTo(gx, pad.y - 2);
       ctx.fill();
     }
   }
 
   // Destructible Crates & Explosive Barrels
   for (const prop of snap.props) {
-    drawProp(ctx, prop, st, time);
+    drawProp(ctx, prop, st, theme, time);
   }
 
-  // Boss Arena Framing & Warp Beam
+  // Monumental Boss Arena Framing & Warp Beam
   if (snap.bossGateLocked) {
     const gateProg = Math.max(0.08, snap.bossArenaGateProgress);
     const shutterH = Math.round(490 * gateProg);
@@ -838,50 +598,70 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
     ctx.fillRect(camX - 160, -280, layout.arenaLeft - 18 - (camX - 160), 1240);
     ctx.fillRect(layout.arenaRight + 18, -280, camX + viewW + 180 - (layout.arenaRight + 18), 1240);
 
-    for (const bx of [layout.arenaLeft - 18, layout.arenaRight]) {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(bx, shutterTop, 18, shutterH);
-      ctx.fillStyle = st.accentHex;
-      for (let sy = shutterTop + 12; sy < layout.floorY - 12; sy += 32) {
-        ctx.fillRect(bx + 3, sy, 12, 14);
+    for (const bx of [layout.arenaLeft - 24, layout.arenaRight]) {
+      ctx.fillStyle = matte ? '#4b5563' : '#0f172a';
+      ctx.fillRect(bx, shutterTop, 24, shutterH);
+      ctx.fillStyle = theme.accent;
+      for (let sy = shutterTop + 14; sy < layout.floorY - 14; sy += 34) {
+        ctx.fillRect(bx + 4, sy, 16, 12);
       }
-      ctx.strokeStyle = '#f8fafc';
+      // Crown cap
+      ctx.fillStyle = matte ? '#374151' : '#334155';
+      ctx.fillRect(bx - 5, shutterTop - 10, 34, 12);
+      ctx.strokeStyle = matte ? theme.outline : '#f8fafc';
       ctx.lineWidth = 2;
-      ctx.strokeRect(bx, shutterTop, 18, shutterH);
+      ctx.strokeRect(bx, shutterTop, 24, shutterH);
     }
 
-    if (snap.bossIntroTimer > 0 && snap.boss) {
+    if (snap.bossIntroTimer > 0 && snap.boss && !calm) {
       ctx.save();
-      ctx.globalAlpha = 0.28 + Math.sin(snap.bossIntroTimer * 18) * 0.12;
-      ctx.fillStyle = st.accentHex;
+      ctx.globalAlpha = 0.24 + Math.sin(snap.bossIntroTimer * 18) * 0.1;
+      ctx.fillStyle = theme.accent;
       ctx.fillRect(snap.boss.x - 28, -140, 56, layout.floorY + 140);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(snap.boss.x - 10, -140, 20, layout.floorY + 140);
       ctx.restore();
     }
   } else {
-    // Open upper gate shutter beacon
+    // Ornate Boss Gate Archway & Beacon
     ctx.save();
-    ctx.fillStyle = st.accentHex;
-    ctx.shadowColor = st.accentHex;
-    ctx.shadowBlur = 14;
-    ctx.fillRect(layout.gateX, 175, 18, 124);
-    ctx.strokeStyle = '#ffffff';
+    const gx = layout.gateX;
+    // Outer stone/steel portal frame
+    ctx.fillStyle = matte ? '#5b6169' : '#1e293b';
+    ctx.fillRect(gx - 10, 152, 38, 172);
+    ctx.fillStyle = matte ? '#3f454d' : '#334155';
+    ctx.fillRect(gx - 16, 146, 50, 12);
+    ctx.fillRect(gx - 16, 316, 50, 12);
+    // Glowing inner shutter door
+    ctx.fillStyle = theme.accent;
+    if (!matte && !calm) {
+      ctx.shadowColor = theme.accent;
+      ctx.shadowBlur = 14;
+    }
+    ctx.fillRect(gx, 170, 18, 134);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#0f172a';
+    for (let ry = 186; ry < 292; ry += 22) {
+      ctx.fillRect(gx + 3, ry, 12, 4);
+    }
+    ctx.strokeStyle = matte ? theme.outline : '#ffffff';
     ctx.lineWidth = 2;
-    ctx.strokeRect(layout.gateX, 175, 18, 124);
+    ctx.strokeRect(gx, 170, 18, 134);
     ctx.restore();
   }
 
   // 4. Pseudo-3D Spinning Rings
   for (const r of snap.rings) {
     if (r.collected) continue;
-    const bob = Math.sin(time * 5 + r.id) * 3.5;
-    const spinRx = Math.max(2.6, Math.abs(Math.cos(time * 4.2 + r.id * 0.6)) * 9.5);
+    const bob = calm ? 0 : Math.sin(time * 5 + r.id) * 3.5;
+    const spinRx = Math.max(2.6, Math.abs(Math.cos(time * (calm ? 2.4 : 4.2) + r.id * 0.6)) * 9.5);
     ctx.save();
     ctx.translate(r.x, r.y + bob);
-    ctx.strokeStyle = '#facc15';
-    ctx.shadowColor = '#facc15';
-    ctx.shadowBlur = 9;
+    ctx.strokeStyle = matte ? '#d4a62a' : '#facc15';
+    if (!matte && !calm) {
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 9;
+    }
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.ellipse(0, 0, spinRx, 9.5, 0, 0, Math.PI * 2);
@@ -889,9 +669,9 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
     ctx.restore();
   }
 
-  // 5. Drops with radial halos
+  // 5. Drops with radial halos (matte & calm safe)
   for (const d of snap.drops) {
-    const bob = Math.sin(d.bobPhase) * 3.5;
+    const bob = calm ? 0 : Math.sin(d.bobPhase) * 3.5;
     const col =
       d.kind === 'weapon_up'
         ? '#38bdf8'
@@ -901,13 +681,15 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
     ctx.save();
     ctx.translate(d.x, d.y + bob);
     ctx.fillStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 14;
+    if (!matte && !calm) {
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 14;
+    }
     ctx.beginPath();
     ctx.arc(0, 0, 12, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = matte ? theme.outline : '#ffffff';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.font = 'bold 10px ui-monospace, monospace';
@@ -975,27 +757,12 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
   if (snap.pbGhost && !snap.bossDefeated) {
     const gf = interpolateGhostAtTime(snap.pbGhost.frames, snap.stageElapsedSec);
     if (gf) {
-      ctx.save();
-      ctx.globalAlpha = 0.36;
-      ctx.strokeStyle = '#38bdf8';
-      ctx.fillStyle = '#0ea5e9';
-      ctx.lineWidth = 2;
-      ctx.fillRect(gf.x - 8, gf.y - 32, 16, 20);
-      ctx.beginPath();
-      ctx.arc(gf.x, gf.y - 40, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.globalAlpha = 0.78;
-      ctx.font = 'bold 10px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillText('PB', gf.x, gf.y - 54);
-      ctx.restore();
+      drawHeroGhost(ctx, snap.hero.id, gf.x, gf.y, gf.facing ?? snap.facing);
     }
   }
 
-  // 8. Hero
-  drawHero(ctx, snap);
+  // 8. Hero (bespoke Mega Striker / Sonic Dasher rig w/ matte South Park override)
+  drawHero(ctx, snap, matte);
 
   // 9. Trailing Plasma Projectiles
   for (const p of snap.projectiles) {
@@ -1067,5 +834,11 @@ export function renderSideScrollScene(ctx: CanvasRenderingContext2D, snap: SideS
     ctx.restore();
   }
 
+  // 12. Sparse translucent foreground depth framing silhouettes (1.18x parallax)
+  drawStageForegroundProps(ctx, setPlan, theme, layout.floorY, camX, viewW, time);
+
   ctx.restore();
+
+  // 13. Screen-space biome atmospheric weather (snow, embers, petals, rain, digital, fireflies)
+  drawStageWeather(ctx, theme, camX, w, h, time, calm);
 }

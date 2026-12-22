@@ -52,6 +52,7 @@ import {
 } from './components/CustomizeModal';
 import { CpuAutoPlayToggle, useCpuAutoPlay } from './components/CpuAutoPlayToggle';
 import { DisplaySettingsModal } from './components/DisplaySettingsModal';
+import { HeroPreviewCanvas } from './components/HeroPreviewCanvas';
 import {
   DEMO_PLAYLIST,
   advanceDemoQueue,
@@ -76,6 +77,15 @@ import { MenuThemeModal } from './components/MenuThemeModal';
 import { MmtmBackground } from './components/MmtmBackground';
 import { MmtmControlsPanel } from './components/MmtmControlsPanel';
 import { SplashScreenOverlay } from './components/SplashScreenOverlay';
+import { ModeIntroOverlay } from './components/ModeIntroOverlay';
+import {
+  cycleModeIntroPreference,
+  loadModeIntroPreference,
+  resolveModeIntroPlan,
+  saveModeIntroPreference,
+  type ModeIntroPlan,
+  type ModeIntroPreference,
+} from './game/modeIntroLogic';
 import { VolumeControlButton, type AudioVolumesPatch } from './components/VolumeControlButton';
 import { loadBongoBossSave } from './game/bongoBossLogic';
 import {
@@ -1099,6 +1109,15 @@ export default function App() {
     return !params.has('bongoPet') && params.get('autostart') !== '1';
   });
   const [splashReplaySession, setSplashReplaySession] = useState<BootSplashSession | null>(null);
+  const [modeIntroPref, setModeIntroPref] = useState<ModeIntroPreference>(() =>
+    loadModeIntroPreference(),
+  );
+  const [activeModeIntro, setActiveModeIntro] = useState<{
+    plan: ModeIntroPlan;
+    nonce: number;
+  } | null>(null);
+  const modeIntroNonceRef = useRef(0);
+  const pendingIntroStartActionRef = useRef<(() => void) | null>(null);
   const [cpuAutoPlay, setCpuAutoPlay] = useCpuAutoPlay(false);
   const [demoActive, setDemoActive] = useState<boolean>(false);
   const [demoIndex, setDemoIndex] = useState<number>(0);
@@ -1478,7 +1497,8 @@ export default function App() {
     displayModalOpen ||
     controlsModalOpen ||
     themeModalOpen ||
-    musicJukeboxOpen;
+    musicJukeboxOpen ||
+    Boolean(activeModeIntro);
 
   // Close topmost open modal on Escape (including synthetic Escape from controller Start/B)
   useEffect(() => {
@@ -2062,6 +2082,69 @@ export default function App() {
     const next = toggleRenderEdition(renderEdition);
     saveRenderEdition(next);
     setRenderEdition(next);
+  };
+
+  const handleCycleModeIntroPreference = () => {
+    const next = cycleModeIntroPreference(modeIntroPref);
+    saveModeIntroPreference(next);
+    setModeIntroPref(next);
+  };
+
+  const getSelectionMetaForMode = (modeId: CatalogModeId): string[] => {
+    const out: string[] = [];
+    if (modeId === 'south_park') {
+      const boyLabel =
+        southParkBoy.charAt(0).toUpperCase() + southParkBoy.slice(1);
+      out.push(boyLabel);
+    } else if (isThemedUniverseMode(modeId)) {
+      const hero = getUniverseHero(modeId, themedHeroSelections[modeId]);
+      if (hero?.name) out.push(hero.name);
+    }
+    if (
+      modeId === 'survival' ||
+      modeId === 'story' ||
+      modeId === 'roguelike' ||
+      modeId === 'dark_souls' ||
+      modeId === 'south_park' ||
+      modeId === 'coop' ||
+      isThemedUniverseMode(modeId)
+    ) {
+      out.push(difficulty.toUpperCase());
+    }
+    return out;
+  };
+
+  const triggerModeIntro = (
+    modeId: CatalogModeId,
+    options?: {
+      selectionMeta?: string[];
+      onBeginExit?: () => void;
+      isRetry?: boolean;
+      isDeepLink?: boolean;
+    },
+  ): boolean => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const plan = resolveModeIntroPlan({
+      modeId,
+      preference: modeIntroPref,
+      isReducedFlashing,
+      prefersReducedMotion,
+      defeatedBossIds: bossCompendium.defeated,
+      selectionMeta: options?.selectionMeta ?? getSelectionMetaForMode(modeId),
+      isDemoMode: demoActive,
+      isRetry: options?.isRetry,
+      isDeepLink: options?.isDeepLink,
+    });
+    if (!plan.shouldPlay) {
+      options?.onBeginExit?.();
+      return false;
+    }
+    modeIntroNonceRef.current += 1;
+    pendingIntroStartActionRef.current = options?.onBeginExit ?? null;
+    setActiveModeIntro({ plan, nonce: modeIntroNonceRef.current });
+    return true;
   };
 
   const handleSelectDifficulty = (id: DifficultyId) => {
@@ -3859,6 +3942,28 @@ export default function App() {
         />
       )}
 
+      {/* Mode Drop-In Intro Splash (sits above pre-mounted mode menu at z-[115]) */}
+      {!shutdownComplete && activeModeIntro && (
+        <ModeIntroOverlay
+          key={`${activeModeIntro.plan.modeId}-${activeModeIntro.nonce}`}
+          plan={activeModeIntro.plan}
+          onPlaySting={(profile, dur) =>
+            engineRef.current?.audio.playModeIntroSting(profile, dur) ?? null
+          }
+          onBeginExit={() => {
+            const pending = pendingIntroStartActionRef.current;
+            pendingIntroStartActionRef.current = null;
+            pending?.();
+          }}
+          onComplete={() => {
+            const pending = pendingIntroStartActionRef.current;
+            pendingIntroStartActionRef.current = null;
+            pending?.();
+            setActiveModeIntro(null);
+          }}
+        />
+      )}
+
       {/* Arcade Demo Mode floating banner */}
       {demoActive && (
         <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[90] flex items-center gap-2.5 rounded-full border border-emerald-400/50 bg-slate-950/88 px-3.5 py-1.5 text-[11px] font-bold text-slate-100 shadow-xl">
@@ -3910,55 +4015,84 @@ export default function App() {
         const handleLaunchCatalogMode = (mode: ModeCatalogEntry) => {
           setFocusedModeId(mode.id);
           recordRecent(mode.id);
+          setModeGalleryOpen(false);
           engineRef.current?.audio.unlock();
           switch (mode.id) {
             case 'rhythm':
               setRhythmInitialBossId(null);
               setRhythmActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'vector_chess':
               setVectorChessActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'boss_play':
               setBossPlayInitialId(null);
               setBossPlayActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'arena_forge':
               setArenaForgeActive(true);
               return;
             case 'vector_brawl':
               setVectorBrawlActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'core_siege':
               setCoreSiegeActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'draft_arena':
               setDraftArenaActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'vectormon_pvp':
               setVectormonPvpActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'bongo_boss':
               handleLaunchBongoBoss();
               return;
             case 'latent_drift':
               setLatentDriftActive(true);
+              triggerModeIntro(mode.id);
               return;
             case 'vampire_survivors':
               setMenuTab('vampire_survivors');
+              triggerModeIntro(mode.id);
               return;
             case 'online':
               setMenuTab('online');
               setCustomizeDrawerOpen(true);
+              triggerModeIntro(mode.id);
               return;
             default: {
               const nextInline = mode.id as typeof menuTab;
               if (menuTab !== nextInline) {
                 setMenuTab(nextInline);
-                setCustomizeDrawerOpen(true);
+                if (nextInline === 'mega_sonic' || nextInline === 'vectormon') {
+                  setCustomizeDrawerOpen(false);
+                  triggerModeIntro(mode.id);
+                  if (nextInline === 'mega_sonic') setMegaSonicActive(true);
+                  else setVectormonActive(true);
+                } else {
+                  setCustomizeDrawerOpen(true);
+                  triggerModeIntro(mode.id);
+                }
+              } else if (nextInline === 'mega_sonic') {
+                setCustomizeDrawerOpen(false);
+                setMegaSonicActive(true);
+                triggerModeIntro(mode.id);
+              } else if (nextInline === 'vectormon') {
+                setCustomizeDrawerOpen(false);
+                setVectormonActive(true);
+                triggerModeIntro(mode.id);
               } else {
                 setCustomizeDrawerOpen(false);
-                handleStartSelectedMode();
+                triggerModeIntro(mode.id, {
+                  onBeginExit: () => handleStartSelectedMode(),
+                });
               }
               return;
             }
@@ -4041,6 +4175,7 @@ export default function App() {
               isReducedFlashing={isReducedFlashing}
               graphicsQuality={graphicsQuality}
               renderEdition={renderEdition}
+              modeIntroPreference={modeIntroPref}
               isSouthParkActive={menuTab === 'south_park'}
               displaySettings={displaySettings}
               mmtmSettings={mmtmSettings}
@@ -4054,6 +4189,7 @@ export default function App() {
               onToggleReducedFlashing={handleToggleReducedFlashing}
               onCycleGraphicsQuality={handleCycleGraphicsQuality}
               onToggleRenderEdition={handleToggleRenderEdition}
+              onCycleModeIntroPreference={handleCycleModeIntroPreference}
               onOpenDisplayModal={() => setDisplayModalOpen(true)}
               onOpenThemeModal={() => setThemeModalOpen(true)}
               onToggleMmtm={handleToggleMmtm}
@@ -4821,28 +4957,33 @@ export default function App() {
                                     borderColor: selected ? hero.accentColor : undefined,
                                   }}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-xs border border-black/60 shrink-0"
-                                        style={{
-                                          background: `linear-gradient(135deg, ${hero.primaryColor} 0%, ${hero.accentColor} 100%)`,
-                                        }}
+                                  <div className="flex items-center gap-3">
+                                    <div className="shrink-0 w-14 h-14 rounded-lg bg-slate-900/90 border border-slate-700/70 flex items-center justify-center overflow-hidden">
+                                      <HeroPreviewCanvas
+                                        heroId={heroId}
+                                        size={54}
+                                        pose={selected ? (heroId === 'sonic' ? 'peel_out' : 'victory') : 'idle'}
+                                        weaponLevel={selected ? 4 : 1}
+                                        reducedFlashing={isReducedFlashing}
                                       />
-                                      <span className="font-display text-sm font-bold truncate">
-                                        {hero.name}
-                                      </span>
                                     </div>
-                                    <span className="text-[11px] font-mono-num text-amber-300 shrink-0">
-                                      {hero.baseHp} HP
-                                    </span>
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-display text-sm font-bold truncate">
+                                          {hero.name}
+                                        </span>
+                                        <span className="text-[11px] font-mono-num text-amber-300 shrink-0">
+                                          {hero.baseHp} HP
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] font-semibold text-sky-300">
+                                        {hero.weaponTitle}
+                                      </div>
+                                      <p className="text-[11px] text-slate-400 leading-snug">
+                                        {hero.weaponSummary}
+                                      </p>
+                                    </div>
                                   </div>
-                                  <div className="text-[11px] font-semibold text-sky-300">
-                                    {hero.weaponTitle}
-                                  </div>
-                                  <p className="text-[11px] text-slate-400 leading-snug">
-                                    {hero.weaponSummary}
-                                  </p>
                                 </button>
                               );
                             })}
@@ -5927,7 +6068,17 @@ export default function App() {
                   primaryCtaSecondaryStyle={menuTab === 'dark_souls'}
                   onPrimaryCta={() => {
                     setCustomizeDrawerOpen(false);
-                    handleStartSelectedMode();
+                    if (menuTab === 'mega_sonic') {
+                      setMegaSonicActive(true);
+                      triggerModeIntro('mega_sonic');
+                    } else if (menuTab === 'vectormon') {
+                      setVectormonActive(true);
+                      triggerModeIntro('vectormon');
+                    } else {
+                      triggerModeIntro(focusedMode.id, {
+                        onBeginExit: () => handleStartSelectedMode(),
+                      });
+                    }
                   }}
                   onClose={() => setCustomizeDrawerOpen(false)}
                   renderSection={renderCustomizeSection}

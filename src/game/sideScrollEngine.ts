@@ -14,13 +14,16 @@ import {
   isEditableKeyboardTarget,
 } from './inputBuffer';
 import {
+  GENESIS_PHYSICS,
   MAX_WEAPON_UPGRADE_LEVEL,
   MEGA_SONIC_HEROES,
   RING_SHIELD_MAX,
   RING_SHIELD_MIN,
   buildMegaSonicStages,
   computeBossArenaCamera,
+  computeCameraTopY,
   computeRingShieldBonus,
+  computeRunCameraScale,
   computeStageClearBonus,
   consumeRingShieldHit,
   deriveStolenWeapon,
@@ -32,6 +35,7 @@ import {
   rollMegaSonicDrops,
   saveStageGhostIfFaster,
   stepDropMagnet,
+  stepGenesisGroundVelocity,
   stepJumpAndFlight,
   type CollectibleRing,
   type CrumbleBridge,
@@ -218,7 +222,7 @@ interface FloatingCallout {
   maxLife: number;
 }
 
-const GRAVITY = 1650;
+const GRAVITY = GENESIS_PHYSICS.gravity;
 
 export class SideScrollEngine {
   private canvas: HTMLCanvasElement;
@@ -258,6 +262,7 @@ export class SideScrollEngine {
   private activeStolenIdx = -1; // -1 = default hero buster/shoes
   private ringBank = 0;
   private onGrindRail = false;
+  private isSkidding = false;
   private crumbleStates: Array<{
     bridge: CrumbleBridge;
     state: 'solid' | 'shaking' | 'gone';
@@ -288,6 +293,7 @@ export class SideScrollEngine {
   });
   private timeScale = 1;
   private calmShake = false;
+  private reducedFlashing = false;
   private cpuControl = false;
   private cpuAutoAdvanceTimer = 0;
   private cameraTrauma = 0;
@@ -302,6 +308,8 @@ export class SideScrollEngine {
 
   // Camera
   private camX = 0;
+  private camY = 0;
+  private renderWorldScale = 1.8;
 
   // Entities
   private props: RenderProp[] = [];
@@ -541,6 +549,14 @@ export class SideScrollEngine {
     return this.calmShake;
   }
 
+  public setReducedFlashing(v: boolean): void {
+    this.reducedFlashing = v;
+  }
+
+  public getReducedFlashing(): boolean {
+    return this.reducedFlashing;
+  }
+
   public setCpuControl(v: boolean): void {
     this.cpuControl = v;
     this.cpuAutoAdvanceTimer = 0;
@@ -596,6 +612,7 @@ export class SideScrollEngine {
     this.activeStolenIdx = -1;
     this.ringBank = 0;
     this.onGrindRail = false;
+    this.isSkidding = false;
     this.transformTier = 1;
     this.maxHp = this.hero.baseHp;
     this.hp = this.maxHp;
@@ -645,7 +662,16 @@ export class SideScrollEngine {
     this.stageTookDamage = false;
     this.stageElapsedSec = 0;
 
+    const { h } = this.getViewSize();
+    const startScale = computeRunCameraScale(h);
+    this.renderWorldScale = startScale;
     this.camX = 0;
+    this.camY = computeCameraTopY({
+      floorY: this.layout.floorY,
+      viewH: h / startScale,
+      playerY: this.py,
+      bossGateLocked: false,
+    });
     this.simClock.reset();
     this.cameraTrauma = 0;
     this.hitstopTimer = 0;
@@ -668,6 +694,7 @@ export class SideScrollEngine {
     this.particles = [];
     this.callouts = [];
     this.onGrindRail = false;
+    this.isSkidding = false;
     this.crumbleStates = this.layout.crumbleBridges.map((bridge) => ({
       bridge,
       state: 'solid' as const,
@@ -917,7 +944,15 @@ export class SideScrollEngine {
         arenaLeft: this.layout.arenaLeft,
         arenaRight: this.layout.arenaRight,
       });
+      this.renderWorldScale += (arenaCam.worldScale - this.renderWorldScale) * Math.min(1, dt * 5.2);
       this.camX += (arenaCam.camX - this.camX) * Math.min(1, dt * 6.5);
+      const targetIntroCamY = computeCameraTopY({
+        floorY: this.layout.floorY,
+        viewH: h / this.renderWorldScale,
+        playerY: this.py,
+        bossGateLocked: true,
+      });
+      this.camY += (targetIntroCamY - this.camY) * Math.min(1, dt * 6.5);
 
       // Settle player cleanly onto the left half of the centered boss arena
       this.pvx = 0;
@@ -998,37 +1033,49 @@ export class SideScrollEngine {
     const maxSpeed =
       this.hero.moveSpeed * (1 + wepSpec.speedBonus + ringBonus.speedBonus) * tierSpeedMult * boostMult;
 
+    const isSonic = this.hero.id === 'sonic';
+    const isRolling = isSonic && this.spinDashTimer > 0 && this.grounded;
+    const horiz = stepGenesisGroundVelocity({
+      vx: this.pvx,
+      vy: this.pvy,
+      moveX: input.moveX,
+      grounded: this.grounded,
+      rolling: isRolling,
+      maxSpeed,
+      isSonic,
+      dt,
+    });
+    this.pvx = horiz.vx;
+    this.isSkidding = horiz.skidding;
     if (input.moveX !== 0) {
       this.facing = input.moveX > 0 ? 1 : -1;
-      const accel = this.grounded ? 2600 : 1850;
-      this.pvx += input.moveX * accel * dt;
-      if (Math.abs(this.pvx) > maxSpeed && this.spinDashTimer <= 0) {
-        this.pvx = Math.sign(this.pvx) * maxSpeed;
-      }
-      this.walkCycle += dt * (this.hero.id === 'sonic' ? 16 : 12);
-    } else if (this.spinDashTimer <= 0) {
-      const friction = this.grounded ? 2200 : 650;
-      if (Math.abs(this.pvx) <= friction * dt) {
-        this.pvx = 0;
-      } else {
-        this.pvx -= Math.sign(this.pvx) * friction * dt;
-      }
+      const speedRatio = Math.min(1.6, Math.abs(this.pvx) / Math.max(120, this.hero.moveSpeed));
+      this.walkCycle += dt * (isSonic ? 8 + speedRatio * 14 : 12);
+    } else if (Math.abs(this.pvx) > 25 && this.grounded) {
+      const speedRatio = Math.min(1.6, Math.abs(this.pvx) / Math.max(120, this.hero.moveSpeed));
+      this.walkCycle += dt * (6 + speedRatio * 12);
+    }
+    if (horiz.skidding && Math.random() < 0.45) {
+      this.spawnParticles(this.px - this.facing * 8, this.py - 2, 1, '#e2e8f0');
     }
 
-    // Sonic Spin-Dash / Mega Slide Dash (buffered across hitstop & cooldowns)
+    // Sonic Spin-Dash (authentic Genesis rolling burst) / Mega Slide Dash
     if ((input.dashPressed || this.dashBuffer > 0) && this.dashCooldown <= 0) {
       this.dashBuffer = 0;
-      this.dashCooldown = this.hero.id === 'sonic' ? 0.52 : 0.7;
-      this.spinDashTimer = this.hero.id === 'sonic' ? 0.34 : 0.2;
-      this.pvx = this.facing * (this.hero.id === 'sonic' ? 760 : 610);
-      if (this.hero.id === 'sonic') {
-        this.invulnTimer = Math.max(this.invulnTimer, 0.34);
+      this.dashCooldown = isSonic ? 0.56 : 0.7;
+      this.spinDashTimer = isSonic ? 0.52 : 0.22;
+      const dashSpeed = isSonic
+        ? Math.max(GENESIS_PHYSICS.spinDashBaseSpeed, Math.min(GENESIS_PHYSICS.spinDashMaxSpeed, Math.abs(this.pvx) + 420))
+        : 610;
+      this.pvx = this.facing * dashSpeed;
+      if (isSonic) {
+        this.invulnTimer = Math.max(this.invulnTimer, 0.42);
       }
       this.audio?.playDash();
       this.spawnParticles(this.px, this.py - 18, 8, this.hero.secondaryColor);
     }
 
-    // Jump + Hold-Jump Short Flight / Hover
+    // Jump + Variable Short-Hop Cutoff + Hold-Jump Short Flight / Hover
     const maxFuel = this.getMaxFlightFuel();
     const jf = stepJumpAndFlight({
       grounded: this.grounded,
@@ -1042,6 +1089,7 @@ export class SideScrollEngine {
       flightLiftAccel: this.hero.flightLiftAccel,
       flightMaxUpSpeed: this.hero.flightMaxUpSpeed,
       gravity: GRAVITY,
+      jumpReleaseCutoff: GENESIS_PHYSICS.jumpReleaseCutoff,
       dt,
     });
     this.pvy = jf.vy;
@@ -1253,20 +1301,37 @@ export class SideScrollEngine {
     this.updateEffects(dt);
     this.evaluateTransformations();
 
-    // Camera follow with dynamic look-ahead (centers on Boss Arena cleanly when locked)
+    // Genesis-proportioned Camera Follow: soft ±90px look-ahead, scroll cap, vertical tracking, and smooth arena zoom-out
     const { w, h } = this.getViewSize();
-    const baseScale = Math.max(0.8, Math.min(1.25, h / 680));
-    const baseViewW = w / baseScale;
-    const lookAhead = this.facing * 95 + this.pvx * 0.16;
+    const runScale = computeRunCameraScale(h);
+    const arenaCam = computeBossArenaCamera({
+      canvasWidth: w,
+      canvasHeight: h,
+      arenaLeft: this.layout.arenaLeft,
+      arenaRight: this.layout.arenaRight,
+    });
+    const targetScale = this.bossGateLocked ? arenaCam.worldScale : runScale;
+    this.renderWorldScale += (targetScale - this.renderWorldScale) * Math.min(1, dt * 6.5);
+    const activeViewW = w / this.renderWorldScale;
+    const activeViewH = h / this.renderWorldScale;
+    const speedRatio = Math.max(-1, Math.min(1, this.pvx / Math.max(200, this.hero.moveSpeed)));
+    const lookAhead = Math.max(
+      -GENESIS_PHYSICS.camLookAheadMax,
+      Math.min(GENESIS_PHYSICS.camLookAheadMax, this.facing * 42 + speedRatio * 48),
+    );
     const targetCamX = this.bossGateLocked
-      ? computeBossArenaCamera({
-          canvasWidth: w,
-          canvasHeight: h,
-          arenaLeft: this.layout.arenaLeft,
-          arenaRight: this.layout.arenaRight,
-        }).camX
-      : Math.max(0, Math.min(this.layout.stageWidth - baseViewW, this.px + lookAhead - baseViewW * 0.42));
-    this.camX += (targetCamX - this.camX) * Math.min(1, dt * 8.5);
+      ? arenaCam.camX
+      : Math.max(0, Math.min(this.layout.stageWidth - activeViewW, this.px + lookAhead - activeViewW * 0.44));
+    const maxStep = GENESIS_PHYSICS.camMaxScrollPerSec * dt;
+    const rawDeltaX = (targetCamX - this.camX) * Math.min(1, dt * 9);
+    this.camX += Math.max(-maxStep, Math.min(maxStep, rawDeltaX));
+    const targetCamY = computeCameraTopY({
+      floorY: this.layout.floorY,
+      viewH: activeViewH,
+      playerY: this.py,
+      bossGateLocked: this.bossGateLocked,
+    });
+    this.camY += (targetCamY - this.camY) * Math.min(1, dt * 7.5);
   }
 
   private handlePlayerAttack(
@@ -2392,15 +2457,8 @@ export class SideScrollEngine {
 
   private render(): void {
     const { w, h } = this.getViewSize();
-    const baseScale = Math.max(0.8, Math.min(1.25, h / 680));
-    const arenaCam = computeBossArenaCamera({
-      canvasWidth: w,
-      canvasHeight: h,
-      arenaLeft: this.layout.arenaLeft,
-      arenaRight: this.layout.arenaRight,
-    });
-    const worldScale = this.bossGateLocked ? arenaCam.worldScale : baseScale;
-    const shakeMag = this.calmShake ? 0 : this.cameraTrauma * this.cameraTrauma * 18;
+    const worldScale = this.renderWorldScale;
+    const shakeMag = this.calmShake ? 0 : this.cameraTrauma * this.cameraTrauma * 12;
     const shakeX = shakeMag * Math.sin(this.shakeTime * 57.3);
     const shakeY = shakeMag * Math.cos(this.shakeTime * 68.1);
 
@@ -2412,6 +2470,7 @@ export class SideScrollEngine {
       hero: this.hero,
       worldScale,
       camX: this.camX,
+      camY: this.camY,
       shakeX,
       shakeY,
       time: this.runElapsedSec,
@@ -2423,6 +2482,8 @@ export class SideScrollEngine {
       facing: this.facing,
       grounded: this.grounded,
       isFlying: this.isFlying,
+      onGrindRail: this.onGrindRail,
+      isSkidding: this.isSkidding,
       walkCycle: this.walkCycle,
       squashX: this.squashX,
       squashY: this.squashY,
@@ -2433,6 +2494,7 @@ export class SideScrollEngine {
       spinDashTimer: this.spinDashTimer,
       speedBoostTimer: this.speedBoostTimer,
       recoilTimer: this.recoilTimer,
+      weaponLevel: this.weaponLevel,
       transformTier: this.transformTier,
       transformBeamTimer: this.transformBeamTimer,
       ringBank: this.ringBank,
@@ -2453,6 +2515,7 @@ export class SideScrollEngine {
       particles: this.particles,
       callouts: this.callouts,
       afterimages: this.afterimages,
+      reducedFlashing: this.reducedFlashing,
     });
   }
 }

@@ -28,6 +28,7 @@ import { CpuAutoPlayToggle, useCpuAutoPlay } from './CpuAutoPlayToggle';
 import type { AudioVolumesPatch } from './VolumeControlButton';
 import { ModeShellHeader } from './ModeShellHeader';
 import { ModePauseOverlay } from './ModePauseOverlay';
+import { HeroPreviewCanvas } from './HeroPreviewCanvas';
 import { useGameClockControl } from '../hooks/useGameClockControl';
 import {
   applyBodyGameState,
@@ -118,6 +119,10 @@ export function SideScrollShell({
   }, [calmShake]);
 
   useEffect(() => {
+    engineRef.current?.setReducedFlashing(reducedFlashing);
+  }, [reducedFlashing]);
+
+  useEffect(() => {
     engineRef.current?.setCpuControl(cpuEnabled);
   }, [cpuEnabled]);
 
@@ -176,6 +181,7 @@ export function SideScrollShell({
       },
     });
     engine.setCalmShake(calmShake);
+    engine.setReducedFlashing(reducedFlashing);
     engine.setCpuControl(cpuEnabled);
     engine.setTimeScale(clock.speedRef.current);
     engineRef.current = engine;
@@ -330,18 +336,27 @@ export function SideScrollShell({
               style={{ borderColor: `${hud.accentHex}88` }}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className="w-2.5 h-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: hud.hero.primaryColor }}
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-lg bg-slate-950/90 border shrink-0 flex items-center justify-center overflow-hidden"
+                    style={{ borderColor: `${hud.accentHex}77` }}
+                  >
+                    <HeroPreviewCanvas
+                      heroId={hud.hero.id}
+                      size={40}
+                      pose={hud.isFlying ? 'hover' : hud.onGrindRail ? 'grind' : 'idle'}
+                      weaponLevel={hud.weaponLevel}
+                      transformTier={hud.transformTier}
+                      reducedFlashing={reducedFlashing}
                     />
-                    <span className="font-display text-sm font-extrabold text-white truncate">
-                      {hud.hero.name}
-                    </span>
                   </div>
-                  <div className="text-[11px] font-semibold text-sky-300 truncate">
-                    {hud.weaponTitle}
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-extrabold text-white truncate">
+                      {hud.hero.name}
+                    </div>
+                    <div className="text-[11px] font-semibold text-sky-300 truncate">
+                      {hud.weaponTitle}
+                    </div>
                   </div>
                 </div>
                 <span
@@ -831,13 +846,19 @@ export function SideScrollShell({
                     setActiveHeroId(hid);
                     setRunNonce((n) => n + 1);
                   }}
-                  className={`py-2 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                  className={`py-2 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
                     activeHeroId === hid
                       ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                       : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
                   }`}
                 >
-                  {hid === 'mega' ? 'Run as Mega Striker' : 'Run as Sonic Dasher'}
+                  <HeroPreviewCanvas
+                    heroId={hid}
+                    size={32}
+                    pose={activeHeroId === hid ? (hid === 'sonic' ? 'peel_out' : 'victory') : 'idle'}
+                    reducedFlashing={reducedFlashing}
+                  />
+                  <span>{hid === 'mega' ? 'Run as Mega Striker' : 'Run as Sonic Dasher'}</span>
                 </button>
               ))}
             </div>
