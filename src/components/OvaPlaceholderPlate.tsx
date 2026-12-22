@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  OVA_CREATOR_GIRLS,
   getOvaPortraitDropInPath,
   type OvaCreatorProfile,
   type OvaEditionDef,
@@ -242,7 +243,7 @@ export function OvaPlaceholderPlate({
           {!compact && (
             <div className="relative z-10 flex items-center justify-between px-5 pt-5 text-[11px] font-mono tabular-nums tracking-wider text-slate-200/80">
               <span>Plate {edition.plateNumber} / 07</span>
-              <span>{creator.indexLabel} / 12</span>
+              <span>{creator.indexLabel} / {String(OVA_CREATOR_GIRLS.length).padStart(2, '0')}</span>
             </div>
           )}
 

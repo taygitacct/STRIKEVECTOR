@@ -12,6 +12,16 @@
  * and 1x-silhouette readability invariants shared with all bespoke sprites.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import {
+  spEllipse,
+  spFourPointStar,
+  spGlowAura,
+  spGroundShadow,
+  spLine,
+  spPoly,
+  spPx,
+  spVbox,
+} from './vectormonSpritePrimitives';
 
 function clampByte(n: number): number {
   return Math.max(0, Math.min(255, Math.round(n)));
@@ -1908,137 +1918,244 @@ function drawSodapoppin(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, 
   glow(ctx, 25, -24 + bob, 4, cyan, 0.35);
 };
 
-// ---- drawValkyrae ----
+// ---------------------------------------------------------------------------
+// VALKYRAE — 100T Crimson Valkyrie (Rebecca-Level Hourglass Overhaul)
+//   Normal: Jet-black hair w/ fiery crimson peek-a-boo streaks & flowing high
+//           ponytail, winged crimson-gold tiara, translucent glowing wing-blades,
+//           100T cropped crimson/black moto corset & pleated skirt, curvy thighs,
+//           thigh-high heeled boots, valkyrie blade, fierce amber-ruby eyes!
+//   Shiny:  Gilded Valkyrie — ivory/gold armor, champagne-blonde streaks,
+//           sapphire eyes & radiant golden-cyan wing-blades!
+// ---------------------------------------------------------------------------
 function drawValkyrae(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const float = Math.sin(t * 3.4) * 1.2;
-  const armor = pal.shiny ? '#fbbf24' : '#e11d48';
-  const armorDark = pal.shiny ? '#f59e0b' : '#9f1239';
-  const chrome = '#cbd5e1';
-  const skin = '#f3cfb0';
-  const hair = pal.shiny ? '#38bdf8' : '#f472b6';
-  const flame = pal.shiny ? '#fde047' : '#fb7185';
-  const wingCore = pal.shiny ? '#fef08a' : '#fda4af';
+  const bob = Math.sin(t * 3.1) * 1.0;
+  const flap = Math.sin(t * 4.6) * 2.0;
+  const sway = Math.sin(t * 2.4) * 1.5;
+  const spark = Math.sin(t * 5.0) * 1.0;
+  const sh = pal.shiny;
 
-  groundShadow(ctx, 20, 5.5, 26, flame);
-  glow(ctx, 0, -10 + float, 30, flame, 0.2);
+  const skin = '#f5d2b8';
+  const skinShade = '#d9a484';
+  const skinHi = '#fff2e6';
+  const hair = sh ? '#f6e0b5' : '#13141c';
+  const hairMid = sh ? '#d4a359' : '#262938';
+  const hairHi = sh ? '#fffbeb' : '#4a526e';
+  const streak = sh ? '#38bdf8' : '#e11d48';
+  const primary = sh ? '#facc15' : '#e11d48';
+  const primaryDeep = sh ? '#b45309' : '#9f1239';
+  const dark = sh ? '#1e293b' : '#12121a';
+  const darkMid = sh ? '#334155' : '#262533';
+  const wingGlow = sh ? '#67e8f9' : '#fb7185';
+  const gold = '#fde047';
+  const eyeCol = sh ? '#0284c7' : '#be123c';
+  const eyeHi = sh ? '#bae6fd' : '#fda4af';
 
-  // ---- Glass wing-blades (translucent membranes over chrome spars) ----
-  const flap = Math.sin(t * 5.0) * 2.0;
+  spGroundShadow(ctx, 21, 5.2, 25, wingGlow);
+  spGlowAura(ctx, 0, -6 + bob, 30, wingGlow, 0.18);
+
+  // --- TRANSLUCENT GLOWING VALKYRIE WING-BLADES ---
   for (const side of [-1, 1] as const) {
-    const sx = side;
-    // Chrome spar
-    poly(
+    spPoly(
       ctx,
       [
-        [sx * 10, -12 + float],
-        [sx * 26, -26 + flap],
-        [sx * 27, -23 + flap],
-        [sx * 12, -9 + float],
+        [side * 8, -9 + bob],
+        [side * 25, -24 + bob + flap],
+        [side * 29, -14 + bob + flap * 0.7],
+        [side * 22, -4 + bob + flap * 0.4],
+        [side * 10, -2 + bob],
       ],
-      chrome,
+      sh ? 'rgba(103, 232, 249, 0.28)' : 'rgba(251, 113, 133, 0.30)',
+      wingGlow,
+      1.3,
     );
-    // Glass membrane panels between spars
-    poly(
-      ctx,
-      [
-        [sx * 12, -10 + float],
-        [sx * 26, -24 + flap],
-        [sx * 29, -6 + flap * 0.6],
-        [sx * 15, 4 + float],
-      ],
-      'rgba(0,0,0,0)',
-      mix(wingCore, '#ffffff', 0.3),
-      1.8,
-    );
-    ctx.save();
-    ctx.globalAlpha = 0.4;
-    poly(
-      ctx,
-      [
-        [sx * 12, -10 + float],
-        [sx * 26, -24 + flap],
-        [sx * 29, -6 + flap * 0.6],
-        [sx * 15, 4 + float],
-      ],
-      wingCore,
-      '',
-      0,
-    );
-    ctx.restore();
-    // Refraction glint on membrane
-    px(ctx, sx * 20 - (side < 0 ? 0 : 2), -16 + flap * 0.7, 3, 1, '#f8fafc');
-    px(ctx, sx * 24 - (side < 0 ? 0 : 1), -12 + flap * 0.5, 1, 4, '#f0f9ff');
+    spLine(ctx, side * 9, -9 + bob, side * 25, -24 + bob + flap, gold, 1.8);
+    spLine(ctx, side * 11, -5 + bob, side * 27, -14 + bob + flap * 0.7, '#f8fafc', 1.1);
+    spPx(ctx, side * 21 - (side < 0 ? 1 : 0), -15 + bob + flap * 0.7, 2, 3, '#ffffff');
   }
 
-  // ---- Legs: chrome greaves + crimson boots ----
-  metalBox(ctx, -9, 9, 7, 12, chrome);
-  metalBox(ctx, 2, 9, 7, 12, chrome);
-  vbox(ctx, -11, 20, 9, 5, armor);
-  vbox(ctx, 2, 20, 9, 5, armor);
-  px(ctx, -10, 21, 7, 1, '#fecdd3');
-  px(ctx, 3, 21, 7, 1, '#fecdd3');
+  // --- GLEAMING CRIMSON-CHROME VALKYRIE BLADE (behind right shoulder) ---
+  spLine(ctx, -19, 16, 20, -28 + bob * 0.6, '#1e293b', 3.4);
+  spLine(ctx, -18, 15, 20, -28 + bob * 0.6, '#cbd5e1', 1.6);
+  spPoly(ctx, [[15, -24 + bob * 0.6], [24, -34 + bob * 0.6], [22, -23 + bob * 0.6]], primary);
+  spPx(ctx, 20, -30 + bob * 0.6, 2, 3, '#ffffff');
 
-  // ---- Torso: crimson-chrome env-mapped cuirass ----
-  metalBox(ctx, -11, -9 + float, 22, 18, armor);
-  px(ctx, -11, -4 + float, 22, 1, '#f8fafc'); // horizon reflection
+  // --- FLOWING HIGH JET-BLACK PONYTAIL W/ CRIMSON PEEK-A-BOO STREAKS ---
+  spPoly(
+    ctx,
+    [
+      [-5, -25 + bob],
+      [6, -25 + bob],
+      [14 + sway * 0.6, -15 + bob],
+      [17 + sway, 1 + bob],
+      [12 + sway * 0.9, 6 + bob],
+      [8 + sway * 0.4, -8 + bob],
+    ],
+    hair,
+  );
+  spPoly(ctx, [[7, -20 + bob], [13 + sway * 0.6, -12 + bob], [14 + sway * 0.9, 2 + bob], [11 + sway * 0.5, -4 + bob]], streak, null);
+  spPx(ctx, 9 + sway * 0.4, -18 + bob, 2, 5, hairHi);
+
+  // --- CURVY SCULPTED THIGHS & THIGH-HIGH HEEL BOOTS (flush y = 25) ---
+  spPoly(ctx, [[-10, 8 + bob * 0.4], [-2, 8 + bob * 0.4], [-3, 15], [-11, 15]], skin);
+  spPx(ctx, -9, 10 + bob * 0.3, 2, 4, skinHi);
+  spPx(ctx, -4, 10 + bob * 0.3, 1, 4, skinShade);
+  spPoly(ctx, [[2, 8 + bob * 0.4], [10, 8 + bob * 0.4], [11, 15], [3, 15]], skin);
+  spPx(ctx, 7, 10 + bob * 0.3, 2, 4, skinHi);
+  spPx(ctx, 3, 10 + bob * 0.3, 1, 4, skinShade);
+
+  // Glossy black thigh-high boots w/ gold knee caps & crimson soles
+  spPoly(ctx, [[-11, 14], [-3, 14], [-4, 22], [-11, 22]], dark);
+  spPx(ctx, -11, 14, 8, 2, primary);
+  spPx(ctx, -8, 16, 2, 2, gold);
+  spPx(ctx, -10, 17, 2, 4, darkMid);
+  spPoly(ctx, [[3, 14], [11, 14], [11, 22], [4, 22]], dark);
+  spPx(ctx, 3, 14, 8, 2, primary);
+  spPx(ctx, 6, 16, 2, 2, gold);
+  spPx(ctx, 8, 17, 2, 4, darkMid);
+
+  spVbox(ctx, -12, 21, 7, 4, dark);
+  spPx(ctx, -12, 24, 7, 1, primary);
+  spVbox(ctx, 5, 21, 7, 4, dark);
+  spPx(ctx, 5, 24, 7, 1, primary);
+
+  // --- WIDE HIPS & PLEATED 100T CRIMSON-BLACK SKIRT + SASH BELT ---
+  spPoly(
+    ctx,
+    [
+      [-7, 1 + bob * 0.7],
+      [7, 1 + bob * 0.7],
+      [13, 10 + bob * 0.4],
+      [6, 11 + bob * 0.4],
+      [0, 10 + bob * 0.4],
+      [-6, 11 + bob * 0.4],
+      [-13, 10 + bob * 0.4],
+    ],
+    dark,
+  );
+  spLine(ctx, -12, 9 + bob * 0.4, 12, 9 + bob * 0.4, primary, 1.4);
+  spLine(ctx, -5, 2 + bob * 0.7, -8, 10 + bob * 0.4, darkMid, 1.1);
+  spLine(ctx, 5, 2 + bob * 0.7, 8, 10 + bob * 0.4, darkMid, 1.1);
+  spPx(ctx, -7, 1 + bob * 0.7, 14, 2, primaryDeep);
+  spVbox(ctx, -2, 0 + bob * 0.7, 4, 3, gold);
+  spPx(ctx, -1, 1 + bob * 0.7, 2, 1, '#fff');
+
+  // --- NARROW WAIST & BOMBASTIC 100T CROPPED VALKYRIE CORSET + MOTO JACKET ---
+  spPoly(ctx, [[-5, -2 + bob], [5, -2 + bob], [6, 1 + bob * 0.7], [-6, 1 + bob * 0.7]], skin);
+  spPx(ctx, -1, -1 + bob, 2, 1, skinShade);
+
+  spPoly(
+    ctx,
+    [
+      [-8, -10 + bob],
+      [8, -10 + bob],
+      [10, -5 + bob],
+      [6, -1 + bob],
+      [-6, -1 + bob],
+      [-10, -5 + bob],
+    ],
+    primary,
+  );
   if (!isBack) {
-    // Layered chest plate + emissive core gem
-    poly(ctx, [[-9, -9 + float], [9, -9 + float], [6, -2 + float], [-6, -2 + float]], armorDark);
-    glow(ctx, 0, -4 + float, 6, flame, 0.45);
-    px(ctx, -2, -6 + float, 4, 4, '#ffe4e6');
-    px(ctx, -1, -5 + float, 2, 2, flame);
-    // Skirt tassets
-    poly(ctx, [[-11, 9 + float], [-4, 9 + float], [-5, 16], [-12, 14]], armorDark);
-    poly(ctx, [[11, 9 + float], [4, 9 + float], [5, 16], [12, 14]], armorDark);
+    // Eye-catching sculpted hourglass bust in crimson/black valkyrie bustier
+    spEllipse(ctx, -4.2, -5.5 + bob, 4.9, 4.1, primary, '#0d111b', 0.95);
+    spEllipse(ctx, 4.2, -5.5 + bob, 4.9, 4.1, primary, '#0d111b', 0.95);
+    spPx(ctx, -7, -2 + bob, 6, 1, primaryDeep);
+    spPx(ctx, 1, -2 + bob, 6, 1, primaryDeep);
+    spPx(ctx, -6, -8 + bob, 4, 1, '#ffffff');
+    spPx(ctx, 2, -8 + bob, 4, 1, '#ffffff');
+    // Sleek black tactical collar & radiant heart-ruby chest gem
+    spPoly(ctx, [[-4, -10 + bob], [4, -10 + bob], [0, -6 + bob]], skin, '#0d111b', 0.7);
+    spFourPointStar(ctx, 0, -4.5 + bob, 2.2, gold);
+    // Open cropped black 100T moto shoulders & crisp white stripe accent
+    spPoly(ctx, [[-12, -11 + bob], [-6, -10 + bob], [-6, -1 + bob], [-11, -2 + bob]], dark);
+    spPoly(ctx, [[12, -11 + bob], [6, -10 + bob], [6, -1 + bob], [11, -2 + bob]], dark);
+    spPx(ctx, -11, -8 + bob, 4, 1, '#ffffff');
+    spPx(ctx, 7, -8 + bob, 4, 1, '#ffffff');
+    // Choker w/ gold pendant
+    spPx(ctx, -4, -11 + bob, 8, 1.5, dark);
+    spPx(ctx, -1, -10 + bob, 2, 1, gold);
   } else {
-    metalBox(ctx, -8, -6 + float, 16, 10, chrome); // back plate
-    px(ctx, -5, -2 + float, 10, 2, armorDark);
+    spPoly(ctx, [[-12, -11 + bob], [12, -11 + bob], [9, -1 + bob], [-9, -1 + bob]], dark);
+    spPx(ctx, -8, -8 + bob, 16, 1, '#ffffff');
+    spFourPointStar(ctx, 0, -5 + bob, 3.2, gold);
   }
 
-  // ---- Arms + chrome vambraces ----
-  vbox(ctx, -17, -8 + float, 6, 10, armor);
-  vbox(ctx, 11, -8 + float, 6, 10, armor);
-  metalBox(ctx, -18, 2 + float, 7, 6, chrome);
-  metalBox(ctx, 11, 2 + float, 7, 6, chrome);
-  px(ctx, -17, 7 + float, 5, 4, skin);
-  px(ctx, 12, 7 + float, 5, 4, skin);
+  // Sculpted dynamic arms & chrome-trimmed gauntlets
+  spPoly(ctx, [[-11, -10 + bob], [-16, -5 + bob], [-16, 2 + bob], [-11, 2 + bob], [-10, -4 + bob]], dark);
+  spPx(ctx, -15, -1 + bob, 4, 2, primary);
+  spPx(ctx, -12, 2 + bob, 3, 2, skin); // confident hand on hip
+  spPoly(ctx, [[11, -10 + bob], [17, -6 + bob], [17, 1 + bob], [12, 1 + bob], [10, -4 + bob]], dark);
+  spPx(ctx, 13, -3 + bob, 4, 2, primary);
+  spPx(ctx, 13, 1 + bob, 3, 2, skin);
 
-  // ---- Head: ponytail + emissive hair-flame core ----
-  vbox(ctx, -9, -25 + float, 18, 15, skin);
-  // High ponytail (organic gradient) with flame-tip emissive
-  organicBox(ctx, -4, -34 + float, 8, 8, hair);
-  poly(ctx, [[-3, -34 + float], [0, -40 + float], [3, -34 + float]], flame);
-  const flick = Math.sin(t * 8);
-  if (flick > 0) {
-    px(ctx, -1, -42 + float, 2, 3, mix(flame, '#ffffff', 0.4));
-    glow(ctx, 0, -38 + float, 6, flame, 0.4);
-  } else {
-    px(ctx, 1, -41 + float, 2, 2, flame);
-    glow(ctx, 1, -37 + float, 5, flame, 0.3);
-  }
-  // Chrome circlet with gem
-  metalBox(ctx, -10, -24 + float, 20, 3, chrome);
-  glow(ctx, 0, -23 + float, 4, flame, 0.4);
-  px(ctx, -1, -24 + float, 3, 3, '#ffe4e6');
+  // --- SCULPTED ANIME HEAD ---
+  spEllipse(ctx, 0, -18.5 + bob, 8.0, 7.6, skin);
 
-  if (!isBack) {
-    // Bright confident eyes
-    px(ctx, -6, -18 + float, 4, 3, '#fff');
-    px(ctx, 2, -18 + float, 4, 3, '#fff');
-    px(ctx, -5, -17 + float, 2, 2, armor);
-    px(ctx, 3, -17 + float, 2, 2, armor);
-    px(ctx, -5, -17 + float, 1, 1, '#fdf2f8');
-    px(ctx, 3, -17 + float, 1, 1, '#fdf2f8');
-    // Small smile
-    px(ctx, -2, -12 + float, 5, 1, '#9f1239');
-    // Side hair strands
-    px(ctx, -10, -22 + float, 2, 8, hair);
-    px(ctx, 8, -22 + float, 2, 8, hair);
+  // Sleek jet-black layered bangs w/ crimson peek-a-boo cheek streaks!
+  spPoly(
+    ctx,
+    [
+      [-10, -21 + bob],
+      [-8, -26 + bob],
+      [0, -28 + bob],
+      [8, -26 + bob],
+      [10, -21 + bob],
+      [11, -11 + bob],
+      [8, -11 + bob],
+      [7, -20 + bob],
+      [3, -19 + bob],
+      [0, -22 + bob],
+      [-3, -19 + bob],
+      [-7, -20 + bob],
+      [-8, -11 + bob],
+      [-11, -11 + bob],
+    ],
+    hair,
+  );
+  spPx(ctx, -6, -25 + bob, 12, 2, hairHi);
+  spPx(ctx, -10, -15 + bob, 2, 4, streak); // iconic crimson streak!
+  spPx(ctx, 8, -15 + bob, 2, 4, streak);
+
+  // Iconic winged crimson-and-gold Valkyrie tiara/circlet!
+  spPoly(ctx, [[-8, -23 + bob], [0, -25 + bob], [8, -23 + bob], [6, -22 + bob], [0, -23 + bob], [-6, -22 + bob]], gold);
+  spPoly(ctx, [[-8, -23 + bob], [-13, -29 + bob], [-7, -25 + bob]], primary);
+  spPoly(ctx, [[8, -23 + bob], [13, -29 + bob], [7, -25 + bob]], primary);
+  spPx(ctx, -1, -26 + bob, 2, 2, wingGlow);
+
+  if (isBack) {
+    spPoly(
+      ctx,
+      [
+        [-9, -23 + bob],
+        [9, -23 + bob],
+        [11, -9 + bob],
+        [6, -7 + bob],
+        [-6, -7 + bob],
+        [-11, -9 + bob],
+      ],
+      hair,
+    );
+    spPx(ctx, -6, -20 + bob, 12, 2, hairHi);
+    spPx(ctx, -5, -11 + bob, 10, 2, streak);
   } else {
-    px(ctx, -6, -22 + float, 12, 3, hair);
-    px(ctx, -3, -19 + float, 6, 5, adj(hair, 0.8));
+    // Fierce winged dark liner + warm ruby-amber glowing anime eyes!
+    spLine(ctx, -7, -19 + bob, -2, -18.3 + bob, '#09090b', 1.9);
+    spLine(ctx, 2, -18.3 + bob, 7, -19 + bob, '#09090b', 1.9);
+    spPx(ctx, -5.5, -18 + bob, 3.6, 3.2, eyeCol);
+    spPx(ctx, 1.9, -18 + bob, 3.6, 3.2, eyeCol);
+    spPx(ctx, -4, -17.5 + bob, 1.2, 2, '#09090b');
+    spPx(ctx, 3, -17.5 + bob, 1.2, 2, '#09090b');
+    spPx(ctx, -5.2, -17.8 + bob, 1.3, 1.2, eyeHi);
+    spPx(ctx, 2.2, -17.8 + bob, 1.3, 1.2, eyeHi);
+    spPx(ctx, -6.5, -14.2 + bob, 2.4, 1.2, 'rgba(251, 113, 133, 0.5)');
+    spPx(ctx, 4.1, -14.2 + bob, 2.4, 1.2, 'rgba(251, 113, 133, 0.5)');
+    // Confident commanding smirk
+    spLine(ctx, -2.5, -13 + bob, 2.5, -13.6 + bob, '#9f1239', 1.1);
   }
-};
+
+  spFourPointStar(ctx, -21, -21 + spark * 0.5, 2.4, gold);
+  spFourPointStar(ctx, 23, -19 - spark * 0.5, 2.5, wingGlow);
+}
 
 // ---- drawXElixir ----
 function drawXElixir(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {

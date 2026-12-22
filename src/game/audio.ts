@@ -9,11 +9,15 @@ import {
 import { midiToHz } from './musicArrangements';
 import type { ModeIntroAudioProfile } from './modeIntroLogic';
 import {
+  AUDIO_MASTER_GAIN_SCALE,
   VOICE_BLIP_SPECS,
   getStemMix,
   inferVoiceArchetypeFromSpeaker,
   lerpStemMix,
+  resolveBgmElementVolume,
+  resolveBgmStemGain,
   resolveCrossfadeGains,
+  resolveEffectiveStemState,
   sampleVoiceBlipNote,
   type AudioStemMix,
   type AudioStemState,
@@ -95,7 +99,6 @@ export class AudioEngine {
   private bgmFadeTimer: number | null = null;
   private bgmQueue: number[] = [];
   private bgmErrorStreak = 0;
-  private readonly bgmVolume = 0.28;
   private visibilityListenerAttached = false;
 
   // Dynamic Procedural Soundtrack state
@@ -107,8 +110,9 @@ export class AudioEngine {
   private symphonicLoopCycles = 0;
   private symphonicBus: GainNode | null = null;
   private stemFilter: BiquadFilterNode | null = null;
-  private stemState: AudioStemState = 'combat';
-  private stemMix: AudioStemMix = getStemMix('combat');
+  private normalizeMenuToSplash = true;
+  private stemState: AudioStemState = 'calm';
+  private stemMix: AudioStemMix = getStemMix(resolveEffectiveStemState('calm', true));
   private crossfadeTimer: number | null = null;
   private crossfadeToken = 0;
   private pendingBossThemeId: string | null | undefined = undefined;
@@ -144,7 +148,7 @@ export class AudioEngine {
   }
 
   private getEffectiveMasterGain(): number {
-    return this.muted ? 0 : this.masterVolume * 0.44;
+    return this.muted ? 0 : this.masterVolume * AUDIO_MASTER_GAIN_SCALE;
   }
 
   private getEffectiveMusicBusGain(): number {
@@ -155,10 +159,21 @@ export class AudioEngine {
     return this.sfxVolume * this.modeSfxDuck;
   }
 
+  private getEffectiveMixStemState(): AudioStemState {
+    return resolveEffectiveStemState(this.stemState, this.normalizeMenuToSplash);
+  }
+
+  private getTargetBgmGain(): number {
+    return resolveBgmStemGain(this.stemState, this.normalizeMenuToSplash);
+  }
+
   private getEffectiveBgmElementVolume(): number {
-    if (this.bgmSource) return 1;
-    const stemMul = this.stemState === 'calm' ? 0.72 : 1;
-    return Math.max(0, Math.min(1, this.bgmVolume * this.masterVolume * this.musicVolume * stemMul));
+    return resolveBgmElementVolume({
+      stemGain: this.getTargetBgmGain(),
+      masterVolume: this.masterVolume,
+      musicVolume: this.musicVolume,
+      hasMediaSource: Boolean(this.bgmSource),
+    });
   }
 
   private applyBusGains(rampSec = 0.02): void {
@@ -271,7 +286,7 @@ export class AudioEngine {
       try {
         const src = this.ctx.createMediaElementSource(this.bgm);
         const bgmGain = this.ctx.createGain();
-        bgmGain.gain.value = 0.58;
+        bgmGain.gain.value = this.getTargetBgmGain();
         src.connect(bgmGain);
         bgmGain.connect(this.musicBus ?? this.master ?? this.analyser);
         this.bgm.volume = 1;
@@ -329,14 +344,18 @@ export class AudioEngine {
     const bgm = this.bgm;
     if (!bgm || this.muted) return;
     this.clearBgmFadeTimer();
-    const targetGain = this.stemState === 'calm' ? 0.42 : 0.58;
-    if (this.bgmGain && this.ctx && this.ctx.state === 'running') {
-      const now = this.ctx.currentTime;
-      this.bgmGain.gain.cancelScheduledValues(now);
-      this.bgmGain.gain.setValueAtTime(Math.max(0.001, this.bgmGain.gain.value), now);
-      this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
-      bgm.volume = 1;
-      return;
+    const targetGain = this.getTargetBgmGain();
+    if (this.bgmGain && this.ctx) {
+      if (this.ctx.state === 'running') {
+        const now = this.ctx.currentTime;
+        this.bgmGain.gain.cancelScheduledValues(now);
+        this.bgmGain.gain.setValueAtTime(Math.max(0.001, this.bgmGain.gain.value), now);
+        this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
+        bgm.volume = 1;
+        return;
+      }
+      // Keep bgmGain aligned while AudioContext resumes so there is no post-unlock jump
+      this.bgmGain.gain.value = targetGain;
     }
     const targetVol = this.getEffectiveBgmElementVolume();
     const start = performance.now();
@@ -387,17 +406,46 @@ export class AudioEngine {
     }, outMs);
   }
 
+  private syncStemOutputs(rampSec = 0.18): void {
+    const effectiveState = this.getEffectiveMixStemState();
+    const targetMix = getStemMix(effectiveState);
+    if (!this.ctx) {
+      this.stemMix = targetMix;
+    }
+    if (this.stemFilter && this.ctx && !this.pausedMuffle) {
+      if (this.ctx.state === 'running') {
+        this.stemFilter.frequency.setTargetAtTime(targetMix.lowpassHz, this.ctx.currentTime, rampSec);
+      } else {
+        this.stemFilter.frequency.value = targetMix.lowpassHz;
+      }
+    }
+    if (this.bgmGain && this.ctx && this.musicTheme === 'arcade' && !this.bossThemeOverride) {
+      const targetGain = this.getTargetBgmGain();
+      if (this.ctx.state === 'running') {
+        this.bgmGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, Math.max(0.18, rampSec));
+      } else {
+        this.bgmGain.gain.value = targetGain;
+      }
+    }
+    if (this.bgm && !this.bgmSource) {
+      this.bgm.volume = this.getEffectiveBgmElementVolume();
+    }
+  }
+
+  /**
+   * Keeps the Main Menu music level and low-pass brightness normalized to the
+   * cold-launch Splash Screen level while `TITLE_MENU` is active.
+   */
+  public setSplashMenuNormalization(enabled: boolean): void {
+    if (this.normalizeMenuToSplash === enabled) return;
+    this.normalizeMenuToSplash = enabled;
+    this.syncStemOutputs(0.18);
+  }
+
   public setAudioStemState(state: AudioStemState): void {
     if (this.stemState === state) return;
     this.stemState = state;
-    if (this.stemFilter && this.ctx && this.ctx.state === 'running' && !this.pausedMuffle) {
-      const target = getStemMix(state);
-      this.stemFilter.frequency.setTargetAtTime(target.lowpassHz, this.ctx.currentTime, 0.18);
-    }
-    if (this.bgmGain && this.ctx && this.ctx.state === 'running' && this.musicTheme === 'arcade' && !this.bossThemeOverride) {
-      const targetGain = state === 'calm' ? 0.4 : state === 'tension' ? 0.64 : state === 'victory' ? 0.5 : 0.58;
-      this.bgmGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.22);
-    }
+    this.syncStemOutputs(0.18);
   }
 
   public getAudioStemState(): AudioStemState {
@@ -432,7 +480,7 @@ export class AudioEngine {
   public setPausedMuffle(paused: boolean): void {
     this.pausedMuffle = paused;
     if (!this.stemFilter || !this.ctx || this.ctx.state !== 'running') return;
-    const targetHz = paused ? 1050 : Math.max(getStemMix(this.stemState).lowpassHz, 20000);
+    const targetHz = paused ? 1050 : Math.max(getStemMix(this.getEffectiveMixStemState()).lowpassHz, 20000);
     this.stemFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.12);
   }
 
@@ -1314,7 +1362,7 @@ export class AudioEngine {
     const chordsList = track.chordVoicings && track.chordVoicings.length > 0 ? track.chordVoicings : track.chords;
     const root = rootsList[bar % rootsList.length];
     const chord = chordsList[bar % chordsList.length];
-    this.stemMix = lerpStemMix(this.stemMix, getStemMix(this.stemState), 0.16);
+    this.stemMix = lerpStemMix(this.stemMix, getStemMix(this.getEffectiveMixStemState()), 0.16);
     const stem = this.stemMix;
     const beatDuck = track.sidechain ? (stepInBar % 4 === 0 ? 0.62 : stepInBar % 4 === 1 ? 0.85 : 1.0) : 1.0;
 

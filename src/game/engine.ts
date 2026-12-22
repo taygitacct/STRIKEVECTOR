@@ -1070,6 +1070,7 @@ export class StickFighterEngine {
   public setMenuMusicMode(menuTab: string): void {
     if (this.gameState !== 'TITLE_MENU') return;
     if (this.menuJukeboxActive) return;
+    this.audio.setSplashMenuNormalization(true);
     this.audio.setAudioStemState('calm');
     this.audio.setBossThemeOverride(null);
     if (menuTab === 'dark_souls') {
@@ -9979,6 +9980,7 @@ export class StickFighterEngine {
       const maxHp = Math.max(1, p.stats.getStat('maxHp'));
       return Math.min(min, p.hp / maxHp);
     }, 1);
+    this.audio.setSplashMenuNormalization(this.gameState === 'TITLE_MENU');
     this.audio.setAudioStemState(
       computeStemState({
         gameState: this.gameState,

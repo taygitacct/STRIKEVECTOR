@@ -4,6 +4,17 @@
  * fan-favorite Creators & VTubers, Dark Souls bosses, and matte-paper South Park legends.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import {
+  spEllipse,
+  spFourPointStar,
+  spGlowAura,
+  spGroundShadow,
+  spLine,
+  spMix,
+  spPoly,
+  spPx,
+  spVbox,
+} from './vectormonSpritePrimitives';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -237,188 +248,369 @@ function drawAsmongold(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, i
   r(ctx, frX + (roachX >= 0 ? 5 : -1), 23 + antWiggle, 2, 1, '#3b1d07');
 }
 
+// ---------------------------------------------------------------------------
+// FILIAN — Acrobatic Rindo Cat-Girl Gremlin (Emiru/Ironmouse Hourglass Polish)
+//   Normal: Snowy-white hair w/ lavender tips, oversized twitching cat ears,
+//           cropped white/royal-violet hoodie, black velvet bell choker,
+//           pleated skater skirt w/ VR trackers, Welch's fruit snack pouch,
+//           fluffy swaying cat tail, big violet eyes & cheeky fang :3 grin!
+//   Shiny:  Gilian / Neon Cyber-Grape variant — periwinkle-indigo hair,
+//           electric cyan eyes, indigo/cyan hoodie & glowing trackers!
+// ---------------------------------------------------------------------------
 function drawFilian(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
   const hop = Math.abs(Math.sin(t * 4.4)) * -1.4;
-  const tailWave = Math.round(Math.sin(t * 3.9) * 2);
-  const earTwitch = Math.sin(t * 5.6) > 0.72 ? -1 : 0;
-  const snackBob = Math.round(Math.sin(t * 5.2) * 1.1);
-  const outline = '#120f1c';
+  const tailWave = Math.sin(t * 3.8) * 2.2;
+  const earTwitch = Math.sin(t * 5.6) > 0.7 ? -1.4 : 0;
+  const snackBob = Math.sin(t * 5.0) * 1.3;
+  const sh = pal.shiny;
 
-  // Palette (normal iconic Rindo white/violet vs shiny Cyber-Grape neon edition)
-  const hair = '#f5f7fc';
-  const hairShade = '#cbd5e1';
-  const hairLav = '#ddd6fe';
-  const earPink = '#f9a8d4';
-  const skin = '#fde6d5';
-  const skinShade = '#e9c1a7';
-  const eyeTop = pal.shiny ? '#06b6d4' : '#6b21a8';
-  const eyeBot = pal.shiny ? '#67e8f9' : '#c084fc';
-  const hoodMain = pal.shiny ? '#4c1d95' : '#f1f5f9';
-  const hoodShade = pal.shiny ? '#2e1065' : '#cbd5e1';
-  const sleeveCol = pal.shiny ? '#0e7490' : '#4c1d95';
-  const sleeveHi = pal.shiny ? '#22d3ee' : '#7c3aed';
-  const skirt = '#1e1b29';
-  const skirtHi = '#3b3352';
-  const accent = pal.shiny ? '#22d3ee' : '#a855f7';
+  const skin = '#fdeae0';
+  const skinShade = '#e6bfb0';
+  const hair = sh ? '#c7d2fe' : '#f7f8fc';
+  const hairMid = sh ? '#818cf8' : '#d2dae8';
+  const hairTip = sh ? '#38bdf8' : '#ddd6fe';
+  const hairHi = '#ffffff';
+  const earPink = sh ? '#93c5fd' : '#f9a8d4';
+  const earDeep = sh ? '#2563eb' : '#db2777';
+  const hoodMain = sh ? '#312e81' : '#f1f5f9';
+  const hoodShade = sh ? '#1e1b4b' : '#cbd5e1';
+  const hoodTrim = sh ? '#06b6d4' : '#7c3aed';
+  const hoodTrimDeep = sh ? '#0e7490' : '#4c1d95';
+  const hoodTrimHi = sh ? '#67e8f9' : '#c084fc';
+  const skirt = '#181524';
+  const skirtHi = '#3b3256';
+  const eyeTop = sh ? '#0284c7' : '#6b21a8';
+  const eyeBot = sh ? '#67e8f9' : '#d8b4fe';
+  const trackerLed = sh ? '#67e8f9' : '#f0abfc';
   const bellGold = '#facc15';
-  const trackerLed = pal.shiny ? '#67e8f9' : '#e879f9';
 
-  // Subtle grounded contact shadow at y = 26
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  ctx.fillRect(-11, 25, 22, 2);
+  spGroundShadow(ctx, 20, 5.0, 25, hoodTrimHi);
+  spGlowAura(ctx, 0, -4 + hop, 27, sh ? '#22d3ee' : '#a855f7', 0.16);
 
-  // --- LONG FLUFFY SWAYING WHITE-AND-LAVENDER CAT TAIL ---
-  const tx = isBack ? 0 : 8;
-  ctx.save();
+  // --- LONG FLUFFY SWAYING CAT TAIL ---
   if (!isBack) {
-    box(ctx, tx, 9 + hop, 6, 4, hair, outline);
-    box(ctx, tx + 4, 5 + hop + tailWave * 0.4, 5, 5, hair, outline);
-    box(ctx, tx + 7 + tailWave * 0.5, 0 + hop + tailWave * 0.6, 5, 6, hair, outline);
-    box(ctx, tx + 6 + tailWave, -5 + hop + tailWave * 0.7, 5, 5, hairLav, outline);
-    r(ctx, tx + 7 + tailWave, -4 + hop + tailWave * 0.7, 2, 3, '#ffffff');
-    r(ctx, tx + 2, 10 + hop, 3, 2, hairShade);
+    spPoly(
+      ctx,
+      [
+        [6, 8 + hop * 0.6],
+        [14, 7 + hop * 0.5],
+        [20 + tailWave * 0.5, 1 + hop * 0.4],
+        [23 + tailWave, -7 + hop * 0.3],
+        [20 + tailWave, -11 + hop * 0.3],
+        [16 + tailWave * 0.7, -5 + hop * 0.4],
+        [14 + tailWave * 0.3, 2 + hop * 0.5],
+        [7, 4 + hop * 0.6],
+      ],
+      hair,
+    );
+    spPoly(
+      ctx,
+      [
+        [18 + tailWave * 0.7, -5 + hop * 0.3],
+        [23 + tailWave, -7 + hop * 0.3],
+        [20 + tailWave, -11 + hop * 0.3],
+        [16 + tailWave * 0.8, -8 + hop * 0.3],
+      ],
+      hairTip,
+      null,
+    );
+    spPx(ctx, 19 + tailWave, -9 + hop * 0.3, 2, 2, hairHi);
   }
-  ctx.restore();
 
-  // --- LEGS, THIGH-HIGHS, VR ANKLE TRACKERS & SNEAKER BOOTS (grounded y = 26) ---
-  // Left & right slim athletic thighs
-  box(ctx, -6, 13 + hop * 0.4, 5, 4, skin, outline);
-  box(ctx, 1, 13 + hop * 0.4, 5, 4, skin, outline);
-  // White & violet thigh-high athletic socks
-  box(ctx, -6, 16 + hop * 0.3, 5, 7, hair, outline);
-  r(ctx, -6, 16 + hop * 0.3, 5, 2, accent); // violet garter band
-  r(ctx, -6, 19 + hop * 0.3, 5, 1, accent);
-  box(ctx, 1, 16 + hop * 0.3, 5, 7, hair, outline);
-  r(ctx, 1, 16 + hop * 0.3, 5, 2, accent);
-  r(ctx, 1, 19 + hop * 0.3, 5, 1, accent);
-  // Glowing tiny VR ankle tracker pucks!
-  r(ctx, -7, 20 + hop * 0.2, 2, 2, '#1e1b29');
-  r(ctx, -7, 20 + hop * 0.2, 1, 1, trackerLed);
-  r(ctx, 5, 20 + hop * 0.2, 2, 2, '#1e1b29');
-  r(ctx, 6, 20 + hop * 0.2, 1, 1, trackerLed);
-  // Chunky white & violet sneaker boots (bottom flush y = 26)
-  box(ctx, -7, 22, 6, 4, '#f8fafc', outline);
-  r(ctx, -7, 23, 6, 1, accent);
-  r(ctx, -7, 25, 6, 1, '#581c87'); // violet sole trim
-  box(ctx, 1, 22, 6, 4, '#f8fafc', outline);
-  r(ctx, 1, 23, 6, 1, accent);
-  r(ctx, 1, 25, 6, 1, '#581c87');
+  // --- SCULPTED ATHLETIC LEGS, THIGH-HIGHS, VR ANKLE TRACKERS & SNEAKERS (flush y = 25) ---
+  // Left sculpted thigh
+  spPoly(ctx, [[-10, 8 + hop * 0.5], [-2, 8 + hop * 0.5], [-3, 16], [-11, 16]], skin);
+  spPx(ctx, -9, 10 + hop * 0.3, 2, 4, '#fff6f0');
+  spPx(ctx, -4, 10 + hop * 0.3, 1, 5, skinShade);
+  // Right sculpted thigh
+  spPoly(ctx, [[2, 8 + hop * 0.5], [10, 8 + hop * 0.5], [11, 16], [3, 16]], skin);
+  spPx(ctx, 7, 10 + hop * 0.3, 2, 4, '#fff6f0');
+  spPx(ctx, 3, 10 + hop * 0.3, 1, 5, skinShade);
 
-  // --- PLEATED SKATER SKIRT + WAIST VR TRACKER ---
-  box(ctx, -8, 8 + hop * 0.7, 16, 6, skirt, outline);
-  r(ctx, -7, 9 + hop * 0.7, 2, 4, skirtHi);
-  r(ctx, -2, 9 + hop * 0.7, 2, 4, skirtHi);
-  r(ctx, 3, 9 + hop * 0.7, 2, 4, skirtHi);
-  r(ctx, -7, 13 + hop * 0.7, 14, 1, accent); // crisp lilac hem stripe
-  // Waist belt + Vive-style VR hip tracker
-  r(ctx, -7, 8 + hop * 0.7, 14, 2, accent);
-  r(ctx, -2, 7 + hop * 0.7, 4, 3, '#1e1b29');
-  r(ctx, -1, 8 + hop * 0.7, 2, 1, trackerLed);
+  // Thigh-high socks with violet garter bands
+  spPoly(ctx, [[-11, 15], [-3, 15], [-4, 22], [-11, 22]], hair);
+  spPx(ctx, -11, 15, 8, 2, hoodTrim);
+  spPx(ctx, -10, 18, 6, 1, hoodTrimHi);
+  spPoly(ctx, [[3, 15], [11, 15], [11, 22], [4, 22]], hair);
+  spPx(ctx, 3, 15, 8, 2, hoodTrim);
+  spPx(ctx, 4, 18, 6, 1, hoodTrimHi);
 
-  // --- CROPPED SPORTY WHITE & ROYAL-VIOLET HOODIE ---
-  box(ctx, -7, -7 + hop, 14, 15, hoodMain, outline);
-  r(ctx, -6, 6 + hop, 12, 2, accent); // cropped hem stripe
+  // Glowing VR ankle tracker pucks
+  spVbox(ctx, -12, 19, 3, 3, '#1e1b29');
+  spPx(ctx, -11, 20, 1, 1, trackerLed);
+  spVbox(ctx, 9, 19, 3, 3, '#1e1b29');
+  spPx(ctx, 10, 20, 1, 1, trackerLed);
+
+  // Chunky white/violet platform sneaker boots (grounded y = 25)
+  spVbox(ctx, -12, 21, 7, 4, '#f8fafc');
+  spPx(ctx, -12, 22, 7, 1, hoodTrim);
+  spPx(ctx, -12, 24, 7, 1, hoodTrimDeep);
+  spVbox(ctx, 5, 21, 7, 4, '#f8fafc');
+  spPx(ctx, 5, 22, 7, 1, hoodTrim);
+  spPx(ctx, 5, 24, 7, 1, hoodTrimDeep);
+
+  // --- WIDE CURVY HIPS & FLARED PLEATED SKATER SKIRT + VR HIP TRACKER ---
+  spPoly(
+    ctx,
+    [
+      [-7, 1 + hop * 0.8],
+      [7, 1 + hop * 0.8],
+      [13, 10 + hop * 0.5],
+      [6, 11 + hop * 0.5],
+      [0, 10 + hop * 0.5],
+      [-6, 11 + hop * 0.5],
+      [-13, 10 + hop * 0.5],
+    ],
+    skirt,
+  );
+  // Crisp pleat sheen highlights & lilac hem
+  spLine(ctx, -5, 2 + hop * 0.7, -8, 10 + hop * 0.5, skirtHi, 1.2);
+  spLine(ctx, 0, 2 + hop * 0.7, 0, 9 + hop * 0.5, skirtHi, 1.2);
+  spLine(ctx, 5, 2 + hop * 0.7, 8, 10 + hop * 0.5, skirtHi, 1.2);
+  spLine(ctx, -12, 9 + hop * 0.5, 12, 9 + hop * 0.5, hoodTrimHi, 1.2);
+  // Waist belt + Vive-style hip tracker puck
+  spPx(ctx, -7, 1 + hop * 0.8, 14, 2, hoodTrim);
+  spVbox(ctx, -2, 0 + hop * 0.8, 4, 3, '#1e1b29');
+  spPx(ctx, -1, 1 + hop * 0.8, 2, 1, trackerLed);
+
+  // --- NARROW CINCHED WAIST & BOMBASTIC CROPPED HOODIE ---
+  // Tiny peek of smooth midriff skin above belt
+  spPoly(ctx, [[-5, -2 + hop], [5, -2 + hop], [6, 1 + hop * 0.8], [-6, 1 + hop * 0.8]], skin);
+  spPx(ctx, -1, -1 + hop, 2, 1, skinShade);
+
+  // Fitted sculpted cropped hoodie bodice
+  spPoly(
+    ctx,
+    [
+      [-8, -10 + hop],
+      [8, -10 + hop],
+      [10, -5 + hop],
+      [6, -1 + hop],
+      [-6, -1 + hop],
+      [-10, -5 + hop],
+    ],
+    hoodMain,
+  );
   if (!isBack) {
-    // Center zip + violet drawstrings + soft fabric highlight
-    r(ctx, 0, -6 + hop, 1, 13, '#64748b');
-    r(ctx, -3, -5 + hop, 1, 6, accent);
-    r(ctx, 2, -5 + hop, 1, 6, accent);
-    r(ctx, -3, 1 + hop, 1, 1, bellGold);
-    r(ctx, 2, 1 + hop, 1, 1, bellGold);
-    r(ctx, -6, -6 + hop, 3, 4, '#ffffff');
-    // Black velvet cat-choker + golden bell!
-    r(ctx, -5, -9 + hop, 10, 2, '#18181b');
-    box(ctx, -2, -8 + hop, 4, 3, bellGold, outline);
-    r(ctx, -1, -7 + hop, 1, 1, '#fef9c3');
+    // Voluptuous cel-shaded hoodie bust curves + open zip keyhole
+    spEllipse(ctx, -4.1, -5.6 + hop, 4.7, 4.0, hoodMain, '#0d111b', 0.9);
+    spEllipse(ctx, 4.1, -5.6 + hop, 4.7, 4.0, hoodMain, '#0d111b', 0.9);
+    spPx(ctx, -7, -2 + hop, 6, 1, hoodShade);
+    spPx(ctx, 1, -2 + hop, 6, 1, hoodShade);
+    spPx(ctx, -6, -8 + hop, 4, 1, hairHi);
+    spPx(ctx, 2, -8 + hop, 4, 1, hairHi);
+    // Cute open neckline skin V + violet drawstrings w/ gold aglets
+    spPoly(ctx, [[-3, -10 + hop], [3, -10 + hop], [0, -6 + hop]], skin, '#0d111b', 0.8);
+    spLine(ctx, -1, -6 + hop, -1, -1 + hop, '#64748b', 0.9);
+    spLine(ctx, -3, -8 + hop, -4, -1 + hop, hoodTrim, 1.0);
+    spLine(ctx, 3, -8 + hop, 4, -1 + hop, hoodTrim, 1.0);
+    spPx(ctx, -4, -1 + hop, 1, 1, bellGold);
+    spPx(ctx, 3, -1 + hop, 1, 1, bellGold);
+    spPx(ctx, -6, -1 + hop, 12, 1, hoodTrim);
+    // Black velvet cat choker + golden bell!
+    spPx(ctx, -5, -11 + hop, 10, 2, '#18181b');
+    spEllipse(ctx, 0, -9.5 + hop, 2.0, 2.0, bellGold, '#0d111b', 0.9);
+    spPx(ctx, -1, -10 + hop, 1, 1, '#fef9c3');
   } else {
-    // Draped purple-trimmed hood on back view
-    box(ctx, -7, -8 + hop, 14, 9, sleeveCol, outline);
-    r(ctx, -5, -6 + hop, 10, 2, sleeveHi);
-    r(ctx, -4, -3 + hop, 8, 3, hoodMain);
+    // Draped purple-trimmed back hood + crisp seam
+    spPoly(
+      ctx,
+      [
+        [-8, -10 + hop],
+        [8, -10 + hop],
+        [6, -1 + hop],
+        [-6, -1 + hop],
+      ],
+      hoodMain,
+    );
+    spPoly(ctx, [[-7, -10 + hop], [7, -10 + hop], [5, -3 + hop], [-5, -3 + hop]], hoodTrimDeep);
+    spPx(ctx, -4, -8 + hop, 8, 2, hoodTrimHi);
   }
 
-  // Sporty pushed-up violet sleeves & agile arms
-  box(ctx, -12, -6 + hop, 5, 10, sleeveCol, outline);
-  r(ctx, -11, -5 + hop, 2, 7, sleeveHi);
-  r(ctx, -11, 3 + hop, 3, 3, skin); // playful right paw hand
-  box(ctx, 7, -6 + hop + snackBob * 0.4, 5, 10, sleeveCol, outline);
-  r(ctx, 8, -5 + hop + snackBob * 0.4, 2, 7, sleeveHi);
-  r(ctx, 8, 3 + hop + snackBob * 0.4, 3, 3, skin);
+  // Sporty baggy violet sleeves & dynamic pose
+  // Right arm (viewer left) playfully bent at hip
+  spPoly(
+    ctx,
+    [
+      [-10, -10 + hop],
+      [-16, -6 + hop],
+      [-17, 1 + hop],
+      [-11, 2 + hop],
+      [-9, -4 + hop],
+    ],
+    hoodTrimDeep,
+  );
+  spPx(ctx, -14, -7 + hop, 3, 5, hoodTrimHi);
+  spPx(ctx, -12, 1 + hop, 3, 3, skin);
+  spPx(ctx, -16, -1 + hop, 5, 1, hoodMain);
 
-  // --- WELCH'S-STYLE GRAPE FRUIT SNACK POUCH (front left hand!) ---
+  // Left arm (viewer right) holding Welch's-style fruit snack pouch aloft!
+  spPoly(
+    ctx,
+    [
+      [10, -10 + hop],
+      [17, -7 + hop + snackBob * 0.4],
+      [19, -1 + hop + snackBob * 0.4],
+      [13, 1 + hop + snackBob * 0.4],
+      [9, -4 + hop],
+    ],
+    hoodTrimDeep,
+  );
+  spPx(ctx, 13, -7 + hop + snackBob * 0.4, 3, 4, hoodTrimHi);
+  spPx(ctx, 16, -2 + hop + snackBob * 0.4, 3, 3, skin);
+
+  // --- WELCH'S-STYLE GRAPE FRUIT SNACK POUCH + FLOATING GUMMIES ---
   if (!isBack) {
-    const sy = -1 + hop + snackBob;
-    box(ctx, 11, sy, 7, 9, '#6d28d9', outline);
-    r(ctx, 12, sy + 1, 5, 2, '#e879f9'); // glossy wrapper sheen
-    r(ctx, 12, sy + 4, 5, 3, '#f8fafc'); // label band
-    r(ctx, 13, sy + 5, 3, 1, '#7e22ce');
-    // Tiny floating gummy fruit snacks popping out!
-    r(ctx, 12, sy - 3, 2, 2, '#f472b6');
-    r(ctx, 15, sy - 5, 2, 2, '#c084fc');
-    r(ctx, 14, sy - 2, 2, 2, pal.shiny ? '#fde047' : '#ef4444');
+    const sy = -10 + hop + snackBob;
+    spVbox(ctx, 16, sy, 8, 9, sh ? '#0e7490' : '#6d28d9');
+    spPx(ctx, 17, sy + 1, 6, 2, sh ? '#67e8f9' : '#e879f9');
+    spPx(ctx, 17, sy + 4, 6, 3, '#f8fafc');
+    spPx(ctx, 18, sy + 5, 4, 1, sh ? '#0891b2' : '#7e22ce');
+    spPx(ctx, 17, sy - 3, 2, 2, '#f472b6');
+    spPx(ctx, 21, sy - 5, 2, 2, sh ? '#fde047' : '#c084fc');
+    spPx(ctx, 20, sy - 2, 2, 2, '#ef4444');
   }
 
-  // --- BACK LAYER OF FLUFFY WHITE CAT-GIRL BOB HAIR ---
-  box(ctx, -11, -27 + hop, 22, 20, hairShade, outline);
-  box(ctx, -12, -23 + hop, 5, 14, hair, outline); // left bouncy cheek tuft
-  r(ctx, -11, -13 + hop, 3, 4, hairLav);
-  box(ctx, 7, -23 + hop, 5, 14, hair, outline); // right bouncy cheek tuft
-  r(ctx, 8, -13 + hop, 3, 4, hairLav);
+  // --- BACK LAYER OF FLUFFY SNOWY-WHITE CAT-GIRL HAIR ---
+  spPoly(
+    ctx,
+    [
+      [-11, -24 + hop],
+      [11, -24 + hop],
+      [13, -11 + hop],
+      [9, -9 + hop],
+      [-9, -9 + hop],
+      [-13, -11 + hop],
+    ],
+    hairMid,
+  );
 
-  // --- OVERSIZED EXPRESSIVE WHITE CAT EARS (NEKOMIMI!) ---
-  // Left ear
-  tri(ctx, [[-9, -25 + hop], [-12, -37 + hop + earTwitch], [-2, -27 + hop]], hair, outline);
-  tri(ctx, [[-8, -26 + hop], [-10, -34 + hop + earTwitch], [-4, -27 + hop]], earPink, '#be185d');
-  // Right ear
-  tri(ctx, [[9, -25 + hop], [12, -37 + hop], [2, -27 + hop]], hair, outline);
-  tri(ctx, [[8, -26 + hop], [10, -34 + hop], [4, -27 + hop]], earPink, '#be185d');
+  // --- OVERSIZED EXPRESSIVE TWITCHING CAT EARS (NEKOMIMI!) ---
+  spPoly(
+    ctx,
+    [
+      [-10, -24 + hop],
+      [-13, -36 + hop + earTwitch],
+      [-2, -26 + hop],
+    ],
+    hair,
+  );
+  spPoly(
+    ctx,
+    [
+      [-9, -25 + hop],
+      [-11, -33 + hop + earTwitch],
+      [-4, -26 + hop],
+    ],
+    earPink,
+    earDeep,
+    0.9,
+  );
+  spPoly(
+    ctx,
+    [
+      [10, -24 + hop],
+      [13, -36 + hop],
+      [2, -26 + hop],
+    ],
+    hair,
+  );
+  spPoly(
+    ctx,
+    [
+      [9, -25 + hop],
+      [11, -33 + hop],
+      [4, -26 + hop],
+    ],
+    earPink,
+    earDeep,
+    0.9,
+  );
 
-  // --- HEAD & FACE ---
-  if (!isBack) {
-    // Soft rounded anime face
-    box(ctx, -8, -26 + hop, 16, 17, skin, outline);
-    r(ctx, -7, -14 + hop, 14, 1, '#fda4af'); // rosy cheek blush base
-    r(ctx, -7, -14 + hop, 3, 2, '#fbcfe8');
-    r(ctx, 4, -14 + hop, 3, 2, '#fbcfe8');
-    // Snowy-white layered bangs sweeping across forehead
-    box(ctx, -9, -28 + hop, 18, 7, hair, outline);
-    r(ctx, -8, -27 + hop, 16, 2, '#ffffff');
-    r(ctx, -5, -22 + hop, 3, 3, hair);
-    r(ctx, -1, -22 + hop, 3, 4, hair); // center wispy strand
-    r(ctx, 4, -22 + hop, 3, 3, hair);
-    // Cute violet star hair clips!
-    r(ctx, -8, -24 + hop, 3, 2, accent);
-    r(ctx, -7, -25 + hop, 1, 4, '#f8fafc');
+  // --- SCULPTED ANIME HEAD ---
+  spEllipse(ctx, 0, -18.5 + hop, 8.2, 7.8, skin);
+
+  // Fluffy layered bangs + bouncy cheek tufts
+  spPoly(
+    ctx,
+    [
+      [-9, -22 + hop],
+      [-7, -27 + hop],
+      [0, -28 + hop],
+      [7, -27 + hop],
+      [9, -22 + hop],
+      [11, -13 + hop],
+      [8, -11 + hop],
+      [6, -19 + hop],
+      [2, -19 + hop],
+      [0, -22 + hop],
+      [-2, -19 + hop],
+      [-6, -19 + hop],
+      [-8, -11 + hop],
+      [-11, -13 + hop],
+    ],
+    hair,
+  );
+  spPx(ctx, -6, -25 + hop, 12, 2, hairHi);
+  spPx(ctx, -10, -14 + hop, 3, 2, hairTip);
+  spPx(ctx, 7, -14 + hop, 3, 2, hairTip);
+  // Cute violet star hair clip
+  spFourPointStar(ctx, -7, -22 + hop, 2.4, hoodTrim);
+  spPx(ctx, -7, -22 + hop, 1, 1, hairHi);
+
+  if (isBack) {
+    // Rich full snowy-white bob back view + lavender tips + tail curling center-back!
+    spPoly(
+      ctx,
+      [
+        [-10, -24 + hop],
+        [10, -24 + hop],
+        [12, -11 + hop],
+        [8, -8 + hop],
+        [0, -10 + hop],
+        [-8, -8 + hop],
+        [-12, -11 + hop],
+      ],
+      hair,
+    );
+    spPx(ctx, -7, -21 + hop, 14, 2, hairHi);
+    spPx(ctx, -9, -11 + hop, 18, 2, hairTip);
+    spPoly(
+      ctx,
+      [
+        [-3, 10 + hop * 0.5],
+        [3, 10 + hop * 0.5],
+        [6 + tailWave * 0.5, 2 + hop * 0.4],
+        [4 + tailWave, -5 + hop * 0.3],
+        [0 + tailWave, -4 + hop * 0.3],
+        [1 + tailWave * 0.4, 3 + hop * 0.4],
+      ],
+      hair,
+    );
+    spPx(ctx, 1 + tailWave, -4 + hop * 0.3, 3, 2, hairTip);
+  } else {
     // Iconic BIG bright Violet-Purple Anime Eyes!
-    r(ctx, -6, -19 + hop, 4, 5, eyeTop);
-    r(ctx, -6, -16 + hop, 4, 2, eyeBot);
-    r(ctx, -6, -19 + hop, 2, 2, '#ffffff'); // glossy sparkle highlight
-    r(ctx, -3, -15 + hop, 1, 1, '#f8fafc');
-    r(ctx, -7, -20 + hop, 5, 1, '#1e1b29'); // crisp anime upper lash
-    r(ctx, 2, -19 + hop, 4, 5, eyeTop);
-    r(ctx, 2, -16 + hop, 4, 2, eyeBot);
-    r(ctx, 2, -19 + hop, 2, 2, '#ffffff');
-    r(ctx, 5, -15 + hop, 1, 1, '#f8fafc');
-    r(ctx, 2, -20 + hop, 5, 1, '#1e1b29');
+    spPx(ctx, -6, -19.5 + hop, 5, 1, '#120f1c');
+    spPx(ctx, 1, -19.5 + hop, 5, 1, '#120f1c');
+    spPx(ctx, -5, -18.5 + hop, 4, 4, eyeTop);
+    spPx(ctx, 1, -18.5 + hop, 4, 4, eyeTop);
+    spPx(ctx, -5, -16 + hop, 4, 2, eyeBot);
+    spPx(ctx, 1, -16 + hop, 4, 2, eyeBot);
+    spPx(ctx, -5, -18.5 + hop, 2, 2, '#ffffff');
+    spPx(ctx, 1, -18.5 + hop, 2, 2, '#ffffff');
+    spPx(ctx, -2, -15 + hop, 1, 1, '#ffffff');
+    spPx(ctx, 4, -15 + hop, 1, 1, '#ffffff');
+    // Rosy cheek blush
+    spPx(ctx, -7, -14.5 + hop, 2, 1, '#fda4af');
+    spPx(ctx, 5, -14.5 + hop, 2, 1, '#fda4af');
     // Cheeky little fang grin (:3 gremlin smile!)
-    r(ctx, -3, -12 + hop, 6, 1, '#7f1d1d');
-    r(ctx, -2, -11 + hop, 4, 1, '#fb7185');
-    r(ctx, -2, -12 + hop, 1, 2, '#f8fafc'); // tiny cute fang!
-    r(ctx, 0, -13 + hop, 1, 1, skinShade); // tiny button nose
-  } else {
-    // Back view: full fluffy snowy-white bob hair + lavender tips + tail curling up!
-    box(ctx, -10, -27 + hop, 20, 21, hair, outline);
-    r(ctx, -9, -25 + hop, 3, 15, '#ffffff');
-    r(ctx, -3, -24 + hop, 3, 16, hairShade);
-    r(ctx, 3, -25 + hop, 3, 15, '#ffffff');
-    r(ctx, 7, -23 + hop, 2, 13, hairShade);
-    r(ctx, -9, -9 + hop, 18, 3, hairLav); // soft lavender bob tip gradient
-    // Iconic fluffy cat tail rising right up center-back!
-    box(ctx, -3, 10 + hop, 6, 4, hair, outline);
-    box(ctx, 1 + tailWave * 0.4, 5 + hop, 5, 6, hair, outline);
-    box(ctx, 3 + tailWave * 0.7, 0 + hop, 5, 6, hairLav, outline);
+    spLine(ctx, -2.5, -13 + hop, -0.5, -12 + hop, '#9f1239', 0.9);
+    spLine(ctx, -0.5, -12 + hop, 1.5, -13 + hop, '#9f1239', 0.9);
+    spPx(ctx, -2, -13 + hop, 1, 1, '#ffffff'); // tiny cute fang!
   }
-  void hoodShade;
+
+  spFourPointStar(ctx, -18, -22 - Math.abs(snackBob) * 0.4, 2.2, hoodTrimHi);
+  spFourPointStar(ctx, 21, -20 + snackBob * 0.4, 2.0, bellGold);
 }
 
 function drawCaseOh(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
@@ -588,45 +780,549 @@ function drawDrDisrespect(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette
   }
 }
 
+// ---------------------------------------------------------------------------
+// MORI CALLIOPE — Pink Reaper Princess (Group 1 Upgrade)
+//   Massive crescent scythe, translucent bridal veil & gothic spiked tiara,
+//   tattered fang-shoulder cape, sculpted hourglass slit gown, asymmetrical stocking!
+// ---------------------------------------------------------------------------
 function drawMoriCalliope(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 3.6) * 1.3;
-  const pink = pal.shiny ? '#38bdf8' : '#f472b6';
-  // Massive grim reaper scythe
-  box(ctx, 13, -34 + b, 3, 50, '#18181b');
-  tri(ctx, [[15, -34 + b], [-12, -30 + b], [8, -22 + b]], '#94a3b8');
-  // Black reaper gown & veil
-  tri(ctx, [[-10, -8 + b], [10, -8 + b], [15, 17 + b], [-15, 17 + b]], '#18181b');
-  r(ctx, -4, -6 + b, 8, 12, '#dc2626');
-  // Long pink hair + tiara
-  box(ctx, -11, -26 + b, 22, 18, pink);
-  box(ctx, -8, -23 + b, 16, 12, '#fde2e4');
-  r(ctx, -5, -28 + b, 10, 3, '#facc15');
+  const bob = Math.sin(t * 3.1) * 1.1;
+  const sway = Math.sin(t * 2.1) * 1.4;
+  const wispY = (t * 9) % 12;
+  const sh = pal.shiny;
+
+  const skin = '#fde4ea';
+  const skinShade = '#e2b5bf';
+  const hair = sh ? '#7dd3fc' : '#f472b6';
+  const hairDeep = sh ? '#0284c7' : '#db2777';
+  const hairHi = sh ? '#e0f2fe' : '#fbcfe8';
+  const gown = sh ? '#1e1b4b' : '#18181b';
+  const gownDeep = sh ? '#0f172a' : '#09090b';
+  const crimson = sh ? '#f472b6' : '#dc2626';
+  const gold = '#facc15';
+  const veil = sh ? 'rgba(224,242,254,0.48)' : 'rgba(248,250,252,0.46)';
+  const steel = '#cbd5e1';
+  const steelShade = '#64748b';
+
+  spGroundShadow(ctx, 23, 5.6, 25, crimson);
+  spGlowAura(ctx, 0, -4 + bob, 30, sh ? '#38bdf8' : '#e11d48', 0.2);
+
+  // Massive iconic Grim Reaper Scythe angled dramatically behind shoulder
+  spLine(ctx, 18, 23 + bob * 0.3, 12, -29 + bob, gownDeep, 4.0);
+  spLine(ctx, 18, 23 + bob * 0.3, 12, -29 + bob, '#3f3f46', 2.0);
+  spPx(ctx, 14, -10 + bob, 2, 3, crimson); // red grip wrap
+  spPx(ctx, 16, 4 + bob, 2, 3, crimson);
+  // Gold skull collar mounting the blade
+  spVbox(ctx, 10, -30 + bob, 5, 4, gold);
+  // Sweeping wicked crescent blade with silver bevel & ghostly red edge
+  spPoly(
+    ctx,
+    [
+      [13, -30 + bob],
+      [-5, -33 + bob],
+      [-21, -24 + bob],
+      [-10, -24 + bob],
+      [1, -26 + bob],
+      [12, -23 + bob],
+    ],
+    steelShade,
+  );
+  spPoly(
+    ctx,
+    [
+      [11, -29 + bob],
+      [-5, -31 + bob],
+      [-19, -25 + bob],
+      [-6, -26 + bob],
+      [10, -25 + bob],
+    ],
+    steel,
+    null,
+  );
+  spLine(ctx, -19, -25 + bob, -2, -31 + bob, crimson, 1.1);
+
+  // Translucent flowing bridal-reaper veil drifting behind silhouette
+  spPoly(
+    ctx,
+    [
+      [-10, -26 + bob],
+      [10, -26 + bob],
+      [19 + sway * 1.1, 4 + bob],
+      [15 + sway * 1.3, 18 + bob],
+      [-15 + sway * 1.3, 18 + bob],
+      [-19 + sway * 1.1, 4 + bob],
+    ],
+    veil,
+    '#e2e8f0',
+    0.7,
+  );
+
+  // Long straight Hololive pink hair back drape
+  spPoly(
+    ctx,
+    [
+      [-11, -22 + bob],
+      [11, -22 + bob],
+      [14 + sway * 0.5, 4 + bob],
+      [12 + sway * 0.9, 17 + bob],
+      [-12 + sway * 0.9, 17 + bob],
+      [-14 + sway * 0.5, 4 + bob],
+    ],
+    hair,
+  );
+  spPx(ctx, -10, 6 + bob, 20, 2, hairDeep);
+
+  // Tattered gothic reaper cape with billowing tails behind dress
+  spPoly(
+    ctx,
+    [
+      [-13, -9 + bob],
+      [13, -9 + bob],
+      [19 + sway * 0.6, 15 + bob],
+      [11 + sway * 0.4, 11 + bob],
+      [0, 16 + bob],
+      [-11 + sway * 0.4, 11 + bob],
+      [-19 + sway * 0.6, 15 + bob],
+    ],
+    gownDeep,
+  );
+
+  // Asymmetrical legwear (left sleek black thigh-high stocking, right bare porcelain leg) + gothic boots!
+  spVbox(ctx, -6, 10, 4, 12, gown);
+  spPx(ctx, -6, 11, 4, 1, crimson); // garter ribbon
+  spVbox(ctx, 2, 10, 4, 12, skin);
+  spPx(ctx, 2, 14, 4, 1, skinShade);
+  spVbox(ctx, -7, 20, 5, 5, gownDeep);
+  spVbox(ctx, 2, 20, 5, 5, gownDeep);
+  spPx(ctx, -7, 21, 5, 1, gold);
+  spPx(ctx, 2, 21, 5, 1, gold);
+
+  // High-slit gothic hourglass gown flaring smoothly from cinched waist
+  spPoly(
+    ctx,
+    [
+      [-6, 1 + bob],
+      [6, 1 + bob],
+      [15, 16 + bob * 0.4],
+      [6, 17 + bob * 0.4],
+      [3, 10 + bob * 0.4], // dramatic thigh slit peeking right leg!
+      [-2, 17 + bob * 0.4],
+      [-15, 16 + bob * 0.4],
+    ],
+    gown,
+  );
+  // Crimson silk inner sash & gold chain belt
+  spPoly(ctx, [[-4, 1 + bob], [2, 1 + bob], [0, 15 + bob * 0.4], [-6, 14 + bob * 0.4]], crimson, null);
+  spLine(ctx, -6, 2 + bob, 6, 3 + bob, gold, 1.3);
+  spPx(ctx, -12, 14 + bob * 0.4, 9, 1, '#3f3f46');
+
+  // Bombastic hourglass strapped gothic corset bodice
+  spPoly(
+    ctx,
+    [
+      [-8, -9 + bob],
+      [8, -9 + bob],
+      [11, -4 + bob],
+      [6, 1 + bob],
+      [-6, 1 + bob],
+      [-11, -4 + bob],
+    ],
+    gown,
+  );
   if (!isBack) {
-    r(ctx, -5, -18 + b, 3, 3, '#dc2626');
-    r(ctx, 2, -18 + b, 3, 3, '#dc2626');
+    // Sculpted full bust contours with deep velvet shadow, crisp rim sheen & gothic cleavage cutout
+    spEllipse(ctx, -4.1, -4.3 + bob, 4.5, 3.8, '#27272a', '#09090b', 0.9);
+    spEllipse(ctx, 4.1, -4.3 + bob, 4.5, 3.8, '#27272a', '#09090b', 0.9);
+    spPx(ctx, -7, -2 + bob, 6, 1, crimson);
+    spPx(ctx, 1, -2 + bob, 6, 1, crimson);
+    spPx(ctx, -6, -7 + bob, 4, 1, steel);
+    spPx(ctx, 2, -7 + bob, 4, 1, steel);
+    // Sweetheart / keyhole skin cutout framed by crimson straps
+    spPoly(ctx, [[-4, -9 + bob], [4, -9 + bob], [2, -5 + bob], [-2, -5 + bob]], skin, null);
+    spLine(ctx, -3, -8 + bob, 0, -4 + bob, crimson, 1.0);
+    spLine(ctx, 3, -8 + bob, 0, -4 + bob, crimson, 1.0);
+    spPx(ctx, -1, -6 + bob, 2, 2, gold);
+  } else {
+    // Back corset gold lacing & crimson ribbon tails
+    spPx(ctx, -2, -6 + bob, 4, 7, crimson);
+    for (let y = -5; y <= 0; y += 2) spPx(ctx, -2, y + bob, 4, 1, gold);
+    spPoly(ctx, [[-2, 1 + bob], [-8, 0 + bob], [-6, 6 + bob]], crimson);
+    spPoly(ctx, [[2, 1 + bob], [8, 0 + bob], [6, 6 + bob]], crimson);
   }
+
+  // Signature spiked gothic fang-shoulder cape mantle & detached sleeves
+  spPoly(ctx, [[-12, -9 + bob], [-6, -9 + bob], [-11, -3 + bob], [-15, -13 + bob]], gownDeep);
+  spPoly(ctx, [[12, -9 + bob], [6, -9 + bob], [11, -3 + bob], [15, -13 + bob]], gownDeep);
+  spPx(ctx, -13, -10 + bob, 2, 2, crimson);
+  spPx(ctx, 11, -10 + bob, 2, 2, crimson);
+  spLine(ctx, -10, -5 + bob, -15, 2 + bob, skin, 2.6);
+  spLine(ctx, 10, -5 + bob, 14, 0 + bob, skin, 2.6); // right hand gripping scythe shaft!
+  spPoly(ctx, [[-12, -2 + bob], [-16, 4 + bob], [-12, 5 + bob], [-10, -1 + bob]], gown);
+  spPoly(ctx, [[11, -2 + bob], [15, 3 + bob], [11, 4 + bob], [10, -1 + bob]], gown);
+  spPx(ctx, -15, 3 + bob, 3, 1, gold);
+  spPx(ctx, 11, 2 + bob, 4, 1, gold);
+
+  // Neck + black ribbon choker + sculpted head
+  spPx(ctx, -2, -11 + bob, 4, 3, skinShade);
+  spPx(ctx, -3, -10 + bob, 6, 1, gownDeep);
+  spPx(ctx, -1, -9 + bob, 2, 1, crimson);
+  spEllipse(ctx, 0, -17 + bob, 8.7, 8.4, skin);
+
+  // Straight pink hime-cut crown & cheek-framing side locks
+  spPoly(
+    ctx,
+    [
+      [-10, -18 + bob],
+      [-9, -25 + bob],
+      [-3, -28 + bob],
+      [4, -28 + bob],
+      [10, -24 + bob],
+      [10, -18 + bob],
+      [5, -21 + bob],
+      [-5, -21 + bob],
+    ],
+    hair,
+  );
+  spPx(ctx, -6, -25 + bob, 12, 1, hairHi);
+  spVbox(ctx, -10, -20 + bob, 3, 13, hair);
+  spVbox(ctx, 7, -20 + bob, 3, 13, hair);
+  spPx(ctx, -9, -15 + bob, 1, 6, hairHi);
+  spPx(ctx, 8, -15 + bob, 1, 6, hairHi);
+
+  // Iconic dark gothic spiked tiara with gold filigree!
+  spPoly(ctx, [[-8, -26 + bob], [-6, -32 + bob], [-3, -27 + bob], [0, -34 + bob], [3, -27 + bob], [6, -32 + bob], [8, -26 + bob]], gownDeep);
+  spPx(ctx, -7, -27 + bob, 14, 1, gold);
+  spPx(ctx, -1, -31 + bob, 2, 2, crimson);
+
+  if (isBack) {
+    // Long flowing pink hair waterfall behind semi-sheer bridal veil
+    spPoly(
+      ctx,
+      [
+        [-10, -22 + bob],
+        [10, -22 + bob],
+        [13 + sway * 0.4, 6 + bob],
+        [9 + sway * 0.7, 17 + bob],
+        [-9 + sway * 0.7, 17 + bob],
+        [-13 + sway * 0.4, 6 + bob],
+      ],
+      hair,
+    );
+    spPx(ctx, -7, -18 + bob, 14, 2, hairHi);
+    spPoly(
+      ctx,
+      [
+        [-9, -24 + bob],
+        [9, -24 + bob],
+        [15 + sway, 14 + bob],
+        [-15 + sway, 14 + bob],
+      ],
+      veil,
+      null,
+    );
+  } else {
+    // Fierce glowing crimson-pink anime eyes, dual catchlights & confident reaper smirk
+    spPx(ctx, -6, -18 + bob, 4, 1, '#09090b');
+    spPx(ctx, 2, -18 + bob, 4, 1, '#09090b');
+    spPx(ctx, -5, -17 + bob, 3, 4, crimson);
+    spPx(ctx, 2, -17 + bob, 3, 4, crimson);
+    spPx(ctx, -5, -14 + bob, 3, 1, spMix(hair, '#fff', 0.4));
+    spPx(ctx, 2, -14 + bob, 3, 1, spMix(hair, '#fff', 0.4));
+    spPx(ctx, -5, -17 + bob, 1, 1, '#ffffff');
+    spPx(ctx, 2, -17 + bob, 1, 1, '#ffffff');
+    spPx(ctx, -6, -13 + bob, 2, 1, '#fda4af');
+    spPx(ctx, 4, -13 + bob, 2, 1, '#fda4af');
+    spLine(ctx, -2, -12 + bob, 2, -13 + bob, '#9f1239', 1.1);
+  }
+
+  // Rising ghostly Dead Beat soul sparkles
+  spFourPointStar(ctx, -20, -14 - wispY * 0.4, 2.5, hairHi);
+  spFourPointStar(ctx, 23, -12 - ((wispY + 5) % 12) * 0.4, 2.2, crimson);
 }
 
+// ---------------------------------------------------------------------------
+// GAWR GURA — Atlantean Apex Shark Idol (Emiru/Ironmouse Hourglass Polish)
+//   Normal: Pale ice-blue hair w/ ahoge & twin locks, iconic navy/blue shark
+//           hood w/ dorsal fins, crimson lining & white teeth, cropped shark
+//           hoodie hourglass silhouette, sweeping caudal tail, golden trident,
+//           bright sapphire eyes & mischievous sharp shark-teeth grin!
+//   Shiny:  Red Gura / REFLECT variant — crimson/charcoal shark hoodie, icy
+//           silver-rose hair, glowing blood-red eyes & crimson-gold trident!
+// ---------------------------------------------------------------------------
 function drawGawrGura(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {
-  const b = Math.sin(t * 4.8) * 1.5;
-  const blue = pal.shiny ? '#f472b6' : '#38bdf8';
-  // Shark tail
-  tri(ctx, [[-10, 8 + b], [-22, 2 + b], [-18, 14 + b]], blue);
-  // Blue & white shark hoodie
-  box(ctx, -9, -8 + b, 18, 21, '#f8fafc');
-  r(ctx, -9, -8 + b, 18, 6, blue);
-  // Iconic shark hood
-  box(ctx, -11, -27 + b, 22, 18, blue);
-  tri(ctx, [[-5, -27 + b], [0, -34 + b], [5, -27 + b]], blue);
-  box(ctx, -7, -21 + b, 14, 11, '#fde8e8');
+  const bob = Math.sin(t * 3.4) * 1.1;
+  const tailSway = Math.sin(t * 3.1) * 2.0;
+  const sparkle = Math.sin(t * 4.8) * 1.0;
+  const sh = pal.shiny;
+
+  const skin = '#fdeae3';
+  const skinShade = '#e5beb3';
+  const hair = sh ? '#f1e8ec' : '#d8effd';
+  const hairMid = sh ? '#d4b4bf' : '#9ed2f5';
+  const hairHi = '#ffffff';
+  const hoodMain = sh ? '#b91c1c' : '#38bdf8';
+  const hoodDeep = sh ? '#7f1d1d' : '#0369a1';
+  const hoodHi = sh ? '#f87171' : '#bae6fd';
+  const navy = sh ? '#1f161b' : '#0f2547';
+  const navyHi = sh ? '#3f2c35' : '#1e4278';
+  const mouthRed = sh ? '#450a0a' : '#e11d48';
+  const eyeTop = sh ? '#dc2626' : '#0284c7';
+  const eyeBot = sh ? '#fca5a5' : '#7dd3fc';
+  const gold = '#facc15';
+  const goldHi = '#fef08a';
+  const prongCol = sh ? '#ef4444' : '#38bdf8';
+
+  spGroundShadow(ctx, 21, 5.2, 25, sh ? '#ef4444' : '#38bdf8');
+  spGlowAura(ctx, 0, -4 + bob, 28, sh ? '#dc2626' : '#38bdf8', 0.16);
+
+  // --- SWEEPING GLOSSY SHARK TAIL (asymmetrical caudal lobe!) ---
   if (!isBack) {
-    r(ctx, -5, -17 + b, 3, 3, '#0284c7');
-    r(ctx, 2, -17 + b, 3, 3, '#0284c7');
-    r(ctx, -7, -23 + b, 14, 2, '#f8fafc'); // shark teeth hood trim
+    spPoly(
+      ctx,
+      [
+        [-8, 6 + bob * 0.5],
+        [-17, 7 + bob * 0.5 + tailSway * 0.4],
+        [-24, 1 + bob * 0.4 + tailSway * 0.8],
+        [-26, -3 + bob * 0.4 + tailSway],
+        [-22, 5 + bob * 0.5 + tailSway * 0.7],
+        [-24, 13 + bob * 0.5 + tailSway * 0.8],
+        [-18, 12 + bob * 0.5 + tailSway * 0.4],
+        [-8, 11 + bob * 0.5],
+      ],
+      hoodMain,
+    );
+    spLine(ctx, -10, 9 + bob * 0.5, -20, 8 + bob * 0.5 + tailSway * 0.5, '#f8fafc', 1.4);
+    spPx(ctx, -23, 0 + bob * 0.4 + tailSway * 0.8, 2, 3, hoodHi);
   }
-  // Golden trident
-  box(ctx, 13, -24 + b, 2, 36, '#facc15');
-  r(ctx, 10, -28 + b, 8, 5, '#38bdf8');
+
+  // --- GOLDEN ATLANTEAN TRIDENT (held heroically on viewer right) ---
+  spLine(ctx, 18, 24, 14, -22 + bob * 0.6, gold, 2.6);
+  spLine(ctx, 17, 23, 13.5, -21 + bob * 0.6, goldHi, 1.0);
+  // Trident cross-guard & iconic 3 sharp Atlantean prongs
+  spVbox(ctx, 9, -20 + bob * 0.6, 10, 3, gold);
+  spPoly(ctx, [[13, -20 + bob * 0.6], [14, -34 + bob * 0.6], [16, -20 + bob * 0.6]], prongCol);
+  spPoly(ctx, [[9, -19 + bob * 0.6], [8, -29 + bob * 0.6], [11, -20 + bob * 0.6]], prongCol);
+  spPoly(ctx, [[17, -19 + bob * 0.6], [20, -29 + bob * 0.6], [18, -20 + bob * 0.6]], prongCol);
+  spPx(ctx, 13, -28 + bob * 0.6, 1, 5, '#ffffff');
+  spPx(ctx, 13, -19 + bob * 0.6, 2, 1, sh ? '#fca5a5' : '#e0f2fe');
+
+  // --- SCULPTED CURVY LEGS, WHITE SOCKS & STREETWEAR SNEAKERS (flush y = 25) ---
+  // Thick sculpted anime thighs
+  spPoly(ctx, [[-10, 8 + bob * 0.4], [-2, 8 + bob * 0.4], [-3, 17], [-11, 17]], skin);
+  spPx(ctx, -9, 10 + bob * 0.3, 2, 5, '#fff6f0');
+  spPx(ctx, -4, 10 + bob * 0.3, 1, 5, skinShade);
+  spPoly(ctx, [[2, 8 + bob * 0.4], [10, 8 + bob * 0.4], [11, 17], [3, 17]], skin);
+  spPx(ctx, 7, 10 + bob * 0.3, 2, 5, '#fff6f0');
+  spPx(ctx, 3, 10 + bob * 0.3, 1, 5, skinShade);
+  // Crisp white crew socks with navy shark stripe
+  spPoly(ctx, [[-11, 16], [-3, 16], [-4, 22], [-11, 22]], '#f8fafc');
+  spPx(ctx, -11, 16, 8, 2, navy);
+  spPoly(ctx, [[3, 16], [11, 16], [11, 22], [4, 22]], '#f8fafc');
+  spPx(ctx, 3, 16, 8, 2, navy);
+  // Chunky navy/blue & white streetwear sneakers grounded at y = 25
+  spVbox(ctx, -12, 21, 7, 4, navy);
+  spPx(ctx, -11, 22, 5, 1, hoodMain);
+  spPx(ctx, -12, 24, 7, 1, '#f8fafc');
+  spVbox(ctx, 5, 21, 7, 4, navy);
+  spPx(ctx, 6, 22, 5, 1, hoodMain);
+  spPx(ctx, 5, 24, 7, 1, '#f8fafc');
+
+  // --- HIGH-WAISTED NAVY PLEATED SHORTS / SKIRT ---
+  spPoly(
+    ctx,
+    [
+      [-7, 1 + bob * 0.7],
+      [7, 1 + bob * 0.7],
+      [13, 10 + bob * 0.4],
+      [5, 11 + bob * 0.4],
+      [0, 9 + bob * 0.4],
+      [-5, 11 + bob * 0.4],
+      [-13, 10 + bob * 0.4],
+    ],
+    navy,
+  );
+  spLine(ctx, -5, 2 + bob * 0.7, -8, 10 + bob * 0.4, navyHi, 1.2);
+  spLine(ctx, 5, 2 + bob * 0.7, 8, 10 + bob * 0.4, navyHi, 1.2);
+  spLine(ctx, -12, 9 + bob * 0.4, 12, 9 + bob * 0.4, hoodMain, 1.2);
+  spPx(ctx, -6, 1 + bob * 0.7, 12, 2, '#f8fafc'); // crisp belt trim
+
+  // --- NARROW WAIST & BOMBASTIC CROPPED SHARK HOODIE ---
+  spPoly(ctx, [[-5, -2 + bob], [5, -2 + bob], [6, 1 + bob * 0.7], [-6, 1 + bob * 0.7]], skin);
+  spPoly(
+    ctx,
+    [
+      [-8, -10 + bob],
+      [8, -10 + bob],
+      [10, -5 + bob],
+      [6, -1 + bob],
+      [-6, -1 + bob],
+      [-10, -5 + bob],
+    ],
+    hoodMain,
+  );
+  if (!isBack) {
+    // Voluptuous sculpted shark hoodie bust over white belly patch!
+    spEllipse(ctx, -4.1, -5.5 + bob, 4.7, 4.1, '#f8fafc', '#0d111b', 0.9);
+    spEllipse(ctx, 4.1, -5.5 + bob, 4.7, 4.1, '#f8fafc', '#0d111b', 0.9);
+    spPx(ctx, -7, -2 + bob, 6, 1, '#cbd5e1');
+    spPx(ctx, 1, -2 + bob, 6, 1, '#cbd5e1');
+    spPx(ctx, -6, -8 + bob, 4, 1, '#ffffff');
+    spPx(ctx, 2, -8 + bob, 4, 1, '#ffffff');
+    // Blue open-front hoodie lapels framing white shark-belly chest
+    spPoly(ctx, [[-9, -10 + bob], [-5, -10 + bob], [-5, -1 + bob], [-9, -2 + bob]], hoodMain);
+    spPoly(ctx, [[9, -10 + bob], [5, -10 + bob], [5, -1 + bob], [9, -2 + bob]], hoodMain);
+    spPx(ctx, -5, -10 + bob, 1, 9, navy);
+    spPx(ctx, 4, -10 + bob, 1, 9, navy);
+    // Cute stylized navy shark emblem pin on left chest
+    spPx(ctx, 6, -6 + bob, 2, 2, navy);
+    spPx(ctx, 7, -7 + bob, 1, 1, '#f8fafc');
+    // Navy crop choker/collar band
+    spPx(ctx, -4, -11 + bob, 8, 2, navy);
+  } else {
+    // Shark hoodie back with crisp dorsal spine ridge!
+    spPoly(ctx, [[-8, -10 + bob], [8, -10 + bob], [6, -1 + bob], [-6, -1 + bob]], hoodMain);
+    spPoly(ctx, [[-2, -9 + bob], [0, -13 + bob], [2, -9 + bob], [1, -1 + bob], [-1, -1 + bob]], navy);
+  }
+
+  // Oversized blue hoodie sleeves & playful hands
+  spPoly(
+    ctx,
+    [
+      [-10, -10 + bob],
+      [-16, -5 + bob],
+      [-17, 2 + bob],
+      [-11, 2 + bob],
+      [-9, -4 + bob],
+    ],
+    hoodMain,
+  );
+  spPx(ctx, -16, 0 + bob, 5, 2, hoodDeep);
+  spPx(ctx, -12, 2 + bob, 3, 2, skin);
+  spPoly(
+    ctx,
+    [
+      [10, -10 + bob],
+      [17, -6 + bob],
+      [17, 0 + bob],
+      [12, 1 + bob],
+      [9, -4 + bob],
+    ],
+    hoodMain,
+  );
+  spPx(ctx, 14, -4 + bob, 3, 3, hoodHi);
+  spPx(ctx, 13, -1 + bob, 3, 3, skin); // hand gripping trident shaft
+
+  // --- ICONIC OVERSIZED SHARK HOOD WITH DORSAL FIN & WHITE FELT TEETH! ---
+  // Back shell of shark hood
+  spPoly(
+    ctx,
+    [
+      [-13, -11 + bob],
+      [-12, -26 + bob],
+      [-6, -30 + bob],
+      [0, -31 + bob],
+      [6, -30 + bob],
+      [12, -26 + bob],
+      [13, -11 + bob],
+    ],
+    hoodMain,
+  );
+  // Signature stiff shark dorsal fin + two cute side hood-fins on top!
+  spPoly(ctx, [[-3, -29 + bob], [1, -37 + bob], [5, -29 + bob]], navy);
+  spPx(ctx, -1, -33 + bob, 2, 3, hoodMain);
+  spPoly(ctx, [[-11, -26 + bob], [-15, -31 + bob], [-8, -28 + bob]], navy);
+  spPoly(ctx, [[11, -26 + bob], [15, -31 + bob], [8, -28 + bob]], navy);
+
+  if (isBack) {
+    // Back view: full shark hood seam + dark dorsal stripe + sweeping tail!
+    spPx(ctx, -1, -29 + bob, 2, 18, navy);
+    spPx(ctx, -8, -24 + bob, 4, 3, hoodHi);
+    spPx(ctx, 4, -24 + bob, 4, 3, hoodHi);
+    // Flowing pale-blue lower twin hair tips peeking beneath hood
+    spPoly(ctx, [[-11, -11 + bob], [-7, -11 + bob], [-8, -4 + bob], [-12, -6 + bob]], hair);
+    spPoly(ctx, [[11, -11 + bob], [7, -11 + bob], [8, -4 + bob], [12, -6 + bob]], hair);
+    // Prominent shark tail rising out center-back
+    spPoly(
+      ctx,
+      [
+        [-2, 8 + bob * 0.5],
+        [2, 8 + bob * 0.5],
+        [5 + tailSway * 0.5, 2 + bob * 0.4],
+        [9 + tailSway, -4 + bob * 0.4],
+        [1 + tailSway * 0.7, -1 + bob * 0.4],
+        [-3 + tailSway * 0.5, 3 + bob * 0.4],
+      ],
+      hoodMain,
+    );
+  } else {
+    // Crimson inner shark-hood lining framing face!
+    spEllipse(ctx, 0, -18.5 + bob, 9.8, 8.6, mouthRed, '#0d111b', 1.0);
+    // Iconic row of crisp WHITE TRIANGULAR SHARK TEETH lining the hood opening!
+    for (let tx = -7; tx <= 5; tx += 3) {
+      spPoly(
+        ctx,
+        [
+          [tx, -26 + bob],
+          [tx + 1.5, -23.2 + bob],
+          [tx + 3, -26 + bob],
+        ],
+        '#f8fafc',
+        '#0d111b',
+        0.5,
+      );
+    }
+
+    // Soft sculpted anime face nestled inside shark hood
+    spEllipse(ctx, 0, -17.5 + bob, 7.6, 7.2, skin);
+
+    // Pale ice-blue hair locks framing cheeks + iconic wispy ahoge!
+    spPoly(
+      ctx,
+      [
+        [-8, -19 + bob],
+        [-7, -24 + bob],
+        [0, -25 + bob],
+        [7, -24 + bob],
+        [8, -19 + bob],
+        [9, -11 + bob],
+        [6, -12 + bob],
+        [5, -18 + bob],
+        [1, -18 + bob],
+        [0, -21 + bob],
+        [-1, -18 + bob],
+        [-5, -18 + bob],
+        [-6, -12 + bob],
+        [-9, -11 + bob],
+      ],
+      hair,
+    );
+    spPx(ctx, -5, -22 + bob, 10, 1, hairHi);
+    spPx(ctx, -8, -14 + bob, 2, 3, hairMid);
+    spPx(ctx, 6, -14 + bob, 2, 3, hairMid);
+    // Signature dark navy cube/shark-fin hair clip
+    spVbox(ctx, -7, -22 + bob, 3, 2, navy);
+
+    // Big sparkling Sapphire (or Red Gura crimson) anime eyes!
+    spPx(ctx, -5.5, -18.5 + bob, 4, 1, '#09090b');
+    spPx(ctx, 1.5, -18.5 + bob, 4, 1, '#09090b');
+    spPx(ctx, -5, -17.5 + bob, 3.5, 3, eyeTop);
+    spPx(ctx, 1.5, -17.5 + bob, 3.5, 3, eyeTop);
+    spPx(ctx, -5, -15.5 + bob, 3.5, 1.5, eyeBot);
+    spPx(ctx, 1.5, -15.5 + bob, 3.5, 1.5, eyeBot);
+    spPx(ctx, -5, -17.5 + bob, 1.5, 1.5, '#ffffff');
+    spPx(ctx, 1.5, -17.5 + bob, 1.5, 1.5, '#ffffff');
+    // Rosy cheek blush
+    spPx(ctx, -6, -14 + bob, 2, 1, '#fda4af');
+    spPx(ctx, 4, -14 + bob, 2, 1, '#fda4af');
+    // Mischievous iconic triangular SHARK-TEETH GRIN ("a"!)
+    spPoly(ctx, [[-3, -13 + bob], [3, -13 + bob], [2, -11 + bob], [-2, -11 + bob]], '#9f1239', null);
+    spPx(ctx, -2, -13 + bob, 1, 1, '#ffffff');
+    spPx(ctx, 0, -13 + bob, 1, 1, '#ffffff');
+    spPx(ctx, 2, -13 + bob, 1, 1, '#ffffff');
+  }
+
+  spFourPointStar(ctx, -19, -14 + sparkle, 2.2, sh ? '#fca5a5' : '#bae6fd');
+  spFourPointStar(ctx, 21, -26 - sparkle, 2.5, goldHi);
 }
 
 function drawCDawgVA(ctx: CanvasRenderingContext2D, pal: ExtraSpritePalette, isBack: boolean, t: number): void {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CREATOR_BOSSES } from './bosses.ts';
+import { BOSS_CATALOG } from './bossCatalog.ts';
 import {
   OVA_CREATOR_GIRLS,
   OVA_EDITIONS,
@@ -16,19 +17,24 @@ import {
   toggleOvaFavorite,
 } from './ovaShowcaseData.ts';
 
-test('OVA Showcase roster maps cleanly onto 12 real creator bosses and 7 editions (84 slots)', () => {
-  assert.equal(OVA_CREATOR_GIRLS.length, 12);
+test('OVA Showcase roster maps cleanly onto 12 creator bosses + Rebecca (Edgerunners) and 7 editions (91 slots)', () => {
+  assert.equal(OVA_CREATOR_GIRLS.length, 13);
   assert.equal(OVA_EDITIONS.length, 7);
-  assert.equal(OVA_SLOT_COUNT, 84);
+  assert.equal(OVA_SLOT_COUNT, 91);
 
   const creatorIds = new Set(CREATOR_BOSSES.map((b) => b.id));
+  const catalogIds = new Set(BOSS_CATALOG.map((b) => b.id));
   for (const girl of OVA_CREATOR_GIRLS) {
-    assert.ok(creatorIds.has(girl.id), `Missing creator boss id in CREATOR_BOSSES: ${girl.id}`);
+    assert.ok(catalogIds.has(girl.id), `Missing boss id in BOSS_CATALOG: ${girl.id}`);
+    if (girl.category !== 'anime') {
+      assert.ok(creatorIds.has(girl.id), `Missing creator boss id in CREATOR_BOSSES: ${girl.id}`);
+    }
   }
+  assert.ok(OVA_CREATOR_GIRLS.some((g) => g.id === 'cp_boss_rebecca'));
 
   const slots = getAllOvaCatalogSlots();
-  assert.equal(slots.length, 84);
-  assert.equal(new Set(slots.map((s) => s.key)).size, 84);
+  assert.equal(slots.length, 91);
+  assert.equal(new Set(slots.map((s) => s.key)).size, 91);
   assert.equal(
     getOvaPortraitDropInPath('filian', 'cyber_mage'),
     './assets/ova/filian/cyber_mage.png',

@@ -297,6 +297,7 @@ export function OvaShowcaseShell({
   const filteredGirls = useMemo<readonly OvaCreatorProfile[]>(() => {
     if (filter === 'vtuber') return OVA_CREATOR_GIRLS.filter((g) => g.category === 'vtuber');
     if (filter === 'streamer') return OVA_CREATOR_GIRLS.filter((g) => g.category === 'streamer');
+    if (filter === 'anime') return OVA_CREATOR_GIRLS.filter((g) => g.category === 'anime');
     if (filter === 'favorites') {
       const favCharIds = new Set(saveState.favorites.map((k) => k.split(':')[0] ?? ''));
       const matched = OVA_CREATOR_GIRLS.filter((g) => favCharIds.has(g.id));
@@ -527,7 +528,7 @@ export function OvaShowcaseShell({
       {/* Shared Switch-glass 48px Header */}
       <ModeShellHeader
         modeTitle="OVA Special Lookbook"
-        phaseLabel={`${activeCreator.indexLabel} / 12 · Plate ${activeEdition.plateNumber} / 07`}
+        phaseLabel={`${activeCreator.indexLabel} / ${String(OVA_CREATOR_GIRLS.length).padStart(2, '0')} · Plate ${activeEdition.plateNumber} / 07`}
         exitLabel="Menu"
         paused={false}
         canPause={false}
@@ -911,6 +912,7 @@ export function OvaShowcaseShell({
               { id: 'all', label: 'All' },
               { id: 'vtuber', label: 'VTubers' },
               { id: 'streamer', label: 'Streamers' },
+              { id: 'anime', label: 'Anime' },
               { id: 'favorites', label: `Saved ${saveState.favorites.length}` },
             ] as const
           ).map((tab) => (

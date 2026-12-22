@@ -13,9 +13,9 @@ export type OvaViewMode = 'card' | 'sprite' | 'rig' | '3d';
 
 export type OvaVhsIntensity = 'off' | 'subtle' | 'strong';
 
-export type OvaCategoryFilter = 'all' | 'vtuber' | 'streamer' | 'favorites';
+export type OvaCategoryFilter = 'all' | 'vtuber' | 'streamer' | 'anime' | 'favorites';
 
-export type OvaCreatorCategory = 'vtuber' | 'streamer';
+export type OvaCreatorCategory = 'vtuber' | 'streamer' | 'anime';
 
 export type OvaMotifKind =
   | 'waves'
@@ -365,6 +365,18 @@ export const OVA_CREATOR_GIRLS: readonly OvaCreatorProfile[] = [
     ovaTagline: 'Cool monochrome edge sharpened with cherry red.',
     linerNote: 'Minimalist charcoal-and-crimson poster composition echoing retro noir OVA intermission cards.',
     emblemLabel: 'Crimson Frame',
+  },
+  {
+    id: 'cp_boss_rebecca',
+    indexLabel: '13',
+    displayName: 'Rebecca',
+    category: 'anime',
+    platformTag: 'Cyberpunk: Edgerunners S1',
+    accentHex: '#ff3b9a',
+    secondaryHex: '#3ee6c4',
+    ovaTagline: 'Pint-sized mayhem, giant chrome hands, full recoil.',
+    linerNote: 'High-voltage Night City bonus plate honoring mint twin-tails, red-and-cyan cyberware gauntlets, pink ink, and Guts.',
+    emblemLabel: 'Guts & Chrome',
   },
 ];
 

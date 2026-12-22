@@ -8,6 +8,16 @@ import { BESPOKE_SPRITES_BATCH7 } from './vectormonSpritesBatch7';
 import { BESPOKE_SPRITES_BATCH8 } from './vectormonSpritesBatch8';
 import { BESPOKE_SPRITES_BATCH9 } from './vectormonSpritesBatch9';
 import { BESPOKE_SPRITES_BATCH10, drawIronmouseUpgraded } from './vectormonSpritesBatch10';
+import {
+  spEllipse,
+  spFourPointStar,
+  spGlowAura,
+  spGroundShadow,
+  spLine,
+  spPoly,
+  spPx,
+  spVbox,
+} from './vectormonSpritePrimitives';
 import type { FacingDir, VectormonSpecies } from './vectormonTypes';
 
 const BOSS_BY_ID: Record<string, BossCatalogEntry> = Object.fromEntries(
@@ -1154,52 +1164,250 @@ function drawAizen(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: bo
 // BESPOKE 1:1 NAMESAKE SPRITES — Creators & Iconic Crossovers
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// SHOE0NHEAD — Wry Internet Commentator (Emiru/Ironmouse Hourglass Polish)
+//   Normal: Long espresso-brunette waves w/ blunt bangs, black satin hair
+//           ribbon, literal red-and-white high-top sneaker perched on head,
+//           cropped matte-black leather moto jacket over snug white tee,
+//           charcoal skater skirt/shorts, thigh-high tights & combat boots,
+//           studio condenser mic w/ red ON-AIR LED, winged eyeliner & smirk!
+//   Shiny:  Electric sky-blue moto jacket, pastel-pink satin ribbon,
+//           cobalt-blue high-top sneaker & cyan ON-AIR mic glow!
+// ---------------------------------------------------------------------------
 function drawShoe0nHead(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {
-  const bob = Math.sin(t * 3.1) * 1.1;
-  const hair = '#2d1c16';
-  const skin = '#f4d3c3';
-  const jacket = pal.shiny ? '#38bdf8' : '#18181b';
-  const sneakerRed = '#dc2626';
+  const bob = Math.sin(t * 2.8) * 0.9;
+  const hairSway = Math.sin(t * 2.3) * 1.1;
+  const micBlink = Math.sin(t * 4.2) > -0.2;
+  const sh = pal.shiny;
 
-  drawGroundShadow(ctx, 19, 5.5, 26, '#ef4444');
+  const skin = '#f7ded4';
+  const skinShade = '#dcafa2';
+  const hair = '#2e1b14';
+  const hairMid = '#1f110c';
+  const hairHi = '#59372a';
+  const jacket = sh ? '#0284c7' : '#14151c';
+  const jacketMid = sh ? '#38bdf8' : '#262936';
+  const jacketHi = sh ? '#bae6fd' : '#4b5268';
+  const skirt = sh ? '#1e293b' : '#18181f';
+  const sneaker = sh ? '#2563eb' : '#dc2626';
+  const sneakerDeep = sh ? '#1e3a8a' : '#991b1b';
+  const ribbon = sh ? '#f472b6' : '#18181b';
+  const ribbonHi = sh ? '#fbcfe8' : '#3f3f46';
+  const micLed = sh ? '#22d3ee' : '#ef4444';
 
-  // Studio condenser mic on right side!
-  px(ctx, 18, 4, 2, 18, '#334155');
-  voxelBox(ctx, 15, -4, 8, 10, '#94a3b8');
-  px(ctx, 17, 1, 4, 2, '#ef4444'); // red recording light!
+  spGroundShadow(ctx, 20, 5.2, 25, sh ? '#38bdf8' : '#ef4444');
+  spGlowAura(ctx, 0, -4 + bob, 26, sh ? '#38bdf8' : '#dc2626', 0.14);
 
-  // Leather jacket & graphic tee
-  voxelBox(ctx, -10, -6 + bob, 20, 20, jacket);
-  voxelBox(ctx, -7, 14, 5, 11, '#0f172a');
-  voxelBox(ctx, 2, 14, 5, 11, '#0f172a');
+  // --- STUDIO CONDENSER MIC ON ARTICULATED BOOM ARM (viewer right) ---
+  spLine(ctx, 22, 24, 21, 5, '#1e293b', 2.4);
+  spLine(ctx, 21, 5, 18, 0 + bob * 0.3, '#334155', 2.2);
+  spVbox(ctx, 15, -7 + bob * 0.3, 6, 9, '#94a3b8');
+  spPx(ctx, 16, -6 + bob * 0.3, 4, 4, '#334155'); // grille mesh
+  spPx(ctx, 16, -4 + bob * 0.3, 4, 1, '#64748b');
+  spPx(ctx, 17, 0 + bob * 0.3, 2, 1, micBlink ? micLed : '#450a0a'); // ON AIR LED!
+
+  // --- LONG CASCADING WAVY ESPRESSO-BRUNETTE HAIR (behind torso) ---
+  spPoly(
+    ctx,
+    [
+      [-12, -22 + bob],
+      [12, -22 + bob],
+      [15 + hairSway * 0.4, -2 + bob],
+      [13 + hairSway * 0.6, 8 + bob],
+      [7, 4 + bob],
+      [-7, 4 + bob],
+      [-13 + hairSway * 0.6, 8 + bob],
+      [-15 + hairSway * 0.4, -2 + bob],
+    ],
+    hairMid,
+  );
+
+  // --- SCULPTED LEGS, SHEER DARK THIGH-HIGHS & CHUNKY COMBAT BOOTS (flush y = 25) ---
+  spPoly(ctx, [[-10, 8 + bob * 0.4], [-2, 8 + bob * 0.4], [-3, 15], [-11, 15]], skin);
+  spPx(ctx, -9, 10 + bob * 0.3, 2, 3, '#fff5f0');
+  spPx(ctx, -4, 10 + bob * 0.3, 1, 4, skinShade);
+  spPoly(ctx, [[2, 8 + bob * 0.4], [10, 8 + bob * 0.4], [11, 15], [3, 15]], skin);
+  spPx(ctx, 7, 10 + bob * 0.3, 2, 3, '#fff5f0');
+  spPx(ctx, 3, 10 + bob * 0.3, 1, 4, skinShade);
+
+  // Matte dark thigh-high tights
+  spPoly(ctx, [[-11, 14], [-3, 14], [-4, 21], [-11, 21]], '#1f1d28');
+  spPx(ctx, -10, 14, 2, 6, '#383447');
+  spPoly(ctx, [[3, 14], [11, 14], [11, 21], [4, 21]], '#1f1d28');
+  spPx(ctx, 8, 14, 2, 6, '#383447');
+
+  // Chunky matte-black lace-up combat boots grounded at y = 25
+  spVbox(ctx, -12, 20, 7, 5, '#111218');
+  spPx(ctx, -10, 21, 3, 1, '#94a3b8'); // buckle/lace glint
+  spPx(ctx, -12, 24, 7, 1, '#27272a');
+  spVbox(ctx, 5, 20, 7, 5, '#111218');
+  spPx(ctx, 7, 21, 3, 1, '#94a3b8');
+  spPx(ctx, 5, 24, 7, 1, '#27272a');
+
+  // --- WIDE CURVY HIPS & HIGH-WAISTED CHARCOAL/DENIM SKIRT ---
+  spPoly(
+    ctx,
+    [
+      [-7, 1 + bob * 0.7],
+      [7, 1 + bob * 0.7],
+      [13, 10 + bob * 0.4],
+      [5, 11 + bob * 0.4],
+      [0, 10 + bob * 0.4],
+      [-5, 11 + bob * 0.4],
+      [-13, 10 + bob * 0.4],
+    ],
+    skirt,
+  );
+  spLine(ctx, -5, 2 + bob * 0.7, -7, 10 + bob * 0.4, '#333447', 1.2);
+  spLine(ctx, 5, 2 + bob * 0.7, 7, 10 + bob * 0.4, '#333447', 1.2);
+  // Leather belt & crisp silver buckle
+  spPx(ctx, -7, 1 + bob * 0.7, 14, 2, '#09090b');
+  spPx(ctx, -2, 1 + bob * 0.7, 4, 2, '#cbd5e1');
+  spPx(ctx, -1, 1 + bob * 0.7, 2, 1, '#09090b');
+
+  // --- NARROW CINCHED WAIST & BOMBASTIC SNUG WHITE TEE + CROPPED MOTO JACKET ---
+  spPoly(
+    ctx,
+    [
+      [-8, -10 + bob],
+      [8, -10 + bob],
+      [10, -5 + bob],
+      [6, 1 + bob],
+      [-6, 1 + bob],
+      [-10, -5 + bob],
+    ],
+    '#f1f5f9',
+  );
   if (!isBack) {
-    px(ctx, -4, -5 + bob, 8, 15, '#e2e8f0');
-    px(ctx, -3, 0 + bob, 6, 4, sneakerRed);
+    // Sculpted hourglass white graphic tee bust
+    spEllipse(ctx, -4.0, -5.5 + bob, 4.7, 4.1, '#f8fafc', '#0d111b', 0.9);
+    spEllipse(ctx, 4.0, -5.5 + bob, 4.7, 4.1, '#f8fafc', '#0d111b', 0.9);
+    spPx(ctx, -7, -2 + bob, 6, 1, '#cbd5e1');
+    spPx(ctx, 1, -2 + bob, 6, 1, '#cbd5e1');
+    spPx(ctx, -6, -8 + bob, 4, 1, '#ffffff');
+    spPx(ctx, 2, -8 + bob, 4, 1, '#ffffff');
+    // Subtle tiny red sneaker-heart graphic emblem on shirt center
+    spPx(ctx, -2, -5 + bob, 4, 2, sneaker);
+    spPx(ctx, -2, -3 + bob, 4, 1, '#94a3b8');
+
+    // Open cropped leather moto jacket framing waist & bust!
+    spPoly(ctx, [[-12, -11 + bob], [-5, -10 + bob], [-5, 0 + bob], [-11, -1 + bob]], jacket);
+    spPoly(ctx, [[12, -11 + bob], [5, -10 + bob], [5, 0 + bob], [11, -1 + bob]], jacket);
+    spLine(ctx, -5, -10 + bob, -5, -1 + bob, jacketHi, 1.1); // metallic lapel zip
+    spLine(ctx, 5, -10 + bob, 5, -1 + bob, jacketHi, 1.1);
+    spPx(ctx, -10, -8 + bob, 3, 1, jacketMid);
+    spPx(ctx, 7, -8 + bob, 3, 1, jacketMid);
+    // Minimal dark choker necklace
+    spPx(ctx, -4, -11 + bob, 8, 1, '#09090b');
+    spPx(ctx, -1, -10 + bob, 2, 1, '#cbd5e1');
+  } else {
+    // Cropped moto jacket back panel & waist belt strap
+    spPoly(ctx, [[-12, -11 + bob], [12, -11 + bob], [9, 0 + bob], [-9, 0 + bob]], jacket);
+    spPx(ctx, -8, -9 + bob, 16, 2, jacketMid);
+    spPx(ctx, -7, -2 + bob, 14, 1, jacketHi);
   }
 
-  // Shoulder-length brunette hair behind face
-  voxelBox(ctx, -12, -23 + bob, 24, 23, hair);
-  // Head & iconic blunt brunette bangs
-  voxelBox(ctx, -9, -24 + bob, 18, 17, skin);
-  voxelBox(ctx, -11, -26 + bob, 22, 6, hair);
-  px(ctx, -10, -21 + bob, 20, 2, '#1f120e');
+  // Fitted leather moto sleeves & confident sassy pose
+  spPoly(ctx, [[-11, -10 + bob], [-16, -6 + bob], [-15, 2 + bob], [-10, 2 + bob], [-10, -4 + bob]], jacket);
+  spPx(ctx, -14, -6 + bob, 2, 5, jacketHi);
+  spPx(ctx, -11, 2 + bob, 3, 2, skin); // hand resting casually at hip
+  spPoly(ctx, [[11, -10 + bob], [16, -6 + bob], [15, 1 + bob], [10, 1 + bob], [10, -4 + bob]], jacket);
+  spPx(ctx, 13, -6 + bob, 2, 5, jacketHi);
+  spPx(ctx, 12, 0 + bob, 3, 2, skin);
 
-  // Literal iconic RED/WHITE HIGH-TOP SNEAKER balanced on top of her head!
-  voxelBox(ctx, -11, -35 + bob, 16, 9, sneakerRed);
-  px(ctx, -12, -28 + bob, 20, 3, '#f8fafc'); // white rubber sole
-  px(ctx, 5, -30 + bob, 4, 2, '#f8fafc'); // white toe box
-  px(ctx, -4, -34 + bob, 2, 5, '#f8fafc'); // white laces
-  px(ctx, 0, -33 + bob, 2, 4, '#f8fafc');
+  // --- SCULPTED ANIME HEAD ---
+  spEllipse(ctx, 0, -18.5 + bob, 7.9, 7.5, skin);
 
-  if (!isBack) {
-    // Bold winged black eyeliner & deadpan rose half-smirk
-    px(ctx, -8, -17 + bob, 6, 2, '#09090b');
-    px(ctx, 2, -17 + bob, 6, 2, '#09090b');
-    px(ctx, -6, -16 + bob, 3, 2, '#475569');
-    px(ctx, 3, -16 + bob, 3, 2, '#475569');
-    px(ctx, -3, -11 + bob, 6, 1, '#be123c');
-    px(ctx, 2, -12 + bob, 2, 1, '#be123c');
+  // Iconic blunt straight-across brunette bangs & cheek-framing waves
+  spPoly(
+    ctx,
+    [
+      [-10, -21 + bob],
+      [-8, -26 + bob],
+      [0, -27 + bob],
+      [8, -26 + bob],
+      [10, -21 + bob],
+      [11, -11 + bob],
+      [8, -11 + bob],
+      [7, -20 + bob],
+      [-7, -20 + bob],
+      [-8, -11 + bob],
+      [-11, -11 + bob],
+    ],
+    hair,
+  );
+  // Crisp glossy anime hair-band highlight across blunt bangs
+  spPx(ctx, -7, -24 + bob, 14, 2, hairHi);
+  spPx(ctx, -8, -20 + bob, 16, 1, hairMid);
+
+  // Cute satin hair ribbon tucked neatly beside bangs
+  spPoly(ctx, [[6, -24 + bob], [12, -26 + bob], [11, -21 + bob]], ribbon);
+  spPoly(ctx, [[6, -24 + bob], [11, -20 + bob], [8, -18 + bob]], ribbonHi, '#0d111b', 0.7);
+  spPx(ctx, 6, -24 + bob, 2, 2, ribbonHi);
+
+  // --- LITERAL ICONIC RED & WHITE HIGH-TOP SNEAKER BALANCED ON HER HEAD! ---
+  // Canvas upper angled slightly jauntily
+  spPoly(
+    ctx,
+    [
+      [-10, -34 + bob],
+      [0, -34 + bob],
+      [3, -29 + bob],
+      [9, -29 + bob],
+      [9, -26 + bob],
+      [-10, -26 + bob],
+    ],
+    sneaker,
+  );
+  spPx(ctx, -9, -33 + bob, 4, 3, sneakerDeep);
+  // Crisp white rubber midsole, toe cap & dangling laces!
+  spPx(ctx, -11, -27 + bob, 21, 2, '#f8fafc');
+  spEllipse(ctx, 7.5, -28 + bob, 2.2, 1.8, '#f8fafc', '#0d111b', 0.8);
+  spLine(ctx, -2, -33 + bob, 2, -29 + bob, '#f8fafc', 1.1);
+  spLine(ctx, 0, -33 + bob, 3, -30 + bob, '#f8fafc', 1.0);
+  // Little circular ankle star badge on sneaker
+  spEllipse(ctx, -6, -30.5 + bob, 1.8, 1.8, '#f8fafc', '#0d111b', 0.6);
+  spPx(ctx, -6, -31 + bob, 1, 1, sneaker);
+
+  if (isBack) {
+    // Rich cascading wavy espresso-brunette hair from rear angle!
+    spPoly(
+      ctx,
+      [
+        [-11, -24 + bob],
+        [11, -24 + bob],
+        [14 + hairSway * 0.4, -2 + bob],
+        [12 + hairSway * 0.6, 8 + bob],
+        [0, 6 + bob],
+        [-12 + hairSway * 0.6, 8 + bob],
+        [-14 + hairSway * 0.4, -2 + bob],
+      ],
+      hair,
+    );
+    spPx(ctx, -8, -21 + bob, 16, 2, hairHi);
+    spPx(ctx, -10, -10 + bob, 20, 2, hairMid);
+    // Heel tab of sneaker visible from behind
+    spPx(ctx, -9, -33 + bob, 2, 6, '#f8fafc');
+  } else {
+    // Signature bold WINGED BLACK EYELINER & deadpan smoky-hazel side-eye!
+    spLine(ctx, -7, -18.5 + bob, -2, -18.0 + bob, '#09090b', 1.8);
+    spLine(ctx, 2, -18.0 + bob, 7, -18.5 + bob, '#09090b', 1.8);
+    spPx(ctx, -5, -17.5 + bob, 3, 2, '#64748b');
+    spPx(ctx, 2, -17.5 + bob, 3, 2, '#64748b');
+    spPx(ctx, -5, -17.5 + bob, 1, 2, '#09090b'); // sly side-eye look
+    spPx(ctx, 2, -17.5 + bob, 1, 2, '#09090b');
+    spPx(ctx, -4, -17.5 + bob, 1, 1, '#f8fafc');
+    spPx(ctx, 3, -17.5 + bob, 1, 1, '#f8fafc');
+    // Subtle cheek blush
+    spPx(ctx, -6, -14.5 + bob, 2, 1, '#f4a9a8');
+    spPx(ctx, 4, -14.5 + bob, 2, 1, '#f4a9a8');
+    // Wry unbothered rose half-smirk
+    spLine(ctx, -2.5, -13 + bob, 2, -13.5 + bob, '#9f1239', 1.1);
+    spPx(ctx, 2, -14 + bob, 1, 1, '#be123c');
   }
+
+  spFourPointStar(ctx, -17, -23 + hairSway * 0.4, 2.0, sh ? '#7dd3fc' : '#f8fafc');
+  spFourPointStar(ctx, 19, -15 - hairSway * 0.4, 1.8, micLed);
 }
 
 function drawTechnoblade(ctx: CanvasRenderingContext2D, pal: SpritePalette, isBack: boolean, t: number): void {

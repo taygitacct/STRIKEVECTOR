@@ -99,6 +99,59 @@ export function getStemMix(state: AudioStemState): AudioStemMix {
   return { ...STEM_MIX_TABLE[state] };
 }
 
+/** Shared master gain multiplier inside AudioEngine (matches Web Audio master node scaling). */
+export const AUDIO_MASTER_GAIN_SCALE = 0.44;
+
+/** Baseline BGM gain used by the cold-launch Splash Screen and normalized Main Menu. */
+export const BGM_SPLASH_MENU_GAIN = 0.58;
+
+/**
+ * Resolves which stem mix drives audible gain/filter levels.
+ * While `normalizeMenuToSplash` is true (Splash Screen and Main Menu), `'calm'`
+ * holds the un-attenuated `'combat'` level so transitioning from Splash to Main Menu
+ * produces zero perceptible drop in volume or brightness.
+ */
+export function resolveEffectiveStemState(
+  state: AudioStemState,
+  normalizeMenuToSplash = false,
+): AudioStemState {
+  if (normalizeMenuToSplash && state === 'calm') {
+    return 'combat';
+  }
+  return state;
+}
+
+/** Maps a stem state to its unified Web Audio BGM gain target. */
+export function resolveBgmStemGain(
+  state: AudioStemState,
+  normalizeMenuToSplash = false,
+): number {
+  const effective = resolveEffectiveStemState(state, normalizeMenuToSplash);
+  if (effective === 'calm') return 0.4;
+  if (effective === 'tension') return 0.64;
+  if (effective === 'victory') return 0.5;
+  return BGM_SPLASH_MENU_GAIN;
+}
+
+/**
+ * Computes HTML5 `<audio>` element volume matching the Web Audio signal path so
+ * attaching `MediaElementAudioSourceNode` on first user gesture causes 0 dB shift.
+ */
+export function resolveBgmElementVolume(opts: {
+  stemGain: number;
+  masterVolume: number;
+  musicVolume: number;
+  hasMediaSource: boolean;
+}): number {
+  if (opts.hasMediaSource) return 1;
+  const master = clampVolume01(opts.masterVolume, 0.85);
+  const music = clampVolume01(opts.musicVolume, 0.8);
+  const stem = typeof opts.stemGain === 'number' && Number.isFinite(opts.stemGain)
+    ? Math.max(0, Math.min(1, opts.stemGain))
+    : BGM_SPLASH_MENU_GAIN;
+  return Math.max(0, Math.min(1, stem * AUDIO_MASTER_GAIN_SCALE * master * music));
+}
+
 export function lerpStemMix(
   current: AudioStemMix,
   target: AudioStemMix,

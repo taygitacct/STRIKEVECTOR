@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  AUDIO_MASTER_GAIN_SCALE,
+  BGM_SPLASH_MENU_GAIN,
   VOICE_BLIP_SPECS,
   clampVolume01,
   computeStemState,
   getStemMix,
   inferVoiceArchetypeFromSpeaker,
   lerpStemMix,
+  resolveBgmElementVolume,
+  resolveBgmStemGain,
   resolveCrossfadeGains,
+  resolveEffectiveStemState,
   resolveScaledSfxGain,
   sampleVoiceBlipNote,
 } from './audioDynamic';
@@ -157,5 +162,43 @@ test('stem transition lifecycle and equal-power crossfade stay continuous across
     assert.ok(fadeIn >= 0 && fadeIn <= 1);
     assert.ok(Math.abs(fadeOut * fadeOut + fadeIn * fadeIn - 1) < 1e-6);
   }
+});
+
+test('splash-to-menu normalization keeps gain, filter state, and HTML5 fallback seamless', () => {
+  // TITLE_MENU / Splash normalized calm matches combat baseline (0 dB shift)
+  assert.equal(resolveEffectiveStemState('calm', true), 'combat');
+  assert.equal(resolveBgmStemGain('calm', true), BGM_SPLASH_MENU_GAIN);
+  assert.equal(resolveBgmStemGain('combat', false), BGM_SPLASH_MENU_GAIN);
+  assert.equal(getStemMix(resolveEffectiveStemState('calm', true)).lowpassHz, getStemMix('combat').lowpassHz);
+
+  // Outside TITLE_MENU, calm/tension/victory stem levels remain differentiated
+  assert.equal(resolveEffectiveStemState('calm', false), 'calm');
+  assert.equal(resolveBgmStemGain('calm', false), 0.4);
+  assert.equal(resolveBgmStemGain('tension', false), 0.64);
+  assert.equal(resolveBgmStemGain('victory', false), 0.5);
+
+  // HTML5 pre-attach volume matches Web Audio effective gain identically
+  const master = 0.85;
+  const music = 0.8;
+  const html5Vol = resolveBgmElementVolume({
+    stemGain: resolveBgmStemGain('calm', true),
+    masterVolume: master,
+    musicVolume: music,
+    hasMediaSource: false,
+  });
+  const webAudioEffective =
+    BGM_SPLASH_MENU_GAIN * (master * AUDIO_MASTER_GAIN_SCALE) * music;
+  assert.ok(Math.abs(html5Vol - webAudioEffective) < 1e-9);
+
+  // Once MediaElementAudioSourceNode is attached, element volume locks to 1
+  assert.equal(
+    resolveBgmElementVolume({
+      stemGain: BGM_SPLASH_MENU_GAIN,
+      masterVolume: master,
+      musicVolume: music,
+      hasMediaSource: true,
+    }),
+    1,
+  );
 });
 
