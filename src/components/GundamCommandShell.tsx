@@ -61,6 +61,7 @@ import {
   type GundamRibbonStyle,
   type GundamVfxPoolHandle,
 } from '../render3d/gundam/gundamVfx';
+import { GundamHangarView } from './GundamHangarView';
 import { GundamSkirmishView } from './GundamSkirmishView';
 import { ModeShellHeader } from './ModeShellHeader';
 import type { AudioVolumesPatch } from './VolumeControlButton';
@@ -138,7 +139,7 @@ export function GundamCommandShell({
   onToggleReducedFlashing,
   onExitToMenu,
 }: GundamCommandShellProps) {
-  const [viewMode, setViewMode] = useState<'skirmish' | 'sandbox'>('skirmish');
+  const [viewMode, setViewMode] = useState<'skirmish' | 'hangar' | 'sandbox'>('skirmish');
   const [unitId, setUnitId] = useState<string>(DEFAULT_UNIT_ID);
   const [scenarioId, setScenarioId] = useState<string>(DEFAULT_SCENARIO_ID);
   const [cameraMode, setCameraMode] = useState<GundamCameraMode>('rts');
@@ -738,14 +739,17 @@ export function GundamCommandShell({
         if (cameraRig.state.mode === 'rts') {
           if (forwardInput !== 0 || strafeInput !== 0) {
             const panSpeed = Math.max(70, cameraRig.state.rts.distanceM * 0.95);
-            const sinY = Math.sin(cameraRig.state.rts.yawRad);
-            const cosY = Math.cos(cameraRig.state.rts.yawRad);
-            const panX = (strafeInput * cosY - forwardInput * sinY) * panSpeed * dt;
-            const panZ = (-strafeInput * sinY - forwardInput * cosY) * panSpeed * dt;
-            applyRtsPanZoom(cameraRig.state, panX, panZ, 0, {
-              halfWidthM: scenario.halfWidthM,
-              halfDepthM: scenario.halfDepthM,
-            });
+            const moveLen = Math.hypot(forwardInput, strafeInput);
+            applyRtsPanZoom(
+              cameraRig.state,
+              (strafeInput / moveLen) * panSpeed * dt,
+              (forwardInput / moveLen) * panSpeed * dt,
+              0,
+              {
+                halfWidthM: scenario.halfWidthM,
+                halfDepthM: scenario.halfDepthM,
+              },
+            );
           }
           e.heroVx *= Math.exp(-8 * dt);
           e.heroVz *= Math.exp(-8 * dt);
@@ -967,7 +971,7 @@ export function GundamCommandShell({
 
   return (
     <div className="fixed inset-0 z-40 overflow-hidden bg-slate-950 text-slate-100 select-none">
-      {/* Live M2 Skirmish OR M1.6 Sandbox (strictly one WebGL2 context mounted at a time) */}
+      {/* Live M2 Skirmish OR M4 Hangar OR M1.6 Sandbox (strictly one WebGL2 context mounted at a time) */}
       {viewMode === 'skirmish' ? (
         <GundamSkirmishView
           scenarioId={scenarioId}
@@ -976,7 +980,20 @@ export function GundamCommandShell({
           reducedFlashing={reducedFlashing}
           externalPaused={paused}
           onToggleExternalPaused={togglePaused}
+          onOpenHangar={() => {
+            setPaused(false);
+            setViewMode('hangar');
+          }}
           onExitToMenu={onExitToMenu}
+        />
+      ) : viewMode === 'hangar' ? (
+        <GundamHangarView
+          reducedFlashing={reducedFlashing}
+          onExitToMenu={onExitToMenu}
+          onLaunchSortie={() => {
+            setPaused(false);
+            setViewMode('skirmish');
+          }}
         />
       ) : (
         <div ref={canvasMountRef} className="absolute inset-0 h-full w-full" />
@@ -1004,11 +1021,13 @@ export function GundamCommandShell({
         phaseLabel={
           viewMode === 'skirmish'
             ? `${activeScenario.title} · Skirmish`
-            : `${activeScenario.title} · ${cockpitLabel}`
+            : viewMode === 'hangar'
+              ? 'Drydock · Hangar'
+              : `${activeScenario.title} · ${cockpitLabel}`
         }
         demoMode={demoMode}
         paused={paused}
-        canPause
+        canPause={viewMode !== 'hangar'}
         onExit={onExitToMenu}
         onTogglePause={togglePaused}
         speedSupport="locked"
@@ -1038,6 +1057,22 @@ export function GundamCommandShell({
                 }`}
               >
                 Skirmish
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(ev) => {
+                  ev.currentTarget.blur();
+                  setPaused(false);
+                  setViewMode('hangar');
+                }}
+                className={`h-7 rounded-md px-2 cursor-pointer transition-colors ${
+                  viewMode === 'hangar'
+                    ? 'bg-sky-500/25 text-sky-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Hangar
               </button>
               <button
                 type="button"

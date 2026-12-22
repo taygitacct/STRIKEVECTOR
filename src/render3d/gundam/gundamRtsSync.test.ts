@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GUNDAM_SCENARIOS } from '../../gundam/gundamCatalog.ts';
+import { compileActiveLoadoutModifiers, GUNDAM_BUILDER_PARTS } from '../../gundam/gundamMeta.ts';
+import { createDefaultGundamSave } from '../../gundam/gundamSave.ts';
 import { GundamSim } from '../../gundam/gundamSim.ts';
 import { createGundamRtsSync } from './gundamRtsSync.ts';
 
@@ -68,4 +70,46 @@ test('gundamRtsSync spawns live worker_hero_skirmish scene, updates influence & 
   // Clean disposal must leave no errors
   sync.dispose();
   assert.equal(sync.root.children.length >= 0, true);
+});
+
+test('M4d gundamRtsSync builds custom composite Gunpla rig with Builder Parts & paint for player hero starter', () => {
+  const scenario = GUNDAM_SCENARIOS[0]!;
+  const save = createDefaultGundamSave(8000);
+  const active = save.loadouts[0]!;
+  active.parts.head = 'part_zaku_head_starter';
+  active.paint.primary = '#c73a32';
+  active.builderParts.push(GUNDAM_BUILDER_PARTS[0]!.id, GUNDAM_BUILDER_PARTS[1]!.id);
+  const compiled = compileActiveLoadoutModifiers(save);
+
+  const sim = new GundamSim(scenario, {
+    seed: 'rts-sync-composite',
+    openingMode: 'worker_hero_skirmish',
+  });
+  const sync = createGundamRtsSync({
+    heroVisualSpec: compiled.visualSpec,
+    playerCamp: 'camp_a',
+    isSoftwareGl: true,
+  });
+
+  sync.sync(sim, 0.016, 1.0, {
+    selectedIds: new Set(),
+    playerCamp: 'camp_a',
+    showInfluence: false,
+    ghost: null,
+    reducedFlashing: false,
+    hideUnitId: null,
+  });
+
+  const hero = sim.units.find((u) => u.camp === 'camp_a' && u.isHeroStarter)!;
+  const heroRig = sync.getUnitRig(hero.id);
+  assert.ok(heroRig, 'expected custom composite rig for hero starter');
+  assert.equal(heroRig.unitId, compiled.visualSpec.baseUnitId);
+  let builderCount = 0;
+  heroRig.root.traverse((obj) => {
+    if (obj.name.startsWith('builder_')) builderCount += 1;
+  });
+  assert.ok(builderCount >= 2, `expected >= 2 attached builder_* parts, found ${builderCount}`);
+  assert.ok(Number.isFinite(heroRig.root.position.y));
+
+  sync.dispose();
 });

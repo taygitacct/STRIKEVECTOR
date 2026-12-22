@@ -72,7 +72,9 @@ export interface ModeCatalogEntry {
 }
 
 export const SHELF_STORAGE_KEY = 'strikevector_home_shelf_v1';
-export const MAX_SHELF_TILES = 8;
+export const MAX_SHELF_TILES = 9;
+
+export const PERMANENT_SHELF_MODE_ID: CatalogModeId = 'gundam_command';
 
 export const DEFAULT_SHELF_MODE_IDS: readonly CatalogModeId[] = [
   'survival',
@@ -80,6 +82,7 @@ export const DEFAULT_SHELF_MODE_IDS: readonly CatalogModeId[] = [
   'roguelike',
   'dark_souls',
   'south_park',
+  'gundam_command',
   'vectormon',
   'mega_sonic',
   'rhythm',
@@ -449,12 +452,18 @@ export function sanitizeShelfModeIds(
   isStaticItch = false,
   maxTiles = MAX_SHELF_TILES,
 ): CatalogModeId[] {
+  const safeMax = Math.max(0, Math.floor(maxTiles));
+  if (safeMax === 0) return [];
+
   const validSet = new Set(getCatalogModes(isStaticItch).map((m) => m.id));
+  const pinGundam = validSet.has(PERMANENT_SHELF_MODE_ID);
+  const nonPinnedCap = pinGundam ? Math.max(0, safeMax - 1) : safeMax;
   const seen = new Set<CatalogModeId>();
   const result: CatalogModeId[] = [];
 
   const pushUnique = (id: unknown) => {
     if (typeof id !== 'string') return;
+    if (pinGundam && id === PERMANENT_SHELF_MODE_ID) return;
     if (!validSet.has(id as CatalogModeId)) return;
     const typed = id as CatalogModeId;
     if (seen.has(typed)) return;
@@ -464,14 +473,31 @@ export function sanitizeShelfModeIds(
 
   if (Array.isArray(raw)) {
     for (const item of raw) {
+      if (result.length >= nonPinnedCap) break;
       pushUnique(item);
-      if (result.length >= maxTiles) return result;
     }
   }
   for (const fallback of DEFAULT_SHELF_MODE_IDS) {
+    if (result.length >= nonPinnedCap) break;
     pushUnique(fallback);
-    if (result.length >= maxTiles) return result;
   }
+
+  if (pinGundam) {
+    const southParkIdx = result.indexOf('south_park');
+    const vectormonIdx = result.indexOf('vectormon');
+    let insertIdx: number;
+    if (southParkIdx >= 0 && vectormonIdx > southParkIdx) {
+      insertIdx = southParkIdx + 1;
+    } else if (southParkIdx >= 0) {
+      insertIdx = southParkIdx + 1;
+    } else if (vectormonIdx >= 0) {
+      insertIdx = vectormonIdx;
+    } else {
+      insertIdx = Math.min(result.length, 5);
+    }
+    result.splice(insertIdx, 0, PERMANENT_SHELF_MODE_ID);
+  }
+
   return result;
 }
 

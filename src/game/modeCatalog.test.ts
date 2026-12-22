@@ -56,6 +56,27 @@ test('shelf persistence sanitizes invalid IDs, deduplicates, and caps at MAX_SHE
   assert.equal(bumped[0], 'cyberpunk');
   assert.equal(bumped.length, MAX_SHELF_TILES);
   assert.equal(new Set(bumped).size, MAX_SHELF_TILES);
+
+  // Legacy 8-item saved shelf automatically gains gundam_command between south_park and vectormon
+  const legacySaved = [
+    'survival',
+    'story',
+    'roguelike',
+    'dark_souls',
+    'south_park',
+    'vectormon',
+    'mega_sonic',
+    'rhythm',
+  ];
+  const migrated = sanitizeShelfModeIds(legacySaved, false);
+  assert.equal(migrated.length, MAX_SHELF_TILES);
+  assert.equal(migrated.indexOf('gundam_command'), migrated.indexOf('south_park') + 1);
+  assert.equal(migrated.indexOf('vectormon'), migrated.indexOf('gundam_command') + 1);
+
+  // Even after launching gundam_command or another mode, it stays anchored in its permanent slot
+  const afterLaunchGundam = recordShelfMode(migrated, 'gundam_command', false);
+  assert.equal(afterLaunchGundam.indexOf('gundam_command'), afterLaunchGundam.indexOf('south_park') + 1);
+  assert.equal(afterLaunchGundam.indexOf('vectormon'), afterLaunchGundam.indexOf('gundam_command') + 1);
 });
 
 test('stepModeGalleryIndex advances across page boundaries and wraps seamlessly', () => {

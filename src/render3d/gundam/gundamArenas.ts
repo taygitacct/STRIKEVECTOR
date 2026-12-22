@@ -70,12 +70,13 @@ export interface GundamArenaHandle {
   readonly metrics: ArenaLayerMetrics;
   /** Optional obstacle meshes keyed by `obs.id` so destructibles can hide/crumble live. */
   readonly obstacleMeshes: Map<string, THREE.Group>;
-  /** Update ambient rotations, beacon rings, and Two-Layer landmark loom (`phaseProgress01: 0..1`). */
+  /** Update ambient rotations, beacon rings, hazard timing, and Two-Layer landmark loom (`phaseProgress01: 0..1`). */
   readonly update: (
     dt: number,
     elapsedSec: number,
     phaseProgress01: number,
     reducedFlashing?: boolean,
+    hazardElapsedSec?: number,
   ) => void;
   /** Release all owned geometries, materials, procedural textures, and PMREM target. */
   readonly dispose: () => void;
@@ -654,6 +655,7 @@ export function buildGundamArena(
   const solarWarnMats: THREE.MeshBasicMaterial[] = [];
   const solarSweepBeams: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; halfW: number }[] = [];
   const dustMeshes: THREE.InstancedMesh[] = [];
+  const dustMats: THREE.MeshBasicMaterial[] = [];
   for (const hz of scenario.hazards) {
     const hg = new THREE.Group();
     hg.name = `hazard_${hz.id}`;
@@ -761,6 +763,7 @@ export function buildGundamArena(
     dustInst.name = 'odessa_steppe_dust';
     tacticalLayer.add(dustInst);
     dustMeshes.push(dustInst);
+    dustMats.push(dustMat);
   }
 
   // ── 4. Layer 2: Astronomical Landmark Vista (Epic Gundam Scale!) ──────────
@@ -952,6 +955,7 @@ export function buildGundamArena(
     elapsedSec: number,
     phaseProgress01: number,
     reducedFlashing = opts.reducedFlashing ?? false,
+    hazardElapsedSec = elapsedSec,
   ): void => {
     const safeDt = dt > 0 ? Math.min(dt, 0.1) : 0;
     if (rotatingCylinder) {
@@ -964,22 +968,30 @@ export function buildGundamArena(
       driftGroups[i].rotation.y += safeDt * 0.04;
     }
     for (let i = 0; i < dustMeshes.length; i++) {
-      dustMeshes[i].position.x = Math.sin(elapsedSec * 0.08 + i) * 26;
-      dustMeshes[i].position.z = Math.cos(elapsedSec * 0.05 + i) * 10;
+      if (reducedFlashing) {
+        dustMeshes[i].position.x = 0;
+        dustMeshes[i].position.z = 0;
+      } else {
+        dustMeshes[i].position.x = Math.sin(elapsedSec * 0.08 + i) * 26;
+        dustMeshes[i].position.z = Math.cos(elapsedSec * 0.05 + i) * 10;
+      }
+      if (dustMats[i]) {
+        dustMats[i]!.opacity = reducedFlashing ? 0.07 : 0.14;
+      }
     }
-    // Sync cyclic broadside warning lane glow (soft & calm under reducedFlashing)
-    const cycle = elapsedSec % 21;
+    // Sync cyclic broadside warning lane glow to simulation clock (soft & calm under reducedFlashing)
+    const cycle = hazardElapsedSec % 21;
     const isTelegraph = cycle >= 14 && cycle < 18;
     const isSweep = cycle >= 18;
     for (let i = 0; i < solarWarnMats.length; i++) {
       solarWarnMats[i]!.opacity = reducedFlashing
         ? isSweep ? 0.14 : isTelegraph ? 0.1 : 0.05
-        : isSweep ? 0.22 : isTelegraph ? 0.12 + 0.06 * Math.sin(elapsedSec * 8) : 0.05;
+        : isSweep ? 0.22 : isTelegraph ? 0.12 + 0.06 * Math.sin(hazardElapsedSec * 8) : 0.05;
     }
     for (let i = 0; i < solarSweepBeams.length; i++) {
       const sb = solarSweepBeams[i]!;
       sb.mat.opacity = isSweep ? (reducedFlashing ? 0.16 : 0.34) : 0;
-      sb.mesh.position.y = 9 + Math.sin(elapsedSec * 2.5) * 2;
+      sb.mesh.position.y = reducedFlashing ? 9 : 9 + Math.sin(hazardElapsedSec * 2.5) * 2;
     }
     // Dynamic Two-Layer Scale landmark approach (e.g. looming colony/Axis drop)
     loomLandmark.position.z = computeLandmarkLoomFactor(metrics, phaseProgress01);

@@ -79,6 +79,29 @@ describe('gundamCameraMath — M1.5a headless camera solvers', () => {
     assert.equal(state.rts.distanceM, state.rts.minDistanceM);
   });
 
+  it('pans RTS camera forward (W), back (S), right (D), and left (A) relative to screen yaw', () => {
+    const bounds = { halfWidthM: 500, halfDepthM: 500 };
+
+    // Yaw 0: camera sits at +Z looking down -Z
+    const s0 = createGundamCameraState({ mode: 'rts', targetX: 0, targetZ: 0 });
+    applyRtsPanZoom(s0, 0, 20, 0, bounds);
+    assert.ok(Math.abs(s0.rts.targetX) < 1e-6);
+    assert.ok(s0.rts.targetZ < -19.9, 'W (panForward > 0) must move target into screen (-Z)');
+
+    applyRtsPanZoom(s0, 20, 0, 0, bounds);
+    assert.ok(s0.rts.targetX > 19.9, 'D (panRight > 0) must move target screen-right (+X)');
+
+    // Yaw +PI/2: camera sits at +X looking down -X (screen right = -Z)
+    const s90 = createGundamCameraState({ mode: 'rts', targetX: 0, targetZ: 0 });
+    s90.rts.yawRad = Math.PI / 2;
+    applyRtsPanZoom(s90, 0, 20, 0, bounds);
+    assert.ok(s90.rts.targetX < -19.9, 'W at yaw=PI/2 must move target down -X');
+    assert.ok(Math.abs(s90.rts.targetZ) < 1e-6);
+
+    applyRtsPanZoom(s90, 20, 0, 0, bounds);
+    assert.ok(s90.rts.targetZ < -19.9, 'D at yaw=PI/2 must move target down -Z');
+  });
+
   it('toggles Tab/V and F5/Y cleanly across MS and Battleship carriers', () => {
     assert.equal(resolvePossessToggleMode('rts', 'ace_ms'), 'fps_cockpit');
     assert.equal(resolvePossessToggleMode('rts', 'carrier'), 'bridge');

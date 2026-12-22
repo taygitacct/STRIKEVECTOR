@@ -243,3 +243,81 @@ test('merges strikevector_latent_drift_v1 stats and deduplicates axioms keeping 
   assert.equal(merged.axioms[0].score, 6800);
   assert.equal(merged.axioms[0].victory, true);
 });
+
+test('merges strikevector_gundam_save_v1 unlocks, GET gauges, scenarios, and Gunpla parts', () => {
+  const local = createMemoryStorage({
+    strikevector_gundam_save_v1: JSON.stringify({
+      schemaVersion: 1,
+      credits: 800,
+      alloyBank: 400,
+      totalVictories: 2,
+      totalKills: 15,
+      totalFpsHeroKills: 4,
+      unlockedTimelines: ['uc'],
+      unlockedUnits: ['eff_rx78_2', 'zeon_char_zaku'],
+      masteredExSkills: ['ex_head_vulcans'],
+      bridgeCrew: { captain: 'bright_noa', helm: 'mirai_yashima', comms: null, navigation: null, maintenance: null, guest: null },
+      dispatches: [{ dispatchId: 'dsp_1', missionId: 'dispatch_side7_sweep', unitId: 'eff_gm', pilotId: 'amuro_ray', startedAtMs: 500, durationMs: 900000, claimed: true }],
+      getGauges: { eff_white_base: 45, zeon_gouf: 20 },
+      completedScenarios: {
+        uc_side_7: { scenarioId: 'uc_side_7', bestRank: 'A', bestTimeSec: 250, bestIntegrityPct: 80, highScore: 1800, clears: 1 },
+      },
+      pilots: {
+        amuro_ray: { pilotId: 'amuro_ray', name: 'Amuro Ray', timelineId: 'uc', level: 2, xp: 30, sorties: 2, kills: 15 },
+      },
+      partsInventory: [{ instanceId: 'p1', partId: 'head_a', slot: 'head', rarity: 'rare', level: 1 }],
+      loadouts: [{ loadoutId: 'l1', name: 'RX-78-2', baseUnitId: 'eff_rx78_2', parts: {} }],
+      activeLoadoutId: 'l1',
+      updatedAtMs: 1000,
+    }),
+  });
+  const incoming = createMemoryStorage({
+    strikevector_gundam_save_v1: JSON.stringify({
+      schemaVersion: 1,
+      credits: 1200,
+      alloyBank: 250,
+      totalVictories: 3,
+      totalKills: 22,
+      totalFpsHeroKills: 7,
+      unlockedTimelines: ['uc'],
+      unlockedUnits: ['eff_rx78_2', 'zeon_gouf'],
+      masteredExSkills: ['ex_char_overdrive'],
+      bridgeCrew: { captain: 'bright_noa', helm: 'mirai_yashima', comms: 'sayla_mass', navigation: null, maintenance: null, guest: 'fraw_bow' },
+      dispatches: [
+        { dispatchId: 'dsp_1', missionId: 'dispatch_side7_sweep', unitId: 'eff_gm', pilotId: 'amuro_ray', startedAtMs: 500, durationMs: 900000, claimed: false },
+        { dispatchId: 'dsp_2', missionId: 'dispatch_loum_escort', unitId: 'eff_ball', pilotId: 'sayla_mass', startedAtMs: 1500, durationMs: 2700000, claimed: false },
+      ],
+      getGauges: { eff_white_base: 75, zeon_gouf: 100 },
+      completedScenarios: {
+        uc_side_7: { scenarioId: 'uc_side_7', bestRank: 'S', bestTimeSec: 210, bestIntegrityPct: 95, highScore: 2400, clears: 2 },
+      },
+      pilots: {
+        amuro_ray: { pilotId: 'amuro_ray', name: 'Amuro Ray', timelineId: 'uc', level: 3, xp: 10, sorties: 3, kills: 22 },
+      },
+      partsInventory: [
+        { instanceId: 'p1', partId: 'head_a', slot: 'head', rarity: 'rare', level: 2 },
+        { instanceId: 'p2', partId: 'legs_b', slot: 'legs', rarity: 'epic', level: 1 },
+      ],
+      loadouts: [{ loadoutId: 'l1', name: 'RX-78-2', baseUnitId: 'eff_rx78_2', parts: {} }],
+      activeLoadoutId: 'l1',
+      updatedAtMs: 2000,
+    }),
+  });
+  const env = createSaveBackupEnvelope(incoming, ['arcade']);
+  applySaveBackupEnvelope(local, env, 'merge', ['arcade']);
+  const merged = JSON.parse(local.getItem('strikevector_gundam_save_v1')!);
+  assert.equal(merged.credits, 1200);
+  assert.equal(merged.alloyBank, 400);
+  assert.equal(merged.totalVictories, 3);
+  assert.deepEqual(merged.unlockedUnits.sort(), ['eff_rx78_2', 'zeon_char_zaku', 'zeon_gouf']);
+  assert.deepEqual(merged.masteredExSkills.sort(), ['ex_char_overdrive', 'ex_head_vulcans']);
+  assert.equal(merged.bridgeCrew.comms, 'sayla_mass');
+  assert.equal(merged.dispatches.length, 2);
+  assert.equal(merged.dispatches.find((d: { dispatchId: string }) => d.dispatchId === 'dsp_1').claimed, true);
+  assert.equal(merged.getGauges.eff_white_base, 75);
+  assert.equal(merged.getGauges.zeon_gouf, 100);
+  assert.equal(merged.completedScenarios.uc_side_7.bestRank, 'S');
+  assert.equal(merged.completedScenarios.uc_side_7.bestTimeSec, 210);
+  assert.equal(merged.pilots.amuro_ray.level, 3);
+  assert.equal(merged.partsInventory.length, 2);
+});

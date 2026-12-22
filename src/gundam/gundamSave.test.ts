@@ -127,6 +127,8 @@ test('Gunpla Part Synthesis merges matching-slot fodder, bumps rarity/level, and
     affixes: [],
     exSkillId: null,
     customPaintHex: null,
+    masteryXp: 0,
+    mastered: false,
   });
 
   // Reject self-synthesis and slot mismatch

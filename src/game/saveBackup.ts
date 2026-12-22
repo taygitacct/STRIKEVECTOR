@@ -64,7 +64,7 @@ export const SAVE_BACKUP_CATEGORIES: readonly SaveBackupCategoryDef[] = [
   {
     id: 'arcade',
     label: 'Arcade & Side Modes',
-    description: 'Vampire Survivors, Mega & Sonic, Rhythm Duel, Chess, Brawl, Siege, Forge & Latent Drift',
+    description: 'Vampire Survivors, Mega & Sonic, Rhythm Duel, Chess, Brawl, Siege, Forge, Latent Drift & G-COMMAND',
     accentHex: '#a78bfa',
     keys: [
       'strikevector_vampire_survivors_v1',
@@ -77,6 +77,7 @@ export const SAVE_BACKUP_CATEGORIES: readonly SaveBackupCategoryDef[] = [
       'strikevector_draft_arena_v1',
       'strikevector_arena_forge_v1',
       'strikevector_latent_drift_v1',
+      'strikevector_gundam_save_v1',
     ],
   },
   {
@@ -567,6 +568,155 @@ function smartMergeEntryValue(key: string, localRaw: string, incomingRaw: string
       totalPolygons: Math.max(num(localJson, 'totalPolygons'), num(incomingJson, 'totalPolygons')),
       totalHarmonics: Math.max(num(localJson, 'totalHarmonics'), num(incomingJson, 'totalHarmonics')),
       axioms: mergedAxioms,
+    });
+  }
+
+  if (key === 'strikevector_gundam_save_v1') {
+    const num = (obj: Record<string, unknown>, k: string) =>
+      typeof obj[k] === 'number' && Number.isFinite(obj[k]) ? (obj[k] as number) : 0;
+    const unionStr = (a: unknown, b: unknown): string[] =>
+      Array.from(
+        new Set([
+          ...(Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []),
+          ...(Array.isArray(b) ? b.filter((x): x is string => typeof x === 'string') : []),
+        ]),
+      );
+    const localUpdated = num(localJson, 'updatedAtMs');
+    const incomingUpdated = num(incomingJson, 'updatedAtMs');
+    const primary = incomingUpdated >= localUpdated ? incomingJson : localJson;
+    const secondary = incomingUpdated >= localUpdated ? localJson : incomingJson;
+
+    const mergedGetGauges: Record<string, number> = {};
+    for (const src of [secondary.getGauges, primary.getGauges]) {
+      if (src && typeof src === 'object') {
+        for (const [uid, val] of Object.entries(src as Record<string, unknown>)) {
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            mergedGetGauges[uid] = Math.max(mergedGetGauges[uid] ?? 0, Math.min(100, Math.round(val)));
+          }
+        }
+      }
+    }
+
+    const rankOrder: Record<string, number> = { C: 1, B: 2, A: 3, S: 4 };
+    const mergedScenarios: Record<string, Record<string, unknown>> = {};
+    for (const src of [secondary.completedScenarios, primary.completedScenarios]) {
+      if (!src || typeof src !== 'object') continue;
+      for (const [sid, rawRec] of Object.entries(src as Record<string, unknown>)) {
+        if (!rawRec || typeof rawRec !== 'object') continue;
+        const rec = rawRec as Record<string, unknown>;
+        const ex = mergedScenarios[sid];
+        if (!ex) {
+          mergedScenarios[sid] = { ...rec };
+          continue;
+        }
+        const exRank = typeof ex.bestRank === 'string' ? ex.bestRank : 'C';
+        const recRank = typeof rec.bestRank === 'string' ? rec.bestRank : 'C';
+        mergedScenarios[sid] = {
+          ...ex,
+          scenarioId: sid,
+          bestRank: (rankOrder[recRank] ?? 1) > (rankOrder[exRank] ?? 1) ? recRank : exRank,
+          bestTimeSec: Math.min(
+            num(ex, 'bestTimeSec') || 99999,
+            num(rec, 'bestTimeSec') || 99999,
+          ),
+          bestIntegrityPct: Math.max(num(ex, 'bestIntegrityPct'), num(rec, 'bestIntegrityPct')),
+          highScore: Math.max(num(ex, 'highScore'), num(rec, 'highScore')),
+          clears: Math.max(num(ex, 'clears'), num(rec, 'clears')),
+        };
+      }
+    }
+
+    const mergedPilots: Record<string, Record<string, unknown>> = {};
+    for (const src of [secondary.pilots, primary.pilots]) {
+      if (!src || typeof src !== 'object') continue;
+      for (const [pid, rawPilot] of Object.entries(src as Record<string, unknown>)) {
+        if (!rawPilot || typeof rawPilot !== 'object') continue;
+        const p = rawPilot as Record<string, unknown>;
+        const ex = mergedPilots[pid];
+        if (!ex) {
+          mergedPilots[pid] = { ...p };
+          continue;
+        }
+        const pLv = num(p, 'level');
+        const exLv = num(ex, 'level');
+        const higher = pLv > exLv || (pLv === exLv && num(p, 'xp') >= num(ex, 'xp')) ? p : ex;
+        mergedPilots[pid] = {
+          ...higher,
+          sorties: Math.max(num(ex, 'sorties'), num(p, 'sorties')),
+          kills: Math.max(num(ex, 'kills'), num(p, 'kills')),
+        };
+      }
+    }
+
+    const partMap = new Map<string, Record<string, unknown>>();
+    for (const rawList of [secondary.partsInventory, primary.partsInventory]) {
+      if (!Array.isArray(rawList)) continue;
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.instanceId === 'string') {
+          partMap.set(rec.instanceId, rec);
+        }
+      }
+    }
+
+    const loadoutMap = new Map<string, Record<string, unknown>>();
+    for (const rawList of [secondary.loadouts, primary.loadouts]) {
+      if (!Array.isArray(rawList)) continue;
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.loadoutId === 'string') {
+          loadoutMap.set(rec.loadoutId, rec);
+        }
+      }
+    }
+
+    const dispatchMap = new Map<string, Record<string, unknown>>();
+    for (const rawList of [secondary.dispatches, primary.dispatches]) {
+      if (!Array.isArray(rawList)) continue;
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.dispatchId !== 'string') continue;
+        const ex = dispatchMap.get(rec.dispatchId);
+        if (!ex) {
+          dispatchMap.set(rec.dispatchId, { ...rec });
+        } else {
+          dispatchMap.set(rec.dispatchId, {
+            ...ex,
+            ...rec,
+            claimed: Boolean(ex.claimed) || Boolean(rec.claimed),
+          });
+        }
+      }
+    }
+
+    const mergedBridgeCrew =
+      primary.bridgeCrew && typeof primary.bridgeCrew === 'object'
+        ? primary.bridgeCrew
+        : secondary.bridgeCrew;
+
+    return JSON.stringify({
+      ...primary,
+      schemaVersion: 1,
+      credits: Math.max(num(localJson, 'credits'), num(incomingJson, 'credits')),
+      alloyBank: Math.max(num(localJson, 'alloyBank'), num(incomingJson, 'alloyBank')),
+      totalVictories: Math.max(num(localJson, 'totalVictories'), num(incomingJson, 'totalVictories')),
+      totalKills: Math.max(num(localJson, 'totalKills'), num(incomingJson, 'totalKills')),
+      totalFpsHeroKills: Math.max(num(localJson, 'totalFpsHeroKills'), num(incomingJson, 'totalFpsHeroKills')),
+      unlockedTimelines: unionStr(secondary.unlockedTimelines, primary.unlockedTimelines),
+      unlockedUnits: unionStr(secondary.unlockedUnits, primary.unlockedUnits),
+      masteredExSkills: unionStr(secondary.masteredExSkills, primary.masteredExSkills),
+      ownedCartridges: unionStr(secondary.ownedCartridges, primary.ownedCartridges),
+      getGauges: mergedGetGauges,
+      completedScenarios: mergedScenarios,
+      pilots: mergedPilots,
+      partsInventory: Array.from(partMap.values()),
+      loadouts: Array.from(loadoutMap.values()),
+      ...(mergedBridgeCrew ? { bridgeCrew: mergedBridgeCrew } : {}),
+      dispatches: Array.from(dispatchMap.values()),
+      updatedAtMs: Math.max(localUpdated, incomingUpdated),
     });
   }
 

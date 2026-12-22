@@ -455,4 +455,44 @@ test('M3b: Loum broadside corridor stays non-lethal with hero safety floor and O
   assert.equal(odessa.getRadarMultiplierAt(-280, -100), 1, 'Base ridge stays clear of Minovsky fog');
 });
 
+test('Possessed pilot strafe moves strictly right (+moveRight) and left (-moveRight) relative to facing yaw', () => {
+  const sim = new GundamSim(GUNDAM_SCENARIO_MAP.uc_battle_of_loum!, {
+    autoSpawnInitialArmies: false,
+  });
+  const hero = sim.spawnUnit('eff_rx78_2', 'camp_a', 0, 0, Math.PI, 0);
+  hero.possessedByPlayer = true;
 
+  // Facing -Z (camera aimYaw=0 -> sim yaw=PI): moveRight=+1 (D) must move +X
+  sim.setPlayerInput(hero.id, {
+    moveForward: 0,
+    moveRight: 1,
+    moveUp: 0,
+    boost: false,
+    yaw: Math.PI,
+    pitch: 0,
+    firePrimary: false,
+    fireSecondary: false,
+    fireMelee: false,
+    weaponSlotIndex: 0,
+  });
+  for (let i = 0; i < 15; i += 1) sim.stepFixed(1 / 60);
+  assert.ok(hero.x > 1.0, `Expected D strafe facing -Z to move +X, got x=${hero.x}`);
+  assert.ok(Math.abs(hero.z) < 0.5, `Expected pure strafe with minimal Z drift, got z=${hero.z}`);
+
+  // Facing +X (sim yaw=PI/2): moveRight=-1 (A) must move -Z (left of +X)
+  const startZ = hero.z;
+  sim.setPlayerInput(hero.id, {
+    moveForward: 0,
+    moveRight: -1,
+    moveUp: 0,
+    boost: false,
+    yaw: Math.PI * 0.5,
+    pitch: 0,
+    firePrimary: false,
+    fireSecondary: false,
+    fireMelee: false,
+    weaponSlotIndex: 0,
+  });
+  for (let i = 0; i < 20; i += 1) sim.stepFixed(1 / 60);
+  assert.ok(hero.z < startZ - 1.0, `Expected A strafe facing +X to move -Z, got dz=${hero.z - startZ}`);
+});

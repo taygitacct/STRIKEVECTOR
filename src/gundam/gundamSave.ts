@@ -45,6 +45,33 @@ export interface GundamPartAffix {
   readonly value: number;
 }
 
+export type GundamBridgeSeat =
+  | 'captain'
+  | 'helm'
+  | 'comms'
+  | 'navigation'
+  | 'maintenance'
+  | 'guest';
+
+export const ALL_BRIDGE_SEATS: readonly GundamBridgeSeat[] = [
+  'captain',
+  'helm',
+  'comms',
+  'navigation',
+  'maintenance',
+  'guest',
+];
+
+export interface GundamDispatchRecord {
+  readonly dispatchId: string;
+  readonly missionId: string;
+  readonly unitId: string;
+  readonly pilotId: string;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  claimed: boolean;
+}
+
 export interface GundamPartInstance {
   readonly instanceId: string;
   readonly partId: string;
@@ -56,6 +83,8 @@ export interface GundamPartInstance {
   readonly affixes: GundamPartAffix[];
   readonly exSkillId: string | null;
   customPaintHex: string | null;
+  masteryXp: number;
+  mastered: boolean;
 }
 
 export interface GundamGunplaLoadout {
@@ -63,6 +92,9 @@ export interface GundamGunplaLoadout {
   name: string;
   baseUnitId: string;
   parts: Record<GundamSocketSlot, string | null>;
+  builderParts: string[];
+  equippedExSkillIds: string[];
+  equippedCartridges: string[];
   paint: {
     primary: string;
     secondary: string;
@@ -106,6 +138,11 @@ export interface GundamSaveDataV1 {
   partsInventory: GundamPartInstance[];
   loadouts: GundamGunplaLoadout[];
   activeLoadoutId: string;
+  activePilotId: string;
+  masteredExSkills: string[];
+  ownedCartridges: string[];
+  bridgeCrew: Record<GundamBridgeSeat, string | null>;
+  dispatches: GundamDispatchRecord[];
   updatedAtMs: number;
 }
 
@@ -124,6 +161,7 @@ export interface GundamScenarioSummaryInput {
   readonly fpsHeroKills: number;
   readonly salvageEarned: number;
   readonly pilotId?: string;
+  readonly pilotXpMult?: number;
   readonly featuredUnitId?: string;
   readonly getPointsEarned?: number;
 }
@@ -229,6 +267,8 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'stagger_pct', value: 4 }],
       exSkillId: 'ex_head_vulcans',
       customPaintHex: null,
+      masteryXp: 40,
+      mastered: false,
     },
     {
       instanceId: 'part_rx78_torso_1',
@@ -241,6 +281,8 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'hp_pct', value: 5 }],
       exSkillId: 'ex_core_block',
       customPaintHex: null,
+      masteryXp: 25,
+      mastered: false,
     },
     {
       instanceId: 'part_rx78_arm_l_1',
@@ -253,6 +295,8 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'armor_flat', value: 2 }],
       exSkillId: null,
       customPaintHex: null,
+      masteryXp: 0,
+      mastered: false,
     },
     {
       instanceId: 'part_rx78_arm_r_1',
@@ -265,6 +309,8 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'beam_dmg_pct', value: 4 }],
       exSkillId: null,
       customPaintHex: null,
+      masteryXp: 0,
+      mastered: false,
     },
     {
       instanceId: 'part_rx78_legs_1',
@@ -277,6 +323,8 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'boost_speed_pct', value: 3 }],
       exSkillId: null,
       customPaintHex: null,
+      masteryXp: 0,
+      mastered: false,
     },
     {
       instanceId: 'part_rx78_backpack_1',
@@ -289,6 +337,36 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       affixes: [{ id: 'en_pct', value: 6 }],
       exSkillId: 'ex_beam_saber_twin',
       customPaintHex: null,
+      masteryXp: 20,
+      mastered: false,
+    },
+    {
+      instanceId: 'part_zaku_head_starter',
+      partId: 'zaku2_head',
+      sourceUnitId: 'zeon_zaku_ii',
+      slot: 'head',
+      rarity: 'common',
+      level: 1,
+      xp: 0,
+      affixes: [{ id: 'armor_flat', value: 2 }],
+      exSkillId: 'ex_head_vulcans',
+      customPaintHex: null,
+      masteryXp: 0,
+      mastered: false,
+    },
+    {
+      instanceId: 'part_zaku_backpack_starter',
+      partId: 'zaku2_backpack',
+      sourceUnitId: 'zeon_zaku_ii',
+      slot: 'backpack',
+      rarity: 'common',
+      level: 1,
+      xp: 0,
+      affixes: [{ id: 'boost_speed_pct', value: 4 }],
+      exSkillId: 'ex_char_overdrive',
+      customPaintHex: null,
+      masteryXp: 0,
+      mastered: false,
     },
   ];
 
@@ -307,6 +385,9 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
       right_weapon: null,
       shield: null,
     },
+    builderParts: [],
+    equippedExSkillIds: [],
+    equippedCartridges: ['cart_coolant_loop'],
     paint: {
       primary: rx78.palette.primary,
       secondary: rx78.palette.secondary,
@@ -346,10 +427,58 @@ export function createDefaultGundamSave(nowMs = Date.now()): GundamSaveDataV1 {
         sorties: 0,
         kills: 0,
       },
+      bright_noa: {
+        pilotId: 'bright_noa',
+        name: 'Bright Noa',
+        timelineId: 'uc',
+        level: 1,
+        xp: 0,
+        sorties: 0,
+        kills: 0,
+      },
+      mirai_yashima: {
+        pilotId: 'mirai_yashima',
+        name: 'Mirai Yashima',
+        timelineId: 'uc',
+        level: 1,
+        xp: 0,
+        sorties: 0,
+        kills: 0,
+      },
+      sayla_mass: {
+        pilotId: 'sayla_mass',
+        name: 'Sayla Mass',
+        timelineId: 'uc',
+        level: 1,
+        xp: 0,
+        sorties: 0,
+        kills: 0,
+      },
+      fraw_bow: {
+        pilotId: 'fraw_bow',
+        name: 'Fraw Bow',
+        timelineId: 'uc',
+        level: 1,
+        xp: 0,
+        sorties: 0,
+        kills: 0,
+      },
     },
     partsInventory: starterParts,
     loadouts: [starterLoadout],
     activeLoadoutId: starterLoadout.loadoutId,
+    activePilotId: 'amuro_ray',
+    masteredExSkills: [],
+    ownedCartridges: ['cart_coolant_loop', 'cart_stagger_core'],
+    bridgeCrew: {
+      captain: 'bright_noa',
+      helm: 'mirai_yashima',
+      comms: 'sayla_mass',
+      navigation: null,
+      maintenance: null,
+      guest: 'fraw_bow',
+    },
+    dispatches: [],
     updatedAtMs: nowMs,
   };
 }
@@ -490,6 +619,8 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
         affixes,
         exSkillId: typeof p.exSkillId === 'string' ? p.exSkillId : null,
         customPaintHex: isValidHexColor(p.customPaintHex) ? p.customPaintHex : null,
+        masteryXp: Math.round(clampFinite(p.masteryXp, 0, 0, 100)),
+        mastered: Boolean(p.mastered) || (typeof p.masteryXp === 'number' && p.masteryXp >= 100),
       });
     }
   }
@@ -528,11 +659,23 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
         const pid = rawParts[slot];
         parts[slot] = typeof pid === 'string' && validPartIds.has(pid) ? pid : null;
       }
+      const builderParts = Array.isArray(l.builderParts)
+        ? Array.from(new Set(l.builderParts.filter((b): b is string => typeof b === 'string'))).slice(0, 4)
+        : [];
+      const equippedExSkillIds = Array.isArray(l.equippedExSkillIds)
+        ? Array.from(new Set(l.equippedExSkillIds.filter((s): s is string => typeof s === 'string'))).slice(0, 2)
+        : [];
+      const equippedCartridges = Array.isArray(l.equippedCartridges)
+        ? Array.from(new Set(l.equippedCartridges.filter((c): c is string => typeof c === 'string'))).slice(0, 3)
+        : [];
       loadouts.push({
         loadoutId: l.loadoutId,
         name: typeof l.name === 'string' ? l.name.slice(0, 40) : 'Custom Unit',
         baseUnitId: l.baseUnitId,
         parts,
+        builderParts,
+        equippedExSkillIds,
+        equippedCartridges,
         paint: {
           primary: isValidHexColor(paintObj.primary) ? paintObj.primary : basePalette.primary,
           secondary: isValidHexColor(paintObj.secondary) ? paintObj.secondary : basePalette.secondary,
@@ -550,6 +693,70 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
       ? obj.activeLoadoutId
       : loadouts[0]!.loadoutId;
 
+  const activePilotId =
+    typeof obj.activePilotId === 'string' && pilots[obj.activePilotId]
+      ? obj.activePilotId
+      : 'amuro_ray';
+
+  const masteredExSkills = Array.isArray(obj.masteredExSkills)
+    ? Array.from(new Set(obj.masteredExSkills.filter((s): s is string => typeof s === 'string')))
+    : [];
+  for (const p of partsInventory) {
+    if (p.mastered && p.exSkillId && !masteredExSkills.includes(p.exSkillId)) {
+      masteredExSkills.push(p.exSkillId);
+    }
+  }
+
+  const ownedCartridges = Array.isArray(obj.ownedCartridges)
+    ? Array.from(new Set(obj.ownedCartridges.filter((c): c is string => typeof c === 'string')))
+    : [...fallback.ownedCartridges];
+
+  const bridgeCrew: Record<GundamBridgeSeat, string | null> = { ...fallback.bridgeCrew };
+  if (obj.bridgeCrew && typeof obj.bridgeCrew === 'object') {
+    const rawCrew = obj.bridgeCrew as Record<string, unknown>;
+    const usedPilots = new Set<string>();
+    for (const seat of ALL_BRIDGE_SEATS) {
+      const assigned = rawCrew[seat];
+      if (assigned === null) {
+        bridgeCrew[seat] = null;
+      } else if (typeof assigned === 'string' && pilots[assigned] && !usedPilots.has(assigned)) {
+        bridgeCrew[seat] = assigned;
+        usedPilots.add(assigned);
+      } else {
+        bridgeCrew[seat] = null;
+      }
+    }
+  }
+
+  const dispatches: GundamDispatchRecord[] = [];
+  const seenDispatchIds = new Set<string>();
+  if (Array.isArray(obj.dispatches)) {
+    for (const rawD of obj.dispatches) {
+      if (!rawD || typeof rawD !== 'object') continue;
+      const d = rawD as Record<string, unknown>;
+      if (
+        typeof d.dispatchId !== 'string' ||
+        typeof d.missionId !== 'string' ||
+        typeof d.unitId !== 'string' ||
+        typeof d.pilotId !== 'string' ||
+        !VALID_UNIT_IDS.has(d.unitId) ||
+        seenDispatchIds.has(d.dispatchId)
+      ) {
+        continue;
+      }
+      seenDispatchIds.add(d.dispatchId);
+      dispatches.push({
+        dispatchId: d.dispatchId,
+        missionId: d.missionId,
+        unitId: d.unitId,
+        pilotId: d.pilotId,
+        startedAtMs: Math.round(clampFinite(d.startedAtMs, nowMs, 0, Number.MAX_SAFE_INTEGER)),
+        durationMs: Math.round(clampFinite(d.durationMs, 60_000, 1000, 7 * 24 * 3_600_000)),
+        claimed: Boolean(d.claimed),
+      });
+    }
+  }
+
   return {
     schemaVersion: 1,
     credits: Math.round(clampFinite(obj.credits, fallback.credits, 0, 999_999_999)),
@@ -565,6 +772,11 @@ export function sanitizeGundamSave(raw: unknown, nowMs = Date.now()): GundamSave
     partsInventory,
     loadouts,
     activeLoadoutId,
+    activePilotId,
+    masteredExSkills,
+    ownedCartridges,
+    bridgeCrew,
+    dispatches,
     updatedAtMs: Math.round(clampFinite(obj.updatedAtMs, nowMs, 0, Number.MAX_SAFE_INTEGER)),
   };
 }
@@ -663,7 +875,12 @@ export function recordScenarioResult(
     const pilot = save.pilots[summary.pilotId]!;
     pilot.sorties += 1;
     pilot.kills += Math.max(0, Math.round(summary.kills));
-    pilot.xp += summary.victory ? 140 : 45;
+    const baseXp = summary.victory ? 140 : 45;
+    const xpMult =
+      typeof summary.pilotXpMult === 'number' && Number.isFinite(summary.pilotXpMult)
+        ? Math.max(0.5, summary.pilotXpMult)
+        : 1;
+    pilot.xp += Math.round(baseXp * xpMult);
     while (pilot.level < 99 && pilot.xp >= xpRequiredForLevel(pilot.level)) {
       pilot.xp -= xpRequiredForLevel(pilot.level);
       pilot.level += 1;
@@ -739,6 +956,15 @@ export function rollSortieLootPart(
   const affixId: GundamPartAffix['id'] =
     slot === 'legs' ? 'boost_speed_pct' : slot === 'backpack' ? 'en_pct' : slot === 'head' ? 'stagger_pct' : 'hp_pct';
   const affixVal = rarity === 'epic' ? 7 : rarity === 'rare' ? 5 : 3;
+  const exPool: readonly string[] = ['ex_head_vulcans', 'ex_core_block', 'ex_beam_saber_twin', 'ex_char_overdrive', 'ex_gouf_heat_shock', 'ex_hyper_bazooka'];
+  const exSkillId =
+    sourceUnitId === 'zeon_char_zaku' && slot === 'backpack'
+      ? 'ex_char_overdrive'
+      : sourceUnitId === 'zeon_gouf' && (slot === 'right_arm' || slot === 'left_arm')
+        ? 'ex_gouf_heat_shock'
+        : rank === 'S'
+          ? exPool[Math.abs(Math.floor(seedMs / 7)) % exPool.length]!
+          : null;
   return {
     instanceId: `loot_${sourceUnitId}_${slot}_${Math.abs(Math.floor(seedMs))}`,
     partId,
@@ -748,8 +974,10 @@ export function rollSortieLootPart(
     level: rank === 'S' ? 3 : rank === 'A' ? 2 : 1,
     xp: 0,
     affixes: [{ id: affixId, value: affixVal }],
-    exSkillId: null,
+    exSkillId,
     customPaintHex: null,
+    masteryXp: 0,
+    mastered: false,
   };
 }
 

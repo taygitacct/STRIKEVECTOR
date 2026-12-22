@@ -83,6 +83,15 @@ export const TURRET_COOLDOWN_SEC = 1.1;
 export const RELAY_ALLOY_PER_SEC = 2.5;
 export const RELAY_FUEL_PER_SEC = 1.5;
 
+const EX_SIM_SPECS: Readonly<Record<string, { cooldownSec: number; enCost: number }>> = {
+  ex_head_vulcans: { cooldownSec: 7, enCost: 12 },
+  ex_core_block: { cooldownSec: 14, enCost: 16 },
+  ex_beam_saber_twin: { cooldownSec: 12, enCost: 18 },
+  ex_char_overdrive: { cooldownSec: 16, enCost: 10 },
+  ex_gouf_heat_shock: { cooldownSec: 11, enCost: 16 },
+  ex_hyper_bazooka: { cooldownSec: 15, enCost: 22 },
+};
+
 export interface GundamWeaponSlotState {
   readonly weaponId: string;
   ammo: number;
@@ -274,7 +283,54 @@ export type GundamSimEvent =
     }
   | { kind: 'upgrade_complete'; camp: GundamCamp; branch: GundamTechBranch; level: number }
   | { kind: 'suit_captured'; capturableId: string; unitId: number; defId: string; camp: GundamCamp }
-  | { kind: 'unit_promoted'; unitId: number; defId: string; rank: GundamVeterancyRank; camp: GundamCamp };
+  | { kind: 'unit_promoted'; unitId: number; defId: string; rank: GundamVeterancyRank; camp: GundamCamp }
+  | {
+      kind: 'ex_skill_used';
+      unitId: number;
+      camp: GundamCamp;
+      skillId: string;
+      x: number;
+      y: number;
+      z: number;
+      targetsHit: number;
+    }
+  | {
+      kind: 'warship_link_attack';
+      camp: GundamCamp;
+      x: number;
+      y: number;
+      z: number;
+      radiusM: number;
+      targetsHit: number;
+      power: number;
+    };
+
+/** Pure headless loadout, cartridge & Bridge Crew modifier projection applied to a camp in `GundamSim`. */
+export interface GundamLoadoutSimModifiers {
+  readonly camp: GundamCamp;
+  readonly hpBonusFlat?: number;
+  readonly hpMult?: number;
+  readonly armorBonusFlat?: number;
+  readonly enBonusFlat?: number;
+  readonly enMult?: number;
+  readonly beamDmgMult?: number;
+  readonly boostSpeedMult?: number;
+  readonly staggerMult?: number;
+  readonly fleetHpMult?: number;
+  readonly fleetArmorFlat?: number;
+  readonly fleetSpeedMult?: number;
+  readonly enRegenMult?: number;
+  readonly radarMult?: number;
+  readonly heatCoolMult?: number;
+  readonly heroEnRegenMult?: number;
+  readonly heroHpRegenPerSec?: number;
+  readonly salvageMult?: number;
+  readonly exCooldownMult?: number;
+  readonly warshipLinkPowerMult?: number;
+  readonly warshipLinkCooldownMult?: number;
+  readonly filledBridgeSeats?: number;
+  readonly equippedExSkillIds?: readonly string[];
+}
 
 export interface GundamSimConfig {
   /** Deterministic PRNG seed (string or uint32). */
@@ -291,6 +347,8 @@ export interface GundamSimConfig {
    * - `'worker_hero_skirmish'` (HQ + workers + upgraded worker hero + neutral capturable MS)
    */
   openingMode?: 'scenario_default' | 'worker_hero_skirmish';
+  /** Optional compiled Hangar Gunpla & Bridge Crew bonuses applied to the player's camp/hero. */
+  loadoutModifiers?: GundamLoadoutSimModifiers;
 }
 
 function makeWeaponSlot(weaponId: string): GundamWeaponSlotState {
@@ -343,11 +401,27 @@ export class GundamSim {
   public readonly economy: Record<GundamCamp, GundamCampEconomy>;
   public readonly tech: Record<GundamCamp, CampTechState>;
   public readonly openingMode: 'scenario_default' | 'worker_hero_skirmish';
+  public readonly loadoutModifiers: GundamLoadoutSimModifiers | null;
 
   public elapsedSec = 0;
   public tickCount = 0;
   public colonyIntegrity: number;
   public winner: GundamCamp | null = null;
+  public readonly exCooldowns: Record<GundamCamp, Record<string, number>> = {
+    camp_a: {},
+    camp_b: {},
+    neutral: {},
+  };
+  public readonly warshipLinkCooldown: Record<GundamCamp, number> = {
+    camp_a: 0,
+    camp_b: 0,
+    neutral: 0,
+  };
+  public readonly overdriveTimer: Record<GundamCamp, number> = {
+    camp_a: 0,
+    camp_b: 0,
+    neutral: 0,
+  };
   private seenCampA = false;
   private seenCampB = false;
 
@@ -404,6 +478,7 @@ export class GundamSim {
       camp_b: createInitialCampTechState(),
     };
     this.openingMode = config.openingMode ?? 'scenario_default';
+    this.loadoutModifiers = config.loadoutModifiers ?? null;
 
     for (const n of scenario.resourceNodes) {
       this.nodes.push({
@@ -461,13 +536,17 @@ export class GundamSim {
     return 'sweep';
   }
 
-  /** Return radar clarity multiplier (`0.42..1.0`) at world `(x, z)` accounting for Minovsky clouds. */
+  /** Return radar clarity multiplier (`0.42..1.0+`) at world `(x, z)` accounting for Minovsky clouds & Comms Crew. */
   public getRadarMultiplierAt(x: number, z: number): number {
     let mult = 1;
     for (const haz of this.scenario.hazards) {
       if (Math.abs(x - haz.x) <= haz.halfW && Math.abs(z - haz.z) <= haz.halfD) {
         if (haz.radarMultiplier < mult) mult = haz.radarMultiplier;
       }
+    }
+    const commsBonus = this.loadoutModifiers?.radarMult ?? 1;
+    if (commsBonus > 1) {
+      mult = Math.min(1.4, mult * commsBonus);
     }
     return mult;
   }
@@ -552,10 +631,19 @@ export class GundamSim {
         );
         hero.isHeroStarter = true;
         hero.maxHp = Math.round(hero.maxHp * HERO_WORKER_BOOST.hpMult);
-        hero.hp = hero.maxHp;
         hero.maxShieldHp = Math.round(hero.maxShieldHp * HERO_WORKER_BOOST.shieldMult);
-        hero.shieldHp = hero.maxShieldHp;
         hero.maxEn = Math.round(hero.maxEn * HERO_WORKER_BOOST.enMult);
+        const lm = this.loadoutModifiers;
+        if (lm && lm.camp === spawn.camp) {
+          const hpFlat = lm.hpBonusFlat ?? 0;
+          const hpMult = lm.hpMult ?? 1;
+          const enFlat = lm.enBonusFlat ?? 0;
+          const enMult = lm.enMult ?? 1;
+          hero.maxHp = Math.round((hero.maxHp + hpFlat) * hpMult);
+          hero.maxEn = Math.round((hero.maxEn + enFlat) * enMult);
+        }
+        hero.hp = hero.maxHp;
+        hero.shieldHp = hero.maxShieldHp;
         hero.en = hero.maxEn;
       } else {
         for (const group of spawn.initialUnits) {
@@ -641,8 +729,12 @@ export class GundamSim {
       alive: true,
     };
     const tMult = getTechMultipliers(this.tech[camp]);
-    if (tMult.hpMult > 1) {
-      entity.maxHp = Math.round(entity.maxHp * tMult.hpMult);
+    const fleetHp =
+      this.loadoutModifiers && this.loadoutModifiers.camp === camp
+        ? (this.loadoutModifiers.fleetHpMult ?? 1)
+        : 1;
+    if (tMult.hpMult > 1 || fleetHp > 1) {
+      entity.maxHp = Math.round(entity.maxHp * tMult.hpMult * fleetHp);
       entity.hp = entity.maxHp;
     }
     if (tMult.enMult > 1) {
@@ -951,6 +1043,7 @@ export class GundamSim {
     this.tickCount += 1;
 
     this.rebuildSpatialGrid();
+    this.stepActiveSkillTimers(dt);
     this.stepStructures(dt);
     this.stepTechResearch(dt);
     this.stepUnits(dt);
@@ -958,6 +1051,259 @@ export class GundamSim {
     this.stepRelays(dt);
     this.stepCapturables(dt);
     this.checkWinCondition();
+  }
+
+  private stepActiveSkillTimers(dt: number): void {
+    const camps: readonly GundamCamp[] = ['camp_a', 'camp_b'];
+    for (const c of camps) {
+      if (this.warshipLinkCooldown[c] > 0) {
+        this.warshipLinkCooldown[c] = Math.max(0, this.warshipLinkCooldown[c] - dt);
+      }
+      if (this.overdriveTimer[c] > 0) {
+        this.overdriveTimer[c] = Math.max(0, this.overdriveTimer[c] - dt);
+      }
+      const exMap = this.exCooldowns[c];
+      for (const skillId of Object.keys(exMap)) {
+        const next = Math.max(0, (exMap[skillId] ?? 0) - dt);
+        if (next === 0) delete exMap[skillId];
+        else exMap[skillId] = next;
+      }
+    }
+  }
+
+  public getWarshipLinkMaxCooldown(camp: GundamCamp): number {
+    const lm = this.loadoutModifiers && this.loadoutModifiers.camp === camp ? this.loadoutModifiers : null;
+    const seatFactor = Math.max(0.75, 1 - Math.min(6, lm?.filledBridgeSeats ?? 0) * 0.03);
+    return Math.max(10, 32 * seatFactor * (lm?.warshipLinkCooldownMult ?? 1));
+  }
+
+  public hasWarshipLinkSource(camp: GundamCamp): boolean {
+    if (this.structures.some((s) => s.alive && s.built && s.camp === camp && s.kind === 'command_base')) {
+      return true;
+    }
+    return this.units.some(
+      (u) => u.alive && u.camp === camp && GUNDAM_UNITS[u.defId]?.unitClass === 'carrier',
+    );
+  }
+
+  public getActiveSkillHudState(camp: GundamCamp): {
+    equippedExIds: string[];
+    exCooldowns: Record<string, number>;
+    warshipLinkCooldown: number;
+    warshipLinkMaxCooldown: number;
+    warshipLinkReady: boolean;
+    hasCarrierLink: boolean;
+    overdriveTimer: number;
+  } {
+    const lm = this.loadoutModifiers && this.loadoutModifiers.camp === camp ? this.loadoutModifiers : null;
+    const equippedExIds = lm?.equippedExSkillIds ? [...lm.equippedExSkillIds] : [];
+    const hasCarrierLink = this.hasWarshipLinkSource(camp);
+    const cd = this.warshipLinkCooldown[camp];
+    return {
+      equippedExIds,
+      exCooldowns: { ...this.exCooldowns[camp] },
+      warshipLinkCooldown: cd,
+      warshipLinkMaxCooldown: this.getWarshipLinkMaxCooldown(camp),
+      warshipLinkReady: hasCarrierLink && cd <= 0.001,
+      hasCarrierLink,
+      overdriveTimer: this.overdriveTimer[camp],
+    };
+  }
+
+  /** Execute an equipped active EX/OP skill for the camp's hero unit. */
+  public triggerActiveExSkill(
+    camp: GundamCamp,
+    skillId: string,
+    aimTargetId?: number | null,
+  ): { ok: boolean; reason?: string; targetsHit: number } {
+    if (this.winner !== null) return { ok: false, reason: 'Match ended', targetsHit: 0 };
+    const spec = EX_SIM_SPECS[skillId];
+    if (!spec) return { ok: false, reason: 'Unknown EX skill', targetsHit: 0 };
+
+    const lm = this.loadoutModifiers && this.loadoutModifiers.camp === camp ? this.loadoutModifiers : null;
+    if (lm?.equippedExSkillIds && !lm.equippedExSkillIds.includes(skillId)) {
+      return { ok: false, reason: 'Skill not equipped', targetsHit: 0 };
+    }
+    const cdLeft = this.exCooldowns[camp][skillId] ?? 0;
+    if (cdLeft > 0) return { ok: false, reason: `Cooling (${cdLeft.toFixed(1)}s)`, targetsHit: 0 };
+
+    const hero =
+      this.units.find((u) => u.alive && u.camp === camp && u.possessedByPlayer) ??
+      this.units.find((u) => u.alive && u.camp === camp && u.isHeroStarter);
+    if (!hero) return { ok: false, reason: 'Hero unavailable', targetsHit: 0 };
+    if (hero.en < spec.enCost) return { ok: false, reason: `Need ${spec.enCost} EN`, targetsHit: 0 };
+
+    hero.en = Math.max(0, hero.en - spec.enCost);
+    const cdMult = lm?.exCooldownMult ?? 1;
+    this.exCooldowns[camp][skillId] = Math.max(2, spec.cooldownSec * cdMult);
+
+    const dmgScale = (lm?.beamDmgMult ?? 1) * (this.overdriveTimer[camp] > 0 ? 1.25 : 1);
+    const stagScale = lm?.staggerMult ?? 1;
+    let targetsHit = 0;
+
+    if (skillId === 'ex_core_block') {
+      hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.22);
+      hero.shieldHp = Math.min(hero.maxShieldHp, hero.shieldHp + hero.maxShieldHp * 0.4);
+      hero.staggerTimer = 0;
+      hero.stagger = 0;
+      targetsHit = 1;
+    } else if (skillId === 'ex_char_overdrive') {
+      hero.en = Math.min(hero.maxEn, hero.en + hero.maxEn * 0.55);
+      for (const s of hero.weaponSlots) {
+        s.heat = 0;
+        s.overheated = false;
+      }
+      if (hero.meleeSlot) {
+        hero.meleeSlot.heat = 0;
+        hero.meleeSlot.overheated = false;
+      }
+      this.overdriveTimer[camp] = 6.0;
+      targetsHit = 1;
+    } else if (skillId === 'ex_head_vulcans') {
+      const candidates = this.units
+        .filter((u) => u.alive && u.camp !== camp && u.camp !== 'neutral')
+        .map((u) => ({ u, d: Math.hypot(u.x - hero.x, u.z - hero.z) }))
+        .filter((e) => e.d <= 130)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 4);
+      for (const { u } of candidates) {
+        this.applyDamage(u, 42 * dmgScale, 28 * stagScale, 0.15, hero.id, camp, hero.possessedByPlayer, false);
+        targetsHit += 1;
+      }
+    } else if (skillId === 'ex_beam_saber_twin') {
+      hero.vx += Math.sin(hero.yaw) * 40;
+      hero.vz += Math.cos(hero.yaw) * 40;
+      for (const u of this.units) {
+        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (Math.hypot(u.x - hero.x, u.z - hero.z) <= 46) {
+          this.applyDamage(u, 115 * dmgScale, 55 * stagScale, 0.4, hero.id, camp, hero.possessedByPlayer, true);
+          targetsHit += 1;
+        }
+      }
+    } else if (skillId === 'ex_gouf_heat_shock') {
+      for (const u of this.units) {
+        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (Math.hypot(u.x - hero.x, u.z - hero.z) <= 68) {
+          this.applyDamage(u, 78 * dmgScale, 65 * stagScale, 0.35, hero.id, camp, hero.possessedByPlayer, true);
+          targetsHit += 1;
+        }
+      }
+    } else if (skillId === 'ex_hyper_bazooka') {
+      let cx = hero.x + Math.sin(hero.yaw) * 95;
+      let cz = hero.z + Math.cos(hero.yaw) * 95;
+      const aimU = aimTargetId ? this.unitById.get(aimTargetId) : undefined;
+      if (aimU && aimU.alive && aimU.camp !== camp) {
+        cx = aimU.x;
+        cz = aimU.z;
+      } else {
+        const nearest = this.findNearestEnemy(hero, 190);
+        if (nearest) {
+          cx = nearest.x;
+          cz = nearest.z;
+        }
+      }
+      for (const u of this.units) {
+        if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+        if (Math.hypot(u.x - cx, u.z - cz) <= 32) {
+          this.applyDamage(u, 138 * dmgScale, 48 * stagScale, 0.3, hero.id, camp, hero.possessedByPlayer, true);
+          targetsHit += 1;
+        }
+      }
+      for (const st of this.structures) {
+        if (!st.alive || st.camp === camp || st.camp === 'neutral') continue;
+        if (Math.hypot(st.x - cx, st.z - cz) <= 36) {
+          st.hp = Math.max(0, st.hp - Math.round(135 * dmgScale));
+          if (st.hp === 0) st.alive = false;
+          targetsHit += 1;
+        }
+      }
+    }
+
+    this.pushEvent({
+      kind: 'ex_skill_used',
+      unitId: hero.id,
+      camp,
+      skillId,
+      x: hero.x,
+      y: hero.y + (GUNDAM_UNITS[hero.defId]?.heightM ?? 18) * 0.6,
+      z: hero.z,
+      targetsHit,
+    });
+    return { ok: true, targetsHit };
+  }
+
+  /** Fire a Bridge-Crew-scaled orbital/broadside Warship Link Attack at `(targetX, targetZ)`. */
+  public triggerWarshipLinkAttack(
+    camp: GundamCamp,
+    targetX?: number,
+    targetZ?: number,
+  ): { ok: boolean; reason?: string; targetsHit: number; x: number; z: number; power: number } {
+    if (this.winner !== null) return { ok: false, reason: 'Match ended', targetsHit: 0, x: 0, z: 0, power: 0 };
+    if (!this.hasWarshipLinkSource(camp)) {
+      return { ok: false, reason: 'No HQ or Warship alive for Link Attack', targetsHit: 0, x: 0, z: 0, power: 0 };
+    }
+    if (this.warshipLinkCooldown[camp] > 0) {
+      return {
+        ok: false,
+        reason: `Warship recharging (${Math.ceil(this.warshipLinkCooldown[camp])}s)`,
+        targetsHit: 0,
+        x: 0,
+        z: 0,
+        power: 0,
+      };
+    }
+
+    const hero =
+      this.units.find((u) => u.alive && u.camp === camp && u.possessedByPlayer) ??
+      this.units.find((u) => u.alive && u.camp === camp && u.isHeroStarter) ??
+      this.units.find((u) => u.alive && u.camp === camp);
+    let tx = typeof targetX === 'number' && Number.isFinite(targetX) ? targetX : (hero?.x ?? 0);
+    let tz = typeof targetZ === 'number' && Number.isFinite(targetZ) ? targetZ : (hero?.z ?? 0);
+    if (targetX === undefined && targetZ === undefined && hero) {
+      const nearest = this.findNearestEnemy(hero, 320);
+      if (nearest) {
+        tx = nearest.x;
+        tz = nearest.z;
+      } else {
+        tx = hero.x + Math.sin(hero.yaw) * 110;
+        tz = hero.z + Math.cos(hero.yaw) * 110;
+      }
+    }
+
+    const lm = this.loadoutModifiers && this.loadoutModifiers.camp === camp ? this.loadoutModifiers : null;
+    const seats = Math.min(6, Math.max(0, lm?.filledBridgeSeats ?? 0));
+    const power = Math.round(240 * (1 + 0.14 * seats) * (lm?.warshipLinkPowerMult ?? 1));
+    const radiusM = 46;
+    let targetsHit = 0;
+
+    for (const u of this.units) {
+      if (!u.alive || u.camp === camp || u.camp === 'neutral') continue;
+      if (Math.hypot(u.x - tx, u.z - tz) <= radiusM) {
+        this.applyDamage(u, power, 80, 0.55, hero?.id ?? null, camp, Boolean(hero?.possessedByPlayer), true);
+        targetsHit += 1;
+      }
+    }
+    for (const st of this.structures) {
+      if (!st.alive || st.camp === camp || st.camp === 'neutral') continue;
+      if (Math.hypot(st.x - tx, st.z - tz) <= radiusM + 10) {
+        st.hp = Math.max(0, st.hp - Math.round(power * 0.85));
+        if (st.hp === 0) st.alive = false;
+        targetsHit += 1;
+      }
+    }
+
+    this.warshipLinkCooldown[camp] = this.getWarshipLinkMaxCooldown(camp);
+    this.pushEvent({
+      kind: 'warship_link_attack',
+      camp,
+      x: tx,
+      y: 0,
+      z: tz,
+      radiusM,
+      targetsHit,
+      power,
+    });
+    return { ok: true, targetsHit, x: tx, z: tz, power };
   }
 
   private rebuildSpatialGrid(): void {
@@ -1089,8 +1435,13 @@ export class GundamSim {
         u.stagger = Math.max(0, u.stagger - def.staggerDecayPerSec * dt);
       }
 
-      for (const slot of u.weaponSlots) this.tickWeaponSlot(slot, dt);
-      if (u.meleeSlot) this.tickWeaponSlot(u.meleeSlot, dt);
+      const unitLm = this.loadoutModifiers && this.loadoutModifiers.camp === u.camp ? this.loadoutModifiers : null;
+      const heatCoolMult = u.isHeroStarter && unitLm ? (unitLm.heatCoolMult ?? 1) : 1;
+      for (const slot of u.weaponSlots) this.tickWeaponSlot(slot, dt, heatCoolMult);
+      if (u.meleeSlot) this.tickWeaponSlot(u.meleeSlot, dt, heatCoolMult);
+      if (u.isHeroStarter && unitLm && (unitLm.heroHpRegenPerSec ?? 0) > 0 && u.hp < u.maxHp) {
+        u.hp = Math.min(u.maxHp, u.hp + (unitLm.heroHpRegenPerSec ?? 0) * dt);
+      }
 
       // Desired movement vector (from player input OR autonomous AI / flow field)
       let wishX = 0;
@@ -1105,8 +1456,9 @@ export class GundamSim {
           u.pitch = Math.max(-1.1, Math.min(1.1, input.pitch));
           const fwdX = Math.sin(u.yaw);
           const fwdZ = Math.cos(u.yaw);
-          const rgtX = Math.cos(u.yaw);
-          const rgtZ = -Math.sin(u.yaw);
+          // Right-handed Y-up: fwd × up = (sinY, 0, cosY) × (0, 1, 0) = (-cosY, 0, sinY)
+          const rgtX = -Math.cos(u.yaw);
+          const rgtZ = Math.sin(u.yaw);
           wishX = fwdX * input.moveForward + rgtX * input.moveRight;
           wishZ = fwdZ * input.moveForward + rgtZ * input.moveRight;
           wishY = input.moveUp;
@@ -1140,18 +1492,22 @@ export class GundamSim {
         wishZ /= lenXZ;
       }
 
-      // Boost EN consumption
+      // Boost EN consumption (Maintenance Crew + Capacitor/Thruster Cartridges boost EN regen)
+      const lm = this.loadoutModifiers && this.loadoutModifiers.camp === u.camp ? this.loadoutModifiers : null;
+      const enRegenMult = (lm?.enRegenMult ?? 1) * (u.isHeroStarter ? (lm?.heroEnRegenMult ?? 1) : 1);
       u.boostActive = wantsBoost && u.en > 4 && (lenXZ > 0.05 || Math.abs(wishY) > 0.05);
       if (u.boostActive) {
         u.en = Math.max(0, u.en - def.boostEnPerSec * dt);
       } else {
-        u.en = Math.min(u.maxEn, u.en + def.enRegenPerSec * dt);
+        u.en = Math.min(u.maxEn, u.en + def.enRegenPerSec * enRegenMult * dt);
       }
 
-      // Heavy inertia acceleration scaled by mass + theater drag + Tech Thrusters + hero boost
+      // Heavy inertia acceleration scaled by mass + theater drag + Tech Thrusters + hero, Crew/Gunpla & Overdrive speed
       const tMult = getTechMultipliers(this.tech[u.camp]);
-      const heroSpd = u.isHeroStarter ? HERO_WORKER_BOOST.speedMult : 1.0;
-      const maxSpeed = (u.boostActive ? def.boostSpeedMps : def.moveSpeedMps) * tMult.speedMult * heroSpd;
+      const odSpd = u.isHeroStarter && this.overdriveTimer[u.camp] > 0 ? 1.35 : 1.0;
+      const heroSpd = u.isHeroStarter ? HERO_WORKER_BOOST.speedMult * (lm?.boostSpeedMult ?? 1) * odSpd : 1.0;
+      const fleetSpd = lm?.fleetSpeedMult ?? 1.0;
+      const maxSpeed = (u.boostActive ? def.boostSpeedMps : def.moveSpeedMps) * tMult.speedMult * heroSpd * fleetSpd;
       const massFactor = Math.max(0.45, Math.min(1.6, 60 / Math.max(10, def.massTons)));
       const accel = (u.boostActive ? 110 : 72) * (0.65 + 0.35 * massFactor);
 
@@ -1243,7 +1599,7 @@ export class GundamSim {
     }
   }
 
-  private tickWeaponSlot(slot: GundamWeaponSlotState, dt: number): void {
+  private tickWeaponSlot(slot: GundamWeaponSlotState, dt: number, heatCoolMult = 1): void {
     if (slot.cooldownTimer > 0) slot.cooldownTimer = Math.max(0, slot.cooldownTimer - dt);
     if (slot.reloadTimer > 0) {
       slot.reloadTimer = Math.max(0, slot.reloadTimer - dt);
@@ -1253,7 +1609,7 @@ export class GundamSim {
       }
     }
     if (slot.heat > 0) {
-      const rate = slot.overheated ? HEAT_COOL_OVERHEAT_PER_SEC : HEAT_COOL_NORMAL_PER_SEC;
+      const rate = (slot.overheated ? HEAT_COOL_OVERHEAT_PER_SEC : HEAT_COOL_NORMAL_PER_SEC) * heatCoolMult;
       slot.heat = Math.max(0, slot.heat - rate * dt);
       if (slot.overheated && slot.heat <= HEAT_OVERHEAT_RECOVER) {
         slot.overheated = false;
@@ -1449,6 +1805,13 @@ export class GundamSim {
 
       const tMult = getTechMultipliers(this.tech[u.camp]);
       const vetMult = getVeterancyBonusMult(u.veterancyRank ?? 'rookie');
+      const heroLm =
+        u.isHeroStarter && this.loadoutModifiers && this.loadoutModifiers.camp === u.camp
+          ? this.loadoutModifiers
+          : null;
+      const odDmg = u.isHeroStarter && this.overdriveTimer[u.camp] > 0 ? 1.25 : 1;
+      const gunplaDmgMult = (heroLm?.beamDmgMult ?? 1) * odDmg;
+      const gunplaStaggerMult = heroLm?.staggerMult ?? 1;
       this.projectiles.push({
       id: this.nextEntityId++,
       camp: u.camp,
@@ -1465,8 +1828,8 @@ export class GundamSim {
       vy: dirY * def.projectileSpeedMps,
       vz: dirZ * def.projectileSpeedMps,
       radiusM: def.projectileRadiusM,
-      damage: def.damage * tMult.damageMult * vetMult,
-      stagger: def.stagger,
+      damage: def.damage * tMult.damageMult * vetMult * gunplaDmgMult,
+      stagger: def.stagger * gunplaStaggerMult,
       armorPen: def.armorPen,
       splashRadiusM: def.splashRadiusM,
       colorHex: def.colorHex,
@@ -1503,10 +1866,15 @@ export class GundamSim {
 
     const tMult = getTechMultipliers(this.tech[u.camp]);
     const vetMult = getVeterancyBonusMult(u.veterancyRank ?? 'rookie');
+    const heroLm =
+      u.isHeroStarter && this.loadoutModifiers && this.loadoutModifiers.camp === u.camp
+        ? this.loadoutModifiers
+        : null;
+    const odDmg = u.isHeroStarter && this.overdriveTimer[u.camp] > 0 ? 1.25 : 1;
     const hitDmg = this.applyDamage(
       target,
-      def.damage * tMult.damageMult * vetMult,
-      def.stagger,
+      def.damage * tMult.damageMult * vetMult * (heroLm?.beamDmgMult ?? 1) * odDmg,
+      def.stagger * (heroLm?.staggerMult ?? 1),
       def.armorPen,
       u.id,
       u.camp,
@@ -1764,9 +2132,14 @@ export class GundamSim {
     }
 
     const tMult = getTechMultipliers(this.tech[target.camp]);
+    const lm =
+      this.loadoutModifiers && this.loadoutModifiers.camp === target.camp
+        ? this.loadoutModifiers
+        : null;
+    const bonusArmor = (lm?.fleetArmorFlat ?? 0) + (target.isHeroStarter ? (lm?.armorBonusFlat ?? 0) : 0);
     const finalDmg = computeMitigatedDamage(
       rawDamage,
-      tDef.armor + tMult.armorAdd,
+      tDef.armor + tMult.armorAdd + bonusArmor,
       armorPen,
       target.staggerTimer > 0,
     );
@@ -1783,7 +2156,9 @@ export class GundamSim {
 
       let salvage = 0;
       if (attackerCamp && attackerCamp !== target.camp) {
-        const mult = attackerWasPlayer ? SALVAGE_FPS_HERO_BONUS : 1.0;
+        const killerLm =
+          this.loadoutModifiers && this.loadoutModifiers.camp === attackerCamp ? this.loadoutModifiers : null;
+        const mult = (attackerWasPlayer ? SALVAGE_FPS_HERO_BONUS : 1.0) * (killerLm?.salvageMult ?? 1.0);
         salvage = Math.round(tDef.cost.alloy * SALVAGE_BASE_RATIO * mult);
         const killerEcon = this.economy[attackerCamp];
         killerEcon.alloy += salvage;

@@ -34,6 +34,13 @@ import {
 } from '../gundam/gundamCatalog';
 import { GundamCommanderAi, type GundamAiDifficulty } from '../gundam/gundamCommanderAi';
 import {
+  EX_SKILL_MAP,
+  awardEquippedPartMastery,
+  compileActiveLoadoutModifiers,
+  computeBridgeCrewBonuses,
+  type GundamLoadoutVisualSpec,
+} from '../gundam/gundamMeta';
+import {
   computeFormationOffsets,
   computeGroupCentroid,
   findArmyUnits,
@@ -103,6 +110,7 @@ export interface GundamSkirmishViewProps {
   reducedFlashing: boolean;
   externalPaused?: boolean;
   onToggleExternalPaused?: () => void;
+  onOpenHangar?: () => void;
   onExitToMenu: () => void;
 }
 
@@ -161,6 +169,12 @@ interface SkirmishHudSnapshot {
   colonyIntegrityPct: number;
   broadsidePhase: 'calm' | 'telegraph' | 'sweep';
   radarMultiplier: number;
+  equippedExIds: string[];
+  exCooldowns: Record<string, number>;
+  warshipLinkCooldown: number;
+  warshipLinkReady: boolean;
+  hasCarrierLink: boolean;
+  overdriveTimer: number;
 }
 
 function rejectionHint(reason: string): string {
@@ -189,6 +203,7 @@ export function GundamSkirmishView({
   reducedFlashing,
   externalPaused,
   onToggleExternalPaused,
+  onOpenHangar,
   onExitToMenu,
 }: GundamSkirmishViewProps) {
   const [dockTab, setDockTab] = useState<DockTab>('build');
@@ -203,6 +218,11 @@ export function GundamSkirmishView({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [briefingOpen, setBriefingOpen] = useState<boolean>(true);
   const [saveData, setSaveData] = useState<GundamSaveDataV1>(() => loadGundamSave());
+  const [activeLoadoutInfo, setActiveLoadoutInfo] = useState<{ name: string; powerScore: number }>(() => {
+    const compiled = compileActiveLoadoutModifiers(loadGundamSave());
+    return { name: compiled.loadoutName, powerScore: compiled.powerScore };
+  });
+  const [newlyMasteredEx, setNewlyMasteredEx] = useState<string[]>([]);
   const [rewardSummary, setRewardSummary] = useState<GundamSortieRewardSummary | null>(null);
   const [rivalCutIn, setRivalCutIn] = useState<{
     modelCode: string;
@@ -250,6 +270,12 @@ export function GundamSkirmishView({
     colonyIntegrityPct: 100,
     broadsidePhase: 'calm',
     radarMultiplier: 1,
+    equippedExIds: [],
+    exCooldowns: {},
+    warshipLinkCooldown: 0,
+    warshipLinkReady: true,
+    hasCarrierLink: true,
+    overdriveTimer: 0,
   });
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -316,6 +342,7 @@ export function GundamSkirmishView({
     keys: Set<string>;
     lmbHeld: boolean;
     rmbHeld: boolean;
+    heroVisualSpec: GundamLoadoutVisualSpec | null;
   }>({
     sim: null,
     ai: null,
@@ -342,6 +369,7 @@ export function GundamSkirmishView({
     keys: new Set<string>(),
     lmbHeld: false,
     rmbHeld: false,
+    heroVisualSpec: null,
   });
 
   const pushAlert = useCallback((text: string, pos?: { x: number; z: number }) => {
@@ -490,6 +518,41 @@ export function GundamSkirmishView({
     [pushAlert],
   );
 
+  const handleTriggerExSlot = useCallback(
+    (slotIndex: 0 | 1) => {
+      const sim = rtRef.current.sim;
+      if (!sim || sim.winner !== null) return;
+      const state = sim.getActiveSkillHudState(PLAYER_CAMP);
+      const skillId = state.equippedExIds[slotIndex];
+      if (!skillId) {
+        pushAlert(`Slot [${slotIndex === 0 ? 'Z' : 'X'}] empty — master & equip EX skills in Hangar`);
+        return;
+      }
+      const res = sim.triggerActiveExSkill(PLAYER_CAMP, skillId);
+      if (!res.ok && res.reason) pushAlert(res.reason);
+    },
+    [pushAlert],
+  );
+
+  const handleTriggerWarshipLink = useCallback(() => {
+    const rt = rtRef.current;
+    const sim = rt.sim;
+    if (!sim || sim.winner !== null) return;
+    let tx: number | undefined;
+    let tz: number | undefined;
+    // Target first selected hostile or nearest threat around cursor/hero
+    for (const id of rt.selectedIds) {
+      const u = sim.getUnitById(id);
+      if (u && u.alive && u.camp !== PLAYER_CAMP && u.camp !== 'neutral') {
+        tx = u.x;
+        tz = u.z;
+        break;
+      }
+    }
+    const res = sim.triggerWarshipLinkAttack(PLAYER_CAMP, tx, tz);
+    if (!res.ok && res.reason) pushAlert(res.reason);
+  }, [pushAlert]);
+
   const recallControlGroup = useCallback(
     (slot: number) => {
       const rt = rtRef.current;
@@ -552,14 +615,19 @@ export function GundamSkirmishView({
 
     const unit = sim.getUnitById(pickId)!;
     const def = GUNDAM_UNITS[unit.defId]!;
+    const heroVisualDef =
+      unit.isHeroStarter && unit.camp === PLAYER_CAMP && rt.heroVisualSpec
+        ? GUNDAM_UNITS[rt.heroVisualSpec.baseUnitId]
+        : undefined;
+    const cockpitDef = heroVisualDef ?? def;
     unit.possessedByPlayer = true;
     rt.possessedUnitId = unit.id;
     rt.selectedIds.add(unit.id);
     setPlacementKind(null);
-    camRig.setActiveCockpitTheme(def.cockpitEra, unit.camp, unit.id.toString(), def.unitClass);
-    const nextMode = resolvePossessToggleMode('rts', def.unitClass, rt.lastCombatMode);
+    camRig.setActiveCockpitTheme(cockpitDef.cockpitEra, unit.camp, unit.id.toString(), cockpitDef.unitClass);
+    const nextMode = resolvePossessToggleMode('rts', cockpitDef.unitClass, rt.lastCombatMode);
     requestCameraModeTransition(camRig.state, nextMode, {
-      unitId: def.id,
+      unitId: cockpitDef.id,
       unitYawRad: unit.yaw + Math.PI,
       unitPosX: unit.x,
       unitPosZ: unit.z,
@@ -646,9 +714,39 @@ export function GundamSkirmishView({
     mount.appendChild(renderer.domElement);
 
     const worldScene = new THREE.Scene();
+    const mountSave = loadGundamSave();
+    const compiled = compileActiveLoadoutModifiers(mountSave);
+    rt.heroVisualSpec = compiled.visualSpec;
+    setActiveLoadoutInfo({ name: compiled.loadoutName, powerScore: compiled.powerScore });
+    setSaveData(mountSave);
     const sim = new GundamSim(activeScenario, {
       seed: `${activeScenario.id}-${matchNonce}`,
       openingMode: 'worker_hero_skirmish',
+      loadoutModifiers: {
+        camp: PLAYER_CAMP,
+        hpBonusFlat: compiled.hpBonusFlat,
+        hpMult: compiled.hpMult,
+        armorBonusFlat: compiled.armorBonusFlat,
+        enBonusFlat: compiled.enBonusFlat,
+        enMult: compiled.enMult,
+        beamDmgMult: compiled.beamDmgMult,
+        boostSpeedMult: compiled.boostSpeedMult,
+        staggerMult: compiled.staggerMult,
+        fleetHpMult: compiled.crew.fleetHpMult,
+        fleetArmorFlat: compiled.crew.fleetArmorFlat,
+        fleetSpeedMult: compiled.crew.fleetSpeedMult,
+        enRegenMult: compiled.crew.enRegenMult,
+        radarMult: compiled.crew.radarMult,
+        heatCoolMult: compiled.heatCoolMult,
+        heroEnRegenMult: compiled.heroEnRegenMult,
+        heroHpRegenPerSec: compiled.heroHpRegenPerSec,
+        salvageMult: compiled.salvageMult,
+        exCooldownMult: compiled.exCooldownMult,
+        warshipLinkPowerMult: compiled.warshipLinkPowerMult,
+        warshipLinkCooldownMult: compiled.warshipLinkCooldownMult,
+        filledBridgeSeats: compiled.crew.filledSeats,
+        equippedExSkillIds: compiled.equippedExSkillIds,
+      },
     });
     const ai = new GundamCommanderAi({
       difficulty,
@@ -661,7 +759,11 @@ export function GundamSkirmishView({
       renderer,
       scene: worldScene,
     });
-    const rtsSync = createGundamRtsSync();
+    const rtsSync = createGundamRtsSync({
+      heroVisualSpec: compiled.visualSpec,
+      playerCamp: PLAYER_CAMP,
+      isSoftwareGl,
+    });
     const vfx = createGundamVfxPool();
     worldScene.add(arena.root, rtsSync.root, vfx.root);
 
@@ -675,6 +777,11 @@ export function GundamSkirmishView({
     tacticalPausedRef.current = false;
     rt.alertText = 'Capture a derelict MS near a Relay or build an MS Factory!';
     rt.alertTimer = 5.5;
+    setHud((prev) =>
+      prev.winner === null && prev.rank === null
+        ? prev
+        : { ...prev, winner: null, rank: null, alertText: null, alertPos: null },
+    );
 
     const cameraRig = createGundamDualCameraRig({
       aspect: width / height,
@@ -1144,6 +1251,18 @@ export function GundamSkirmishView({
         }
         return;
       }
+      if (ev.code === 'KeyZ' && !ev.repeat) {
+        handleTriggerExSlot(0);
+        return;
+      }
+      if (ev.code === 'KeyX' && !ev.repeat) {
+        handleTriggerExSlot(1);
+        return;
+      }
+      if (ev.code === 'KeyC' && !ev.repeat) {
+        handleTriggerWarshipLink();
+        return;
+      }
       if (ev.code === 'KeyQ' && cameraRig.state.mode !== 'rts') {
         radialOpenRef.current = true;
         radialHoverRef.current = null;
@@ -1249,7 +1368,7 @@ export function GundamSkirmishView({
           rt.alertPos = null;
         }
       }
-      if (rivalCutInTimerRef.current > 0) {
+      if (!tacticalPausedRef.current && !briefingOpenRef.current && rivalCutInTimerRef.current > 0) {
         rivalCutInTimerRef.current -= dt;
         if (rivalCutInTimerRef.current <= 0) {
           setRivalCutIn(null);
@@ -1266,12 +1385,11 @@ export function GundamSkirmishView({
       // RTS camera pan always works even during Tactical Pause (P)
       if (cameraRig.state.mode === 'rts' && (fwdIn !== 0 || strIn !== 0)) {
         const panSpd = Math.max(95, cameraRig.state.rts.distanceM * 1.0);
-        const sinY = Math.sin(cameraRig.state.rts.yawRad);
-        const cosY = Math.cos(cameraRig.state.rts.yawRad);
+        const moveLen = Math.hypot(fwdIn, strIn);
         applyRtsPanZoom(
           cameraRig.state,
-          (strIn * cosY - fwdIn * sinY) * panSpd * dt,
-          (-strIn * sinY - fwdIn * cosY) * panSpd * dt,
+          (strIn / moveLen) * panSpd * dt,
+          (fwdIn / moveLen) * panSpd * dt,
           0,
           { halfWidthM: activeScenario.halfWidthM, halfDepthM: activeScenario.halfDepthM },
         );
@@ -1393,6 +1511,67 @@ export function GundamSkirmishView({
               z: ace ? ace.z : 0,
             });
             audioHooksRef.current.onStagger();
+          } else if (ev.kind === 'ex_skill_used' && ev.camp === PLAYER_CAMP) {
+            const skName = EX_SKILL_MAP[ev.skillId]?.name ?? ev.skillId;
+            if (ev.skillId === 'ex_beam_saber_twin') {
+              vfx.spawnMeleeRibbon({
+                x: ev.x,
+                y: ev.y,
+                z: ev.z,
+                yawRad: sim.getUnitById(ev.unitId)?.yaw ?? 0,
+                comboStep: 2,
+                scaleM: 2.1,
+                style: 'beam_saber_pink',
+              });
+              vfx.spawnExplosion({ x: ev.x, y: ev.y, z: ev.z, radiusM: 18, colorHex: '#f472b6', withRing: true, sparkCount: 16 });
+              audioHooksRef.current.onMeleeSlash(2);
+            } else if (ev.skillId === 'ex_gouf_heat_shock') {
+              vfx.spawnStaggerBurst(ev.x, ev.y, ev.z, 26);
+              vfx.spawnExplosion({ x: ev.x, y: ev.y, z: ev.z, radiusM: 24, colorHex: '#38bdf8', withRing: true, sparkCount: 18 });
+              audioHooksRef.current.onStagger();
+            } else if (ev.skillId === 'ex_core_block') {
+              vfx.spawnShieldBlock({ x: ev.x, y: ev.y, z: ev.z, normalX: 0, normalY: 1, normalZ: 0, radiusM: 14, colorHex: '#34d399' });
+              audioHooksRef.current.onBoost();
+            } else if (ev.skillId === 'ex_char_overdrive') {
+              vfx.spawnExplosion({ x: ev.x, y: ev.y, z: ev.z, radiusM: 18, colorHex: '#fb7185', withRing: true, sparkCount: 14 });
+              audioHooksRef.current.onBoost();
+            } else {
+              vfx.spawnExplosion({ x: ev.x, y: ev.y, z: ev.z, radiusM: 20, colorHex: '#fbbf24', withRing: true, sparkCount: 14 });
+              audioHooksRef.current.onWeaponFire('ballistic_gold');
+            }
+            pushAlert(`${skName}!${ev.targetsHit > 0 ? ` (${ev.targetsHit} hit)` : ''}`, { x: ev.x, z: ev.z });
+          } else if (ev.kind === 'warship_link_attack') {
+            vfx.spawnBolt({
+              x: ev.x,
+              y: 165,
+              z: ev.z,
+              dirX: 0,
+              dirY: -1,
+              dirZ: 0,
+              speedMps: 420,
+              lengthM: 110,
+              radiusM: 4.5,
+              lifetimeSec: 0.5,
+              style: 'mega_cyan',
+            });
+            vfx.spawnExplosion({
+              x: ev.x,
+              y: 4,
+              z: ev.z,
+              radiusM: ev.radiusM * 0.9,
+              colorHex: '#38bdf8',
+              lifetimeSec: 0.9,
+              withRing: true,
+              sparkCount: 28,
+            });
+            vfx.spawnStaggerBurst(ev.x, 8, ev.z, ev.radiusM * 0.6);
+            audioHooksRef.current.onExplosion(true);
+            pushAlert(
+              ev.camp === PLAYER_CAMP
+                ? `Warship Link Strike! (${ev.power} DMG · ${ev.targetsHit} hit)`
+                : 'Hostile Warship Link Barrage!',
+              { x: ev.x, z: ev.z },
+            );
           }
         }
       }
@@ -1408,7 +1587,7 @@ export function GundamSkirmishView({
         hideUnitId: cameraRig.state.mode === 'fps_cockpit' ? rt.possessedUnitId : null,
       });
       vfx.update(tacticalPausedRef.current ? 0 : dt, reducedRef.current);
-      arena.update(dt, elapsedSec, sim.phaseProgress01, reducedRef.current);
+      arena.update(dt, elapsedSec, sim.phaseProgress01, reducedRef.current, sim.elapsedSec);
 
       if (heroUnit && heroUnit.alive && cameraRig.state.mode !== 'rts') {
         const def = GUNDAM_UNITS[heroUnit.defId]!;
@@ -1545,12 +1724,14 @@ export function GundamSkirmishView({
           ),
           broadsidePhase: sim.broadsidePhase,
           radarMultiplier: activeHero ? sim.getRadarMultiplierAt(activeHero.x, activeHero.z) : 1,
+          ...sim.getActiveSkillHudState(PLAYER_CAMP),
         });
 
         // One-shot persistent save + GET Gauge + loot drop on match conclusion
         if (sim.winner !== null && recordedMatchNonceRef.current !== matchNonce) {
           recordedMatchNonceRef.current = matchNonce;
           const freshSave = loadGundamSave();
+          const crewBonuses = computeBridgeCrewBonuses(freshSave);
           const summary = applySortieRewards(
             freshSave,
             {
@@ -1564,13 +1745,16 @@ export function GundamSkirmishView({
               kills: econ.kills,
               fpsHeroKills: econ.fpsHeroKills,
               salvageEarned: Math.floor(econ.salvageEarned),
-              pilotId: 'amuro_ray',
+              pilotId: freshSave.activePilotId,
+              pilotXpMult: crewBonuses.xpMult,
             },
             Date.now(),
           );
+          const mastered = awardEquippedPartMastery(freshSave, sim.winner === PLAYER_CAMP);
           saveGundamSave(freshSave);
           setSaveData({ ...freshSave });
           setRewardSummary(summary);
+          setNewlyMasteredEx(mastered);
         }
 
         // Paint diegetic 144×144 Canvas 2D tactical radar (zero React re-renders per frame)
@@ -1718,7 +1902,7 @@ export function GundamSkirmishView({
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
       audioHooksRef.current.teardown();
     };
-  }, [activeScenario, difficulty, executeSquadOrder, matchNonce, pushAlert, recallControlGroup, togglePossess]);
+  }, [activeScenario, difficulty, executeSquadOrder, handleTriggerExSlot, handleTriggerWarshipLink, matchNonce, pushAlert, recallControlGroup, togglePossess]);
 
   const inCockpit = hud.cameraMode !== 'rts';
   const mm = String(Math.floor(hud.elapsedSec / 60)).padStart(2, '0');
@@ -1749,6 +1933,7 @@ export function GundamSkirmishView({
       )}
 
       {/* Top Tactical Economy Strip (matte opaque, zero backdrop-filter, tabular-nums) */}
+      {!briefingOpen && !hud.winner && (
       <div className="absolute top-14 left-1/2 z-30 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-lg border border-slate-700 bg-slate-950/95 px-3 py-1.5 text-[11px] font-bold tabular-nums">
         <span className="text-sky-300">ALLOY {hud.alloy}</span>
         <span className="text-amber-300">FUEL {hud.fuel}</span>
@@ -1812,6 +1997,7 @@ export function GundamSkirmishView({
           Briefing
         </button>
       </div>
+      )}
 
       {/* Live Rival Ace Arrival Cut-In Banner (non-blocking, reducedFlashing-safe) */}
       {rivalCutIn && !briefingOpen && !hud.winner && (
@@ -1845,13 +2031,17 @@ export function GundamSkirmishView({
         </div>
       )}
 
-      {/* Placement Ghost Hint or Clickable Battlefield Alert Ping */}
-      {(placementKind && hud.placementHint) && (
-        <div className="pointer-events-none absolute top-28 left-1/2 z-30 -translate-x-1/2 rounded-md border border-slate-700 bg-slate-950/92 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200">
+      {/* Placement Ghost Hint or Clickable Battlefield Alert Ping (stacks below Rival Ace cut-in) */}
+      {!briefingOpen && !hud.winner && placementKind && hud.placementHint && (
+        <div
+          className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-md border border-slate-700 bg-slate-950/92 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200 ${
+            rivalCutIn ? 'top-40' : 'top-28'
+          }`}
+        >
           {hud.placementHint}
         </div>
       )}
-      {!placementKind && hud.alertText && (
+      {!briefingOpen && !hud.winner && !placementKind && hud.alertText && (
         hud.alertPos && !inCockpit ? (
           <button
             type="button"
@@ -1864,19 +2054,25 @@ export function GundamSkirmishView({
               }
             }}
             title="Click to jump camera to alert"
-            className="absolute top-28 left-1/2 z-30 -translate-x-1/2 rounded-md border border-sky-400/70 bg-slate-950/95 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200 hover:bg-slate-900 cursor-pointer"
+            className={`absolute left-1/2 z-30 -translate-x-1/2 rounded-md border border-sky-400/70 bg-slate-950/95 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200 hover:bg-slate-900 cursor-pointer ${
+              rivalCutIn ? 'top-40' : 'top-28'
+            }`}
           >
             {hud.alertText} <span className="ml-1 text-[10px] text-sky-400">[JUMP]</span>
           </button>
         ) : (
-          <div className="pointer-events-none absolute top-28 left-1/2 z-30 -translate-x-1/2 rounded-md border border-slate-700 bg-slate-950/92 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200">
+          <div
+            className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-md border border-slate-700 bg-slate-950/92 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-200 ${
+              rivalCutIn ? 'top-40' : 'top-28'
+            }`}
+          >
             {hud.alertText}
           </div>
         )
       )}
 
       {/* Cockpit Reticle & Diegetic Telemetry */}
-      {inCockpit && !radialOpen && (
+      {inCockpit && !radialOpen && !briefingOpen && !hud.winner && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="flex flex-col items-center">
             <Crosshair className="h-8 w-8 text-sky-300/80" strokeWidth={1.5} />
@@ -2200,6 +2396,69 @@ export function GundamSkirmishView({
         </div>
       )}
 
+      {/* Active EX/OP Skills ([Z]/[X]) & Warship Link Attack ([C]) Combat Strip */}
+      {!hud.winner && !briefingOpen && (
+        <div className="fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/95 p-1.5 shadow-xl sm:bottom-3 sm:left-auto sm:right-3 sm:translate-x-0">
+          {([0, 1] as const).map((slotIdx) => {
+            const skillId = hud.equippedExIds[slotIdx];
+            const sk = skillId ? EX_SKILL_MAP[skillId] : undefined;
+            const cd = skillId ? (hud.exCooldowns[skillId] ?? 0) : 0;
+            const keyLabel = slotIdx === 0 ? 'Z' : 'X';
+            const ready = Boolean(sk) && cd <= 0.05;
+            return (
+              <button
+                key={keyLabel}
+                type="button"
+                onClick={() => handleTriggerExSlot(slotIdx)}
+                className={`flex min-h-[44px] min-w-[96px] flex-col items-start justify-center rounded border px-2.5 py-1 text-left transition-colors cursor-pointer ${
+                  ready
+                    ? 'border-sky-400 bg-sky-500/20 text-white hover:bg-sky-500/30'
+                    : sk
+                      ? 'border-slate-700 bg-slate-900 text-slate-400'
+                      : 'border-slate-800 bg-slate-950 text-slate-500 hover:border-slate-700'
+                }`}
+                title={sk ? `${sk.name} — ${sk.activeDesc}` : 'Master & equip EX/OP skill in Hangar'}
+              >
+                <div className="flex w-full items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider tabular-nums">
+                  <span className={ready ? 'text-sky-300' : 'text-slate-500'}>[{keyLabel}]</span>
+                  <span>{sk ? (cd > 0.05 ? `${Math.ceil(cd)}s` : 'READY') : 'EMPTY'}</span>
+                </div>
+                <span className="max-w-[116px] truncate text-[10px] font-medium">
+                  {sk ? sk.name : 'EX Slot'}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={handleTriggerWarshipLink}
+            className={`flex min-h-[44px] min-w-[106px] flex-col items-start justify-center rounded border px-2.5 py-1 text-left transition-colors cursor-pointer ${
+              hud.warshipLinkReady
+                ? 'border-cyan-300 bg-cyan-500/20 text-white hover:bg-cyan-500/30'
+                : 'border-slate-700 bg-slate-900 text-slate-400'
+            }`}
+            title="Warship Link Attack [C] — Orbital mega-particle strike scaled by Bridge Crew & Warship Uplink chip"
+          >
+            <div className="flex w-full items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider tabular-nums">
+              <span className={hud.warshipLinkReady ? 'text-cyan-200' : 'text-slate-500'}>[C]</span>
+              <span>
+                {!hud.hasCarrierLink
+                  ? 'NO LINK'
+                  : hud.warshipLinkCooldown > 0.05
+                    ? `${Math.ceil(hud.warshipLinkCooldown)}s`
+                    : 'READY'}
+              </span>
+            </div>
+            <span className="text-[10px] font-medium">Warship Link</span>
+          </button>
+          {hud.overdriveTimer > 0.05 && (
+            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-rose-300 tabular-nums">
+              OD {hud.overdriveTimer.toFixed(1)}s
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Responsive Mobile Touch Action Bar (>= 44px targets, visible on narrow screens only) */}
       {!hud.winner && !briefingOpen && (
         <div className="fixed bottom-28 right-3 z-30 flex flex-col gap-1.5 sm:hidden">
@@ -2270,6 +2529,7 @@ export function GundamSkirmishView({
           onChangeDifficulty={(d) => setDifficulty(d)}
           onLaunch={() => {
             setRewardSummary(null);
+            setNewlyMasteredEx([]);
             setRivalCutIn(null);
             setBriefingOpen(false);
             setMatchNonce((n) => n + 1);
@@ -2289,6 +2549,9 @@ export function GundamSkirmishView({
               {hud.winner === PLAYER_CAMP ? 'Sector Secured' : 'Base Lost'}
             </h2>
             <p className="mt-1 text-xs text-slate-400">{activeScenario.title}</p>
+            <p className="mt-0.5 text-[10px] font-medium tracking-wide text-sky-300/90 tabular-nums">
+              {activeLoadoutInfo.name} · PWR {activeLoadoutInfo.powerScore}
+            </p>
             <div className="my-3 text-5xl font-black text-white tabular-nums">{hud.rank ?? 'C'}</div>
             <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-800 bg-slate-950 p-3 text-[11px] tabular-nums">
               <div>
@@ -2335,6 +2598,11 @@ export function GundamSkirmishView({
                     Salvaged Part: {rewardSummary.lootPart.rarity.toUpperCase()} {rewardSummary.lootPart.slot.replace('_', ' ')} (Lv.{rewardSummary.lootPart.level})
                   </div>
                 )}
+                {newlyMasteredEx.length > 0 && (
+                  <div className="mt-1 text-[10px] text-amber-300">
+                    EX Mastered: {newlyMasteredEx.map((id) => EX_SKILL_MAP[id]?.name ?? id).join(', ')}
+                  </div>
+                )}
               </div>
             )}
             <div className="mt-4 flex flex-wrap gap-2">
@@ -2347,7 +2615,9 @@ export function GundamSkirmishView({
                     type="button"
                     onClick={() => {
                       setRewardSummary(null);
+                      setNewlyMasteredEx([]);
                       setRivalCutIn(null);
+                      setHud((prev) => ({ ...prev, winner: null, rank: null }));
                       setBriefingOpen(false);
                       onChangeScenarioId(nextSc.id);
                       setMatchNonce((n) => n + 1);
@@ -2358,11 +2628,22 @@ export function GundamSkirmishView({
                   </button>
                 );
               })()}
+              {onOpenHangar && (
+                <button
+                  type="button"
+                  onClick={onOpenHangar}
+                  className="w-full min-h-[40px] rounded-lg border border-emerald-400/70 bg-emerald-950/50 text-xs font-bold text-emerald-100 hover:bg-emerald-900/50 cursor-pointer"
+                >
+                  Open Hangar
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setRewardSummary(null);
+                  setNewlyMasteredEx([]);
                   setRivalCutIn(null);
+                  setHud((prev) => ({ ...prev, winner: null, rank: null }));
                   setMatchNonce((n) => n + 1);
                 }}
                 className="flex-1 min-h-[40px] rounded-lg border border-slate-600 bg-slate-800 text-xs font-bold text-slate-100 hover:border-sky-400 cursor-pointer"
@@ -2373,6 +2654,9 @@ export function GundamSkirmishView({
                 type="button"
                 onClick={() => {
                   setRewardSummary(null);
+                  setNewlyMasteredEx([]);
+                  setRivalCutIn(null);
+                  setHud((prev) => ({ ...prev, winner: null, rank: null }));
                   setBriefingOpen(true);
                   setMatchNonce((n) => n + 1);
                 }}

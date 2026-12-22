@@ -25,7 +25,9 @@ import type {
   GundamStructureEntity,
   GundamUnitEntity,
 } from '../../gundam/gundamSim.ts';
-import type { GundamCamp, GundamStructureKind } from '../../gundam/gundamTypes.ts';
+import type { GundamLoadoutVisualSpec } from '../../gundam/gundamMeta.ts';
+import type { GundamCamp, GundamStructureKind, GundamUnitClass } from '../../gundam/gundamTypes.ts';
+import { buildCompositeGundamRig } from './gundamCompositeRig.ts';
 import {
   createRigPoseState,
   updateGundamRigPose,
@@ -34,10 +36,17 @@ import {
 import type { GundamArticulatedRig } from './gundamRigBuilderShared.ts';
 import { buildGundamUnitRig } from './gundamRigFactory.ts';
 
+export interface GundamRtsSyncOptions {
+  readonly heroVisualSpec?: GundamLoadoutVisualSpec | null;
+  readonly playerCamp?: GundamCamp;
+  readonly isSoftwareGl?: boolean;
+}
+
 interface LiveUnitVisual {
   readonly unitId: number;
   readonly rig: GundamArticulatedRig;
   readonly pose: RigPoseState;
+  readonly unitClass: GundamUnitClass;
   readonly selectRing: THREE.Mesh;
   readonly badgeRing: THREE.Mesh;
   lastX: number;
@@ -213,7 +222,10 @@ function disposeObjectTree(obj: THREE.Object3D): void {
   });
 }
 
-export function createGundamRtsSync(): GundamRtsSyncHandle {
+export function createGundamRtsSync(options: GundamRtsSyncOptions = {}): GundamRtsSyncHandle {
+  const heroVisualSpec = options.heroVisualSpec ?? null;
+  const heroPlayerCamp = options.playerCamp ?? 'camp_a';
+  const isSoftwareGl = Boolean(options.isSoftwareGl);
   const root = new THREE.Group();
   root.name = 'gundam_rts_sync';
 
@@ -409,17 +421,26 @@ export function createGundamRtsSync(): GundamRtsSyncHandle {
       if (!vis) {
         const def = GUNDAM_UNITS[u.defId];
         if (!def) continue;
-        const rig = buildGundamUnitRig(def);
+        const useHeroComposite =
+          Boolean(heroVisualSpec) &&
+          Boolean(u.isHeroStarter) &&
+          u.camp === heroPlayerCamp &&
+          Boolean(GUNDAM_UNITS[heroVisualSpec!.baseUnitId]);
+        const visualDef = useHeroComposite ? GUNDAM_UNITS[heroVisualSpec!.baseUnitId]! : def;
+        const rig = useHeroComposite
+          ? buildCompositeGundamRig(heroVisualSpec!, { isSoftwareGl }).rig
+          : buildGundamUnitRig(def, { isSoftwareGl });
+        const ringRadius = Math.max(def.radiusM, visualDef.radiusM);
         const selectRing = new THREE.Mesh(unitRingGeo, u.camp === 'camp_a' ? selMatA : selMatB);
         selectRing.rotation.x = -Math.PI * 0.5;
         selectRing.position.y = 0.22;
-        selectRing.scale.setScalar(def.radiusM * 1.35);
+        selectRing.scale.setScalar(ringRadius * 1.35);
         selectRing.visible = false;
 
         const badgeRing = new THREE.Mesh(badgeRingGeo, heroBadgeMat);
         badgeRing.rotation.x = -Math.PI * 0.5;
         badgeRing.position.y = 0.28;
-        badgeRing.scale.setScalar(def.radiusM * 1.25);
+        badgeRing.scale.setScalar(ringRadius * 1.25);
         badgeRing.visible = false;
 
         unitsGroup.add(rig.root, selectRing, badgeRing);
@@ -427,6 +448,7 @@ export function createGundamRtsSync(): GundamRtsSyncHandle {
           unitId: u.id,
           rig,
           pose: createRigPoseState(rig),
+          unitClass: visualDef.unitClass,
           selectRing,
           badgeRing,
           lastX: u.x,
@@ -458,7 +480,7 @@ export function createGundamRtsSync(): GundamRtsSyncHandle {
           reducedFlashing,
         },
         dt,
-        def.unitClass,
+        vis.unitClass,
       );
 
       vis.selectRing.position.set(u.x, 0.22, u.z);

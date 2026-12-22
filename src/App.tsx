@@ -1924,18 +1924,25 @@ export default function App() {
     setBossCompendium(loadBossCompendium());
   }, [hud.unlockedBossCount, gameState]);
 
-  // Support deep link ?mode=mega_sonic|vampire_survivors|vectormon & ?autostart=1
+  // Support deep link ?mode=mega_sonic|vampire_survivors|vectormon|gundam_command & ?autostart=1
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const modeParam = params.get('mode');
     if (modeParam === 'mega_sonic' || modeParam === 'vampire_survivors' || modeParam === 'vectormon') {
       setMenuTab(modeParam);
+      setFocusedModeId(modeParam);
+    }
+    if (modeParam === 'gundam_command') {
+      setFocusedModeId('gundam_command');
     }
     if (params.get('autostart') === '1' && modeParam === 'mega_sonic') {
       setMegaSonicActive(true);
     }
     if (params.get('autostart') === '1' && modeParam === 'vectormon') {
       setVectormonActive(true);
+    }
+    if (params.get('autostart') === '1' && modeParam === 'gundam_command') {
+      setGundamCommandActive(true);
     }
   }, []);
 
