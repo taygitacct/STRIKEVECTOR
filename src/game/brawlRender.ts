@@ -1,3 +1,7 @@
+import {
+  drawBespokeBossSprite,
+  hasBespokeBossSprite,
+} from '../rendering/bespokeBossSprite';
 import type { PlayableBossSpec } from './bossPlayLogic';
 import {
   BRAWL_ATTACKS,
@@ -752,11 +756,52 @@ function drawBrawlFighter(
   ctx.fillStyle = headFill;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const isPaperBoss = bossSpec?.modeCategory === 'south_park';
   ctx.shadowColor = glowHex;
-  ctx.shadowBlur = f.flashTimer > 0 ? 24 : f.overchargeTimer > 0 ? 20 : f.percent >= 120 ? 18 : 11;
+  ctx.shadowBlur = isPaperBoss
+    ? 0
+    : f.flashTimer > 0
+      ? 24
+      : f.overchargeTimer > 0
+        ? 20
+        : f.percent >= 120
+          ? 18
+          : 11;
 
-  // Flowing scarf/cape for Cipher, Nova, or Boss Skins
-  if (f.archetype === 'cipher' || f.archetype === 'nova' || bossSpec) {
+  const useBespokeSprite = Boolean(bossSpec && hasBespokeBossSprite(bossSpec.id));
+  if (useBespokeSprite && bossSpec) {
+    ctx.save();
+    ctx.shadowBlur = 0;
+    drawBespokeBossSprite(ctx, {
+      bossId: bossSpec.id,
+      x: 0,
+      y: 0,
+      facing: 1,
+      scale: 0.96,
+      time,
+      action:
+        f.hitstunTimer > 0
+          ? 'hitstun'
+          : f.attack
+            ? 'heavy'
+            : isRunning
+              ? 'run'
+              : !f.grounded
+                ? f.vy < 0
+                  ? 'jump'
+                  : 'fall'
+                : 'idle',
+      runPhase: runT,
+      vy: f.vy,
+      flashWhite: f.flashTimer > 0,
+      isPaperCutout: isPaperBoss,
+      glowColorHex: glowHex,
+    });
+    ctx.restore();
+  }
+
+  // Flowing scarf/cape for Cipher, Nova, or Boss Skins (vector fallback)
+  if (!useBespokeSprite && (f.archetype === 'cipher' || f.archetype === 'nova' || bossSpec)) {
     ctx.save();
     ctx.strokeStyle = bossSpec ? glowHex : primaryHex;
     ctx.globalAlpha *= 0.85;
@@ -769,8 +814,8 @@ function drawBrawlFighter(
     ctx.restore();
   }
 
-  // Boss silhouette horns / wings / crown halo behind head
-  if (bossSpec) drawBossSilhouetteAccents(ctx, bossSpec, headY, shoulderY, time);
+  // Boss silhouette horns / wings / crown halo behind head (vector fallback)
+  if (!useBespokeSprite && bossSpec) drawBossSilhouetteAccents(ctx, bossSpec, headY, shoulderY, time);
 
   // Articulated Legs (hip -> knee -> foot)
   ctx.lineWidth = lineW;
@@ -802,14 +847,16 @@ function drawBrawlFighter(
     rfX = 8;
     rfY = -3;
   }
-  drawLimb(ctx, 0, hipY, lkX, lkY, lfX, lfY);
-  drawLimb(ctx, 0, hipY, rkX, rkY, rfX, rfY);
+  if (!useBespokeSprite) {
+    drawLimb(ctx, 0, hipY, lkX, lkY, lfX, lfY);
+    drawLimb(ctx, 0, hipY, rkX, rkY, rfX, rfY);
 
-  // Torso
-  ctx.beginPath();
-  ctx.moveTo(0, hipY);
-  ctx.lineTo(torsoTopX, shoulderY);
-  ctx.stroke();
+    // Torso
+    ctx.beginPath();
+    ctx.moveTo(0, hipY);
+    ctx.lineTo(torsoTopX, shoulderY);
+    ctx.stroke();
+  }
 
   // Articulated Arms & Attack Choreography
   let bElbowX = torsoTopX - 10;
@@ -916,74 +963,77 @@ function drawBrawlFighter(
     }
   }
 
-  drawLimb(ctx, torsoTopX, shoulderY + 2, bElbowX, bElbowY, bHandX, bHandY);
-  drawLimb(ctx, torsoTopX, shoulderY + 2, fElbowX, fElbowY, fHandX, fHandY);
+  if (!useBespokeSprite) {
+    // Articulated arms (vector fallback)
+    drawLimb(ctx, torsoTopX, shoulderY + 2, bElbowX, bElbowY, bHandX, bHandY);
+    drawLimb(ctx, torsoTopX, shoulderY + 2, fElbowX, fElbowY, fHandX, fHandY);
 
-  // Archetype / Boss weapon silhouette in leading hand
-  ctx.save();
-  ctx.shadowBlur = 10;
-  if (bossSpec?.specialStyle === 'greatsword_quake') {
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(fHandX, fHandY);
-    ctx.lineTo(fHandX + 28, fHandY - 16);
-    ctx.stroke();
-  } else if (f.archetype === 'vanguard') {
-    // Heavy kinetic hammer
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(fHandX, fHandY);
-    ctx.lineTo(fHandX + 18, fHandY - 12);
-    ctx.stroke();
-    ctx.fillStyle = primaryHex;
-    ctx.fillRect(fHandX + 13, fHandY - 21, 12, 16);
-  } else if (f.archetype === 'striker' || bossSpec?.specialStyle === 'blitz_slash') {
-    // Sleek energy blade
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(fHandX, fHandY);
-    ctx.lineTo(fHandX + 22, fHandY - 10);
-    ctx.stroke();
-  } else if (f.archetype === 'cipher') {
-    // Dual kunai gleam
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(fHandX, fHandY);
-    ctx.lineTo(fHandX + 13, fHandY - 3);
-    ctx.moveTo(bHandX, bHandY);
-    ctx.lineTo(bHandX - 10, bHandY + 4);
-    ctx.stroke();
-  }
-  ctx.restore();
+    // Archetype / Boss weapon silhouette in leading hand
+    ctx.save();
+    ctx.shadowBlur = isPaperBoss ? 0 : 10;
+    if (bossSpec?.specialStyle === 'greatsword_quake') {
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(fHandX, fHandY);
+      ctx.lineTo(fHandX + 28, fHandY - 16);
+      ctx.stroke();
+    } else if (f.archetype === 'vanguard') {
+      // Heavy kinetic hammer
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(fHandX, fHandY);
+      ctx.lineTo(fHandX + 18, fHandY - 12);
+      ctx.stroke();
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(fHandX + 13, fHandY - 21, 12, 16);
+    } else if (f.archetype === 'striker' || bossSpec?.specialStyle === 'blitz_slash') {
+      // Sleek energy blade
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(fHandX, fHandY);
+      ctx.lineTo(fHandX + 22, fHandY - 10);
+      ctx.stroke();
+    } else if (f.archetype === 'cipher') {
+      // Dual kunai gleam
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(fHandX, fHandY);
+      ctx.lineTo(fHandX + 13, fHandY - 3);
+      ctx.moveTo(bHandX, bHandY);
+      ctx.lineTo(bHandX - 10, bHandY + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-  // Head
-  const headR = bossSpec || f.archetype === 'vanguard' ? 11.5 : 10;
-  ctx.beginPath();
-  ctx.arc(torsoTopX, headY, headR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Visor / Archetype emblem
-  ctx.fillStyle = glowHex;
-  if (f.archetype === 'vanguard' && !bossSpec) {
-    ctx.fillRect(torsoTopX - 12, headY + 7, 24, 5.5);
-  } else if (f.archetype === 'nova' && !bossSpec) {
+    // Head
+    const headR = bossSpec || f.archetype === 'vanguard' ? 11.5 : 10;
     ctx.beginPath();
-    ctx.ellipse(torsoTopX, headY - 14, 12, 3.4, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    // Orbiting prism node
-    const ox = Math.cos(time * 4.5) * 16;
-    const oy = Math.sin(time * 4.5) * 4;
-    ctx.beginPath();
-    ctx.arc(torsoTopX + ox, headY - 14 + oy, 3, 0, Math.PI * 2);
+    ctx.arc(torsoTopX, headY, headR, 0, Math.PI * 2);
     ctx.fill();
-  } else {
-    ctx.fillRect(torsoTopX + 1, headY - 3, 9, 4);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Visor / Archetype emblem
+    ctx.fillStyle = glowHex;
+    if (f.archetype === 'vanguard' && !bossSpec) {
+      ctx.fillRect(torsoTopX - 12, headY + 7, 24, 5.5);
+    } else if (f.archetype === 'nova' && !bossSpec) {
+      ctx.beginPath();
+      ctx.ellipse(torsoTopX, headY - 14, 12, 3.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Orbiting prism node
+      const ox = Math.cos(time * 4.5) * 16;
+      const oy = Math.sin(time * 4.5) * 4;
+      ctx.beginPath();
+      ctx.arc(torsoTopX + ox, headY - 14 + oy, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(torsoTopX + 1, headY - 3, 9, 4);
+    }
   }
 
   // Smash charge wind-up flash glint

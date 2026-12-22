@@ -96,6 +96,8 @@ The **"Story" playthrough progresses strictly in anime broadcast release order**
 | **2. Zero-G Deep Space & Asteroids** | *Battle of Loum*, *A Baoa Qu*, *Axis Corridor* | Soft **3-plane altitude system** (`Low / Mid / High` bands so RTS orders remain crisp and readable while FPS piloting gets full vertical freedom!), drifting asteroid cover, **Battleship broadside lanes**, occasional **Solar Ray / Colony Laser warning corridors**. |
 | **3. O'Neill Space Colony** | *Side 7*, *Heliopolis*, *Asticassia Front* | Iconic **rotating cylinder** with interior lush parkland/streets + central solar strip **and** exterior dockyard/mirror petals! Breachable colony airlocks let players fly straight from interior urban street battles into zero-G outer space (with a **Colony Structural Integrity** score penalty if wild beam shots puncture the hull!). |
 
+> **Two-Layer Scale Standard (`2026-12-22`):** Keep the **playable tactical zone** crisp (`0.8–4.0 km`) so RTS armies remain readable, boosts feel snappy, and WebGL depth stays razor sharp. Render truly astronomical landmarks—**32 km O'Neill cylinders**, **curved Earth horizons**, **falling 10 km Axis asteroids**, and **distant capital fleets**—in an **outer landmark skybox layer** that dynamically looms closer as the battle clock/phase escalates.
+
 ---
 
 ## 5. Dual-Layer Gameplay Loop (RTS Macro ↔ FPS Micro)
@@ -193,7 +195,7 @@ src/components/
 | Milestone | Scope & Goal | Exit Criteria |
 | :--- | :--- | :--- |
 | **M0 — Headless Sim Core** | Pure TS economy, 2-faction AI, spatial grid, flow field, unit stats, stagger/heat/EN math, save schema. | `npx tsx --test src/gundam/gundamSim.test.ts` passes deterministically (`100+` simulated units `< 4 ms/tick`). |
-| **M1 — 3D Sandbox & Cockpit FPS** | Pure Three.js space arena + O'Neill cylinder backdrop, articulated placeholder RX-78-2 vs. Zaku II, Dual-Camera zero-clip cockpit, beam rifle/saber/boost/stagger. | Smooth 60 FPS switching between overhead orbit and FPS cockpit with crisp shooting, melee, and hitstop. |
+| **M1 — 3D Sandbox & Cockpit FPS (`M1.1–M1.6`)** | Split in `docs/TODO.md` §11: (`M1.1`) socket rig contracts/PBR armor textures/`.glb` loader, (`M1.2`) *RX-78-2* & *GM* rigs, (`M1.3`) *Zaku II / Char's Zaku / Gouf* & carriers, (`M1.4`) pose kinematics & Two-Layer arenas, (`M1.5`) Dual-Camera zero-clip cockpit + `F5`/`Y` 3rd-person cam + RTS orbit, (`M1.6`) VFX/audio/Mode Dropdown sandbox. | Smooth 60 FPS switching between overhead orbit, FPS cockpit, and 3rd-person chase cam with crisp Gunpla-grade articulated rigs, shooting, melee, and hitstop. |
 | **M2 — RTS Macro Layer** | Box-select, Flow-Field move/attack orders, 2 resources, Extractors/Factory/Hangars/Shipyard, Build Queue, AI Opponent, diegetic cockpit radial orders. | Playable full skirmish from base startup → carrier launch → win/loss loop with seamless FPS drop-in at any moment. |
 | **M3 — 3-Theater Scenario Pack** | *Side 7* (O'Neill Colony), *Battle of Loum* (Space/Asteroids), *Operation Odessa* (Earth Gravity) + Rival Ace Invasion + GET Gauge + Score Rank. | All 3 theaters feel physically distinct, honor `reducedFlashing`, and run cleanly across desktop & mobile. |
 | **M4 — Gundam Breaker Hangar & Fleet Meta** | 3D turntable assembly, 6 sockets + Builder Parts, Synthesis (Enhance/Inherit/Evolve), EX/OP Mastery, 6-slot Warship Crew, Dev Tree, Offline Dispatch. | Full *"Sortie → Salvage → Customize → Dispatch → Next Scenario"* hook loop working end-to-end. |
@@ -217,6 +219,7 @@ src/components/
 2. **Campaign ("Story") Order:** Strictly **anime broadcast release order** (`UC 1979 → FC 1994 → AC 1995 → AW 1996 → CC 1999 → CE 2002 → AD 2007 → AG 2011 → RC 2014 → PD 2015 → AS 2022`), building Chapter 1 (**UC**) first across Earth, Space, and O'Neill Colony theaters.
 3. **Camera Options:** **True First-Person Cockpit View** by default, plus an optional **Third-Person Chase Camera** (`F5` / `Y`) in the style of *Grand Theft Auto* / *Gundam Breaker 4* so players can smoothly switch between full immersion and admiring their custom build.
 4. **Multiplayer Stance:** **Single-player first** — focus 100% on deep RTS/FPS gameplay, AI competence, and progression loops without relying on hosted multiplayer services. Keep the headless simulation deterministic & cleanly decoupled so future **direct-connect** play remains possible if ever committed later.
+5. **Two-Layer Scale Architecture:** Pair crisp `0.8–4.0 km` playable tactical arenas with an outer astronomical landmark layer (`O'Neill cylinders`, `Earth curvature`, `Axis colony drop` dynamically looming closer by scenario phase) so anime-epic scale never harms depth precision or RTS pacing.
 
 ---
 

@@ -4542,7 +4542,10 @@ export class VampireSurvivorsEngine {
         const hopY = bounce * (e.template.kind === 'boss' ? 11 : e.template.kind === 'miniboss' ? 9 : 7);
         const isBoss = e.template.kind === 'boss';
         const isMiniBoss = e.template.kind === 'miniboss';
-        const hasSprite = isBoss && Boolean(e.template.catalogId) && hasBespokeBossSprite(e.template.catalogId);
+        const hasSprite =
+          (isBoss || isMiniBoss) &&
+          Boolean(e.template.catalogId) &&
+          hasBespokeBossSprite(e.template.catalogId);
         if (hasSprite) {
           bespokeBosses.push(e);
           continue;
@@ -4624,6 +4627,7 @@ export class VampireSurvivorsEngine {
           action: e.hitFlash > 0 ? 'hitstun' : 'run',
           runPhase: e.wobblePhase,
           flashWhite: e.hitFlash > 0,
+          reducedFlashing: this.reducedFlashing,
           glowColorHex: e.template.glowColor,
         });
         if (e.hp < e.maxHp) {
@@ -4662,7 +4666,7 @@ export class VampireSurvivorsEngine {
         }
 
         if (
-          e.template.kind === 'boss' &&
+          (e.template.kind === 'boss' || e.template.kind === 'miniboss') &&
           e.template.catalogId &&
           hasBespokeBossSprite(e.template.catalogId)
         ) {
@@ -4676,6 +4680,7 @@ export class VampireSurvivorsEngine {
             action: e.hitFlash > 0 ? 'hitstun' : 'run',
             runPhase: e.wobblePhase,
             flashWhite: e.hitFlash > 0,
+            reducedFlashing: this.reducedFlashing,
             glowColorHex: e.template.glowColor,
           });
           if (e.hp < e.maxHp) {
@@ -4946,20 +4951,39 @@ export class VampireSurvivorsEngine {
       ctx.restore();
     }
 
-    // Player stickfighter / hero avatar
-    ctx.fillStyle = this.hurtFlashTimer > 0 ? '#ef4444' : this.character.primaryColor;
-    ctx.beginPath();
-    ctx.arc(this.px, headY, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = transformSpec.tier >= 2 ? activeAuraColor : this.character.accentColor;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
+    // Player bespoke boss sprite when playing an unlocked Boss Avatar with custom sprite art
+    const usePlayerBespokeSprite =
+      Boolean(this.bossAvatarId) && hasBespokeBossSprite(this.bossAvatarId);
+    if (usePlayerBespokeSprite) {
+      drawBespokeBossSprite(ctx, {
+        bossId: this.bossAvatarId!,
+        x: this.px,
+        y: footY,
+        facing: dir,
+        scale: 0.68,
+        time: this.elapsedSeconds,
+        action: 'run',
+        runPhase: this.walkAnim,
+        flashWhite: this.hurtFlashTimer > 0,
+        reducedFlashing: this.reducedFlashing,
+        glowColorHex: activeAuraColor,
+      });
+    } else {
+      // Player stickfighter / hero avatar
+      ctx.fillStyle = this.hurtFlashTimer > 0 ? '#ef4444' : this.character.primaryColor;
+      ctx.beginPath();
+      ctx.arc(this.px, headY, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = transformSpec.tier >= 2 ? activeAuraColor : this.character.accentColor;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
 
-    // Facing visor eye dot
-    ctx.fillStyle = transformSpec.tier >= 2 ? auraCoreColor : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(this.px + dir * 4, headY - 1, 1.9, 0, Math.PI * 2);
-    ctx.fill();
+      // Facing visor eye dot
+      ctx.fillStyle = transformSpec.tier >= 2 ? auraCoreColor : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(this.px + dir * 4, headY - 1, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Scaled DBZ-style Growing Glowing Hair (Modes 2..10)
     if (transformSpec.hairStyle !== 'none') {
@@ -5034,17 +5058,19 @@ export class VampireSurvivorsEngine {
       }
     }
 
-    // Stickfighter torso & legs
-    ctx.strokeStyle = this.hurtFlashTimer > 0 ? '#ef4444' : '#ffffff';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(this.px, this.py + 2 + bobP * 0.4);
-    ctx.lineTo(this.px, this.py + 14);
-    ctx.moveTo(this.px, this.py + 14);
-    ctx.lineTo(this.px - 6 + bobP, this.py + 23);
-    ctx.moveTo(this.px, this.py + 14);
-    ctx.lineTo(this.px + 6 - bobP, this.py + 23);
-    ctx.stroke();
+    if (!usePlayerBespokeSprite) {
+      // Stickfighter torso & legs
+      ctx.strokeStyle = this.hurtFlashTimer > 0 ? '#ef4444' : '#ffffff';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(this.px, this.py + 2 + bobP * 0.4);
+      ctx.lineTo(this.px, this.py + 14);
+      ctx.moveTo(this.px, this.py + 14);
+      ctx.lineTo(this.px - 6 + bobP, this.py + 23);
+      ctx.moveTo(this.px, this.py + 14);
+      ctx.lineTo(this.px + 6 - bobP, this.py + 23);
+      ctx.stroke();
+    }
 
     // Player HP bar directly beneath feet
     ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';

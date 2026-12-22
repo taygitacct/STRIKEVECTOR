@@ -656,12 +656,12 @@ export class StickFighterEngine {
     sprite: SyncedAnimatedSprite;
   } | null = null;
   private bakedBossAtlasProbedIds = new Set<string>();
-  private bespokeBossSprite: {
-    entityId: number;
-    bossId: string;
-    albedo: Sprite;
-    occluder: Sprite;
-  } | null = null;
+  private bespokeEntitySprites = new Map<
+    string,
+    { bossId: string; albedo: Sprite; occluder: Sprite }
+  >();
+  private bespokeRenderedEnemyIds = new Set<number>();
+  private bespokeRenderedPlayerIds = new Set<number>();
   private digitalRainColumns: {
     x: number;
     y: number;
@@ -1345,13 +1345,15 @@ export class StickFighterEngine {
   }
 
   private disposeBespokeBossSprite(): void {
-    if (this.bespokeBossSprite) {
-      this.bespokeBossSprite.albedo.removeFromParent();
-      this.bespokeBossSprite.albedo.destroy();
-      this.bespokeBossSprite.occluder.removeFromParent();
-      this.bespokeBossSprite.occluder.destroy();
-      this.bespokeBossSprite = null;
+    for (const entry of this.bespokeEntitySprites.values()) {
+      entry.albedo.removeFromParent();
+      entry.albedo.destroy();
+      entry.occluder.removeFromParent();
+      entry.occluder.destroy();
     }
+    this.bespokeEntitySprites.clear();
+    this.bespokeRenderedEnemyIds.clear();
+    this.bespokeRenderedPlayerIds.clear();
   }
 
   private disposeBakedBossAtlas(): void {
@@ -1363,157 +1365,232 @@ export class StickFighterEngine {
     this.disposeBespokeBossSprite();
   }
 
-  private syncBakedBossAtlas(isSp: boolean): void {
-    const boss =
-      this.gameState === 'PLAYING' || this.gameState === 'PAUSED'
-        ? this.enemies.find((e) => e.archetype === 'boss') ?? null
-        : null;
-    if (!boss || this.finale3DRenderedBossEntityId === boss.id) {
-      this.disposeBakedBossAtlas();
-      return;
-    }
-    const rawBossId = boss.catalogBossId ?? boss.bossProfile?.id ?? boss.themedSpec?.id ?? '';
-    const atlasId = isSp ? null : matchFlagshipAtlasIdForBoss(rawBossId, boss.name);
-    if (atlasId && !this.bakedBossAtlasProbedIds.has(atlasId)) {
-      this.bakedBossAtlasProbedIds.add(atlasId);
-      void tryLoadEntityAtlas(atlasId);
-    }
-    const bundle = atlasId ? getCachedEntityAtlas(atlasId) : null;
-    const spec = atlasId ? getEntityAtlasSpec(atlasId) : null;
+  private upsertBespokeEntitySprite(
+    key: string,
+    bossId: string,
+    x: number,
+    y: number,
+    facing: 1 | -1,
+    scale: number,
+    action: FighterAction,
+    isMoving: boolean,
+    flashWhite: boolean,
+    isSp: boolean,
+    alpha: number,
+  ): boolean {
+    const pixiFrames = getBespokeBossPixiFrames(bossId);
+    if (!pixiFrames) return false;
 
-    // Fallback tier: 193 bespoke pixel sprites rasterized directly to crisp PixiJS textures
-    if (!atlasId || !bundle || !spec) {
-      if (this.bakedBossAtlasSprite) {
-        this.bakedBossAtlasSprite.sprite.destroy();
-        this.bakedBossAtlasSprite = null;
+    let entry = this.bespokeEntitySprites.get(key);
+    if (!entry || entry.bossId !== bossId) {
+      if (entry) {
+        entry.albedo.removeFromParent();
+        entry.albedo.destroy();
+        entry.occluder.removeFromParent();
+        entry.occluder.destroy();
       }
-      if (!rawBossId || !hasBespokeBossSprite(rawBossId)) {
-        this.disposeBespokeBossSprite();
-        this.bakedBossAtlasEntityId = null;
-        return;
-      }
-      const pixiFrames = getBespokeBossPixiFrames(rawBossId);
-      if (!pixiFrames) {
-        this.disposeBespokeBossSprite();
-        this.bakedBossAtlasEntityId = null;
-        return;
-      }
-      if (
-        !this.bespokeBossSprite ||
-        this.bespokeBossSprite.entityId !== boss.id ||
-        this.bespokeBossSprite.bossId !== rawBossId
-      ) {
-        this.disposeBespokeBossSprite();
-        const albedo = new Sprite(pixiFrames.frames[0]);
-        albedo.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
-        const occluder = new Sprite(pixiFrames.occluderFrames[0]);
-        occluder.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
-        this.renderLayers.albedoContainer.addChild(albedo);
-        this.renderLayers.emissiveOccluderContainer.addChild(occluder);
-        this.bespokeBossSprite = { entityId: boss.id, bossId: rawBossId, albedo, occluder };
-      }
-
-      const frameIdx = Math.floor(this.worldTime * 2.4) % 2;
-      const { albedo, occluder } = this.bespokeBossSprite;
-      albedo.texture = pixiFrames.frames[frameIdx];
-      occluder.texture = pixiFrames.occluderFrames[frameIdx];
-
-      const isAttacking =
-        boss.action === 'light1' ||
-        boss.action === 'light2' ||
-        boss.action === 'light3' ||
-        boss.action === 'heavy' ||
-        boss.action === 'airSlam' ||
-        boss.action === 'special' ||
-        boss.action === 'riposte';
-      const isWindup = boss.action === 'windup';
-      const isMoving = Math.abs(boss.vx) > 20;
-      const hop = isMoving ? Math.abs(Math.sin(this.worldTime * 9)) * 6 : 0;
-      const baseS = Math.max(0.45, boss.scale * pixiFrames.baseScale);
-      const sx = isWindup ? baseS * 1.1 : isAttacking ? baseS * 1.14 : baseS;
-      const sy = isWindup ? baseS * 0.9 : isAttacking ? baseS * 0.92 : baseS;
-      const rot = isAttacking ? boss.facing * 0.12 : isWindup ? -boss.facing * 0.08 : boss.action === 'hitstun' || boss.action === 'staggered' ? -boss.facing * 0.16 : 0;
-      const lungeX = isAttacking ? boss.facing * 10 : isWindup ? -boss.facing * 4 : 0;
-
-      albedo.position.set(boss.x + lungeX, boss.y - hop);
-      albedo.scale.set(boss.facing * sx, sy);
-      albedo.rotation = rot;
-      albedo.tint = boss.flashWhiteTimer > 0 && !this.reducedFlashing ? 0xffffff : isSp ? 0xf8fafc : 0xffffff;
-      albedo.alpha = 1;
-
-      occluder.position.set(boss.x + lungeX, boss.y - hop);
-      occluder.scale.set(boss.facing * sx, sy);
-      occluder.rotation = rot;
-      occluder.alpha = isSp ? 0 : 1;
-
-      this.bakedBossAtlasEntityId = boss.id;
-      return;
+      const albedo = new Sprite(pixiFrames.frames[0]);
+      albedo.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
+      const occluder = new Sprite(pixiFrames.occluderFrames[0]);
+      occluder.anchor.set(pixiFrames.anchorX, pixiFrames.anchorY);
+      this.renderLayers.albedoContainer.addChild(albedo);
+      this.renderLayers.emissiveOccluderContainer.addChild(occluder);
+      entry = { bossId, albedo, occluder };
+      this.bespokeEntitySprites.set(key, entry);
     }
 
-    this.disposeBespokeBossSprite();
+    const frameIdx = Math.floor(this.worldTime * 2.4) % 2;
+    const { albedo, occluder } = entry;
+    albedo.texture = pixiFrames.frames[frameIdx];
+    occluder.texture = pixiFrames.occluderFrames[frameIdx];
 
-    if (
-      !this.bakedBossAtlasSprite ||
-      this.bakedBossAtlasSprite.entityId !== boss.id ||
-      this.bakedBossAtlasSprite.atlasId !== atlasId
-    ) {
-      this.disposeBakedBossAtlas();
-      try {
-        const sprite = new SyncedAnimatedSprite(
-          bundle,
-          spec.defaultAnimation,
-          {
-            albedoContainer: this.renderLayers.albedoContainer,
-            normalContainer: this.renderLayers.normalContainer,
-            emissiveOccluderContainer: this.renderLayers.emissiveOccluderContainer,
-          },
-          {
-            useVectorBevelFallback: !bundle.normal,
-            bevelSize: spec.frameSize,
-            anchorX: 0.5,
-            anchorY: 0.85,
-          },
-        );
-        this.bakedBossAtlasSprite = { entityId: boss.id, atlasId, sprite };
-      } catch {
-        this.disposeBakedBossAtlas();
-        return;
-      }
-    }
-
-    const ctrl = this.bakedBossAtlasSprite.sprite;
     const isAttacking =
-      boss.action === 'light1' ||
-      boss.action === 'light2' ||
-      boss.action === 'light3' ||
-      boss.action === 'heavy' ||
-      boss.action === 'airSlam' ||
-      boss.action === 'special' ||
-      boss.action === 'riposte';
-    const isMoving = Math.abs(boss.vx) > 20;
-    const desiredAnim = isAttacking
-      ? 'attack_dir0'
-      : isMoving
-        ? 'run_dir0'
-        : spec.defaultAnimation;
-    const resolvedAnim = bundle.diffuse.animations[desiredAnim]
-      ? desiredAnim
-      : spec.defaultAnimation;
+      action === 'light1' ||
+      action === 'light2' ||
+      action === 'light3' ||
+      action === 'heavy' ||
+      action === 'airSlam' ||
+      action === 'special' ||
+      action === 'riposte';
+    const isWindup = action === 'windup';
+    const hop = isMoving ? Math.abs(Math.sin(this.worldTime * 9)) * 6 : 0;
+    const baseS = Math.max(0.45, scale * pixiFrames.baseScale);
+    const sx = isWindup ? baseS * 1.1 : isAttacking ? baseS * 1.14 : baseS;
+    const sy = isWindup ? baseS * 0.9 : isAttacking ? baseS * 0.92 : baseS;
+    const rot = isAttacking
+      ? facing * 0.12
+      : isWindup
+        ? -facing * 0.08
+        : action === 'hitstun' || action === 'staggered'
+          ? -facing * 0.16
+          : 0;
+    const lungeX = isAttacking ? facing * 10 : isWindup ? -facing * 4 : 0;
 
-    ctrl.setEmissiveEnabled(!isSp);
-    ctrl.setEmissiveAlpha(this.reducedFlashing ? 0.35 : 1.0);
-    ctrl.playAnimation(bundle, resolvedAnim, isAttacking ? 0.32 : 0.22, true);
-    const scaleMag = Math.max(0.55, boss.scale * (140 / spec.frameSize));
-    ctrl.syncTransform(
-      boss.x,
-      boss.y,
-      0,
-      boss.facing * scaleMag,
-      scaleMag,
-      1,
-      true,
-    );
-    this.bakedBossAtlasEntityId = boss.id;
+    albedo.position.set(x + lungeX, y - hop);
+    albedo.scale.set(facing * sx, sy);
+    albedo.rotation = rot;
+    albedo.tint = flashWhite && !this.reducedFlashing ? 0xffffff : isSp ? 0xf8fafc : 0xffffff;
+    albedo.alpha = alpha;
+
+    occluder.position.set(x + lungeX, y - hop);
+    occluder.scale.set(facing * sx, sy);
+    occluder.rotation = rot;
+    occluder.alpha = isSp ? 0 : alpha;
+    return true;
+  }
+
+  private syncBakedBossAtlas(isSp: boolean): void {
+    const activePlay = this.gameState === 'PLAYING' || this.gameState === 'PAUSED';
+    if (!activePlay) {
+      this.disposeBakedBossAtlas();
+      return;
+    }
+
+    const activeBespokeKeys = new Set<string>();
+    this.bespokeRenderedEnemyIds.clear();
+    this.bespokeRenderedPlayerIds.clear();
+
+    // Tier 1: Flagship baked 3-pass Blender atlas for the primary boss (non-3D, non-South-Park)
+    let atlasRenderedEnemyId: number | null = null;
+    const primaryBoss = this.enemies.find((e) => e.archetype === 'boss') ?? null;
+    if (primaryBoss && this.finale3DRenderedBossEntityId !== primaryBoss.id) {
+      const rawBossId = primaryBoss.catalogBossId ?? primaryBoss.bossProfile?.id ?? primaryBoss.themedSpec?.id ?? '';
+      const atlasId = isSp ? null : matchFlagshipAtlasIdForBoss(rawBossId, primaryBoss.name);
+      if (atlasId && !this.bakedBossAtlasProbedIds.has(atlasId)) {
+        this.bakedBossAtlasProbedIds.add(atlasId);
+        void tryLoadEntityAtlas(atlasId);
+      }
+      const bundle = atlasId ? getCachedEntityAtlas(atlasId) : null;
+      const spec = atlasId ? getEntityAtlasSpec(atlasId) : null;
+
+      if (atlasId && bundle && spec) {
+        if (
+          !this.bakedBossAtlasSprite ||
+          this.bakedBossAtlasSprite.entityId !== primaryBoss.id ||
+          this.bakedBossAtlasSprite.atlasId !== atlasId
+        ) {
+          if (this.bakedBossAtlasSprite) {
+            this.bakedBossAtlasSprite.sprite.destroy();
+            this.bakedBossAtlasSprite = null;
+          }
+          try {
+            const sprite = new SyncedAnimatedSprite(
+              bundle,
+              spec.defaultAnimation,
+              {
+                albedoContainer: this.renderLayers.albedoContainer,
+                normalContainer: this.renderLayers.normalContainer,
+                emissiveOccluderContainer: this.renderLayers.emissiveOccluderContainer,
+              },
+              {
+                useVectorBevelFallback: !bundle.normal,
+                bevelSize: spec.frameSize,
+                anchorX: 0.5,
+                anchorY: 0.85,
+              },
+            );
+            this.bakedBossAtlasSprite = { entityId: primaryBoss.id, atlasId, sprite };
+          } catch {
+            if (this.bakedBossAtlasSprite) {
+              this.bakedBossAtlasSprite.sprite.destroy();
+              this.bakedBossAtlasSprite = null;
+            }
+          }
+        }
+        if (this.bakedBossAtlasSprite) {
+          const ctrl = this.bakedBossAtlasSprite.sprite;
+          const isAttacking =
+            primaryBoss.action === 'light1' ||
+            primaryBoss.action === 'light2' ||
+            primaryBoss.action === 'light3' ||
+            primaryBoss.action === 'heavy' ||
+            primaryBoss.action === 'airSlam' ||
+            primaryBoss.action === 'special' ||
+            primaryBoss.action === 'riposte';
+          const isMoving = Math.abs(primaryBoss.vx) > 20;
+          const desiredAnim = isAttacking ? 'attack_dir0' : isMoving ? 'run_dir0' : spec.defaultAnimation;
+          const resolvedAnim = bundle.diffuse.animations[desiredAnim] ? desiredAnim : spec.defaultAnimation;
+          ctrl.setEmissiveEnabled(!isSp);
+          ctrl.setEmissiveAlpha(this.reducedFlashing ? 0.35 : 1.0);
+          ctrl.playAnimation(bundle, resolvedAnim, isAttacking ? 0.32 : 0.22, true);
+          const scaleMag = Math.max(0.55, primaryBoss.scale * (140 / spec.frameSize));
+          ctrl.syncTransform(primaryBoss.x, primaryBoss.y, 0, primaryBoss.facing * scaleMag, scaleMag, 1, true);
+          atlasRenderedEnemyId = primaryBoss.id;
+        }
+      }
+    }
+
+    if (atlasRenderedEnemyId === null && this.bakedBossAtlasSprite) {
+      this.bakedBossAtlasSprite.sprite.destroy();
+      this.bakedBossAtlasSprite = null;
+    }
+    this.bakedBossAtlasEntityId = atlasRenderedEnemyId;
+
+    // Tier 2: Bespoke high-detail pixel sprites for ALL matching enemies (bosses & mini-bosses)
+    for (const e of this.enemies) {
+      if (this.finale3DRenderedBossEntityId === e.id || atlasRenderedEnemyId === e.id) continue;
+      const rawId = e.catalogBossId ?? e.bossProfile?.id ?? e.themedSpec?.id ?? '';
+      if (!rawId || !hasBespokeBossSprite(rawId)) continue;
+      const key = `enemy:${e.id}`;
+      const ok = this.upsertBespokeEntitySprite(
+        key,
+        rawId,
+        e.x,
+        e.y,
+        e.facing,
+        e.scale,
+        e.action,
+        Math.abs(e.vx) > 20,
+        e.flashWhiteTimer > 0,
+        isSp,
+        1,
+      );
+      if (ok) {
+        activeBespokeKeys.add(key);
+        this.bespokeRenderedEnemyIds.add(e.id);
+      }
+    }
+
+    // Tier 2: Bespoke high-detail pixel sprites for ALL players using a matching Boss Avatar
+    for (const p of this.players) {
+      if (p.pvpEliminated || (p.hp <= 0 && !p.downed)) continue;
+      const rawId = p.bossAvatarId;
+      if (!rawId || !hasBespokeBossSprite(rawId)) continue;
+      const avatarScale = p.bossAvatarProfile
+        ? Math.min(1.22, Math.max(1.06, p.bossAvatarProfile.scale * 0.8))
+        : p.southParkSpec
+          ? Math.min(1.0, 1.12 / Math.max(1, p.southParkSpec.heightMult || 1))
+          : 1;
+      const key = `player:${p.id}`;
+      const ok = this.upsertBespokeEntitySprite(
+        key,
+        rawId,
+        p.x,
+        p.y,
+        p.facing,
+        avatarScale,
+        p.action,
+        Math.abs(p.vx) > 20,
+        p.flashWhiteTimer > 0,
+        isSp,
+        p.downed ? 0.6 : 1,
+      );
+      if (ok) {
+        activeBespokeKeys.add(key);
+        this.bespokeRenderedPlayerIds.add(p.id);
+      }
+    }
+
+    // Dispose any stale bespoke sprites for despawned/switched entities
+    for (const [key, entry] of this.bespokeEntitySprites) {
+      if (!activeBespokeKeys.has(key)) {
+        entry.albedo.removeFromParent();
+        entry.albedo.destroy();
+        entry.occluder.removeFromParent();
+        entry.occluder.destroy();
+        this.bespokeEntitySprites.delete(key);
+      }
+    }
   }
 
   private ensureFinale3DLayerLoading(): void {
@@ -3873,6 +3950,7 @@ export class StickFighterEngine {
       } else if (archetype === 'dread_knight') {
         const spMini = this.drawNextSouthParkMiniBoss();
         southParkSpec = spMini;
+        catalogBossId = spMini.id;
         spSpawnQuote = spMini.quote;
         const miniScale = Math.max(1.22, spMini.heightMult);
         maxHp = Math.round((190 + this.waveNumber * 36) * scaleFactor * 0.84);
@@ -9393,7 +9471,8 @@ export class StickFighterEngine {
         : 0;
       if (
         this.finale3DRenderedBossEntityId !== e.id &&
-        this.bakedBossAtlasEntityId !== e.id
+        this.bakedBossAtlasEntityId !== e.id &&
+        !this.bespokeRenderedEnemyIds.has(e.id)
       ) {
         updateRigAndDraw(
           g,
@@ -9507,25 +9586,27 @@ export class StickFighterEngine {
         themedSpec: p.themedSpec,
       };
 
-      updateRigAndDraw(
-        g,
-        trail,
-        p.rig,
-        p.x,
-        p.y,
-        p.facing,
-        effectiveAction,
-        progress,
-        p.runPhase,
-        p.vy,
-        this.worldTime,
-        dt,
-        playerApp,
-        p.flashWhiteTimer > 0,
-        p.blockHeld || p.parryFlashTimer > 0,
-        false,
-        this.rigChannelSink ?? undefined,
-      );
+      if (!this.bespokeRenderedPlayerIds.has(p.id)) {
+        updateRigAndDraw(
+          g,
+          trail,
+          p.rig,
+          p.x,
+          p.y,
+          p.facing,
+          effectiveAction,
+          progress,
+          p.runPhase,
+          p.vy,
+          this.worldTime,
+          dt,
+          playerApp,
+          p.flashWhiteTimer > 0,
+          p.blockHeld || p.parryFlashTimer > 0,
+          false,
+          this.rigChannelSink ?? undefined,
+        );
+      }
 
       if (!p.southParkSpec) {
         glow.circle(p.x, p.y - 38, 18).fill({ color: p.colorOption.neonHex, alpha: 0.14 });
