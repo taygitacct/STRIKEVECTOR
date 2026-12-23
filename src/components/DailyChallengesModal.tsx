@@ -286,8 +286,8 @@ export function DailyChallengesModal({
           </nav>
 
           {/* Right Content Stage */}
-          <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5 sm:py-6">
-            <div className="mx-auto max-w-4xl space-y-5">
+          <main className="flex flex-1 min-w-0 flex-col overflow-y-auto px-5 sm:px-8 py-6">
+            <div className="mx-auto my-auto w-full max-w-4xl space-y-5">
               {/* Section Header + Full-House Jackpot trigger */}
               <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-800/90 pb-3.5">
                 <div>

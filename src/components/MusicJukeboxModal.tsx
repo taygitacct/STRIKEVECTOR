@@ -334,8 +334,8 @@ export function MusicJukeboxModal({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
-                <div className="mx-auto w-full max-w-7xl">
+              <div className="flex flex-1 flex-col overflow-y-auto px-5 sm:px-8 py-5">
+                <div className="mx-auto my-auto w-full max-w-7xl">
                 {filteredScenes.length === 0 ? (
                   <div className="py-16 text-center text-sm text-slate-400">
                     No splash scenes matched &ldquo;{sceneQuery}&rdquo;.
@@ -542,8 +542,8 @@ export function MusicJukeboxModal({
               </div>
 
               {/* Hairline Track List */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-2">
-                <div className="mx-auto w-full max-w-5xl">
+              <div className="flex flex-1 flex-col overflow-y-auto px-4 sm:px-7 py-4">
+                <div className="mx-auto my-auto w-full max-w-5xl">
                 {filteredTracks.length === 0 ? (
                   <div className="py-16 text-center text-sm text-slate-400">
                     No tracks matched &ldquo;{query}&rdquo;.

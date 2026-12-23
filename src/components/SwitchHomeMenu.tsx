@@ -439,21 +439,26 @@ export function SwitchHomeMenu({
     };
   }, []);
 
-  const triggerLaunch = (mode: ModeCatalogEntry) => {
+  const triggerLaunch = (
+    mode: ModeCatalogEntry,
+    onComplete?: () => void,
+    isConfigHandoff = false,
+  ) => {
     if (launchingRef.current) return;
     onUiSound?.('confirm');
+    const complete = onComplete ?? (() => onLaunchMode(mode));
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (isReducedFlashing || prefersReduced || mmtmEnabled) {
-      onLaunchMode(mode);
+      complete();
       return;
     }
 
     const previewEl = document.querySelector<HTMLElement>('[data-sv-hero-preview="true"]');
     const rect = previewEl?.getBoundingClientRect();
     if (!previewEl || !rect || rect.width < 40 || rect.height < 40) {
-      onLaunchMode(mode);
+      complete();
       return;
     }
 
@@ -481,31 +486,34 @@ export function SwitchHomeMenu({
       });
     });
 
-    // Mount the mode intro & 3D scene behind the fullscreen preview image once zoomed in.
+    const mountDelayMs = isConfigHandoff ? 420 : 440;
+    const fadeDelayMs = isConfigHandoff ? 680 : 1080;
+    const clearDelayMs = isConfigHandoff ? 1040 : 1480;
+
+    // Mount the mode setup or intro/3D scene behind the fullscreen preview image once zoomed in.
     launchTimersRef.current.push(
       window.setTimeout(() => {
-        onLaunchMode(mode);
-      }, 440),
+        complete();
+      }, mountDelayMs),
     );
     // Hold the preview image comfortably so the handoff never feels like a glitch, then dissolve.
     launchTimersRef.current.push(
       window.setTimeout(() => {
         setLaunchAnim((prev) => (prev ? { ...prev, fadingOut: true } : null));
-      }, 1080),
+      }, fadeDelayMs),
     );
     launchTimersRef.current.push(
       window.setTimeout(() => {
         clearLaunchTimers();
         launchingRef.current = false;
         setLaunchAnim(null);
-      }, 1480),
+      }, clearDelayMs),
     );
   };
 
   const triggerCardActivate = (mode: ModeCatalogEntry, recordRecent = true) => {
     if (mode.hasCustomizeOptions) {
-      onUiSound?.('confirm');
-      onOpenModeConfig(mode, { recordRecent });
+      triggerLaunch(mode, () => onOpenModeConfig(mode, { recordRecent }), true);
       return;
     }
     triggerLaunch(mode);

@@ -902,8 +902,8 @@ export function LeaderboardModal({
             </div>
 
             {/* Scrollable Content */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
-              <div className="mx-auto w-full max-w-7xl space-y-5">
+            <div className="flex flex-1 flex-col overflow-y-auto px-5 sm:px-8 py-5">
+              <div className="mx-auto my-auto w-full max-w-7xl space-y-5">
               {sourceTab === 'global' ? (
             loading ? (
               <div className="py-16 text-center text-sm text-slate-400">

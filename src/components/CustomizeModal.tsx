@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, Gamepad2, SlidersHorizontal, Swords, Wifi, X } from 'lucide-react';
 import { NowPlayingBar } from './NowPlayingBar';
+import {
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from '../game/menuColorSystem';
 import type { AudioTelemetry, UiSoundId } from '../game/audio';
 
 const CustomizeUiSoundContext = createContext<((kind: UiSoundId) => void) | undefined>(undefined);
@@ -190,24 +194,38 @@ export function CustomizeModal({
   const activeMeta = sections.find((s) => s.id === resolvedSection) ?? sections[0];
   const indicatorHex = isSouthParkActive ? '#e2e8f0' : accentHex;
   const HeaderIcon = SECTION_ICON_MAP[activeMeta.icon];
+  const customizeAtmosphereStyle = {
+    ...(panelStyle ?? {}),
+    '--sv-hero-accent': indicatorHex,
+    '--sv-hero-accent-2': isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(indicatorHex),
+    '--sv-hero-base': isSouthParkActive ? '#171f2b' : deriveAmbientBaseColor(indicatorHex),
+  } as CSSProperties;
 
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onUiSound?.('back');
-          onClose();
-        }
-      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-40 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
       <div
-        className="sv-menu-themed sv-panel-enter flex h-full sm:h-[88vh] max-h-[820px] w-full max-w-6xl flex-col overflow-hidden sm:rounded-2xl border border-slate-800/90 bg-[#0b0d12] text-slate-100 shadow-2xl"
-        style={panelStyle}
+        className={`sv-menu-themed sv-screen-enter sv-home-atmosphere flex h-full w-full flex-col overflow-hidden text-slate-100 ${
+          isSouthParkActive ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+        }`}
+        style={customizeAtmosphereStyle}
       >
         {/* Switch-style Top Bar */}
-        <header className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/95 px-5 sm:px-7 py-4 shrink-0">
+        <header
+          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
+          style={
+            isSouthParkActive
+              ? undefined
+              : {
+                  backgroundImage: `linear-gradient(96deg, ${indicatorHex}22 0%, ${indicatorHex}08 32%, rgba(13,16,23,0) 68%)`,
+                }
+          }
+        >
           <div className="flex items-center gap-3.5 min-w-0">
             <div
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900"
@@ -267,7 +285,7 @@ export function CustomizeModal({
           {sections.length > 1 ? (
             <nav
               aria-label="Customize Categories"
-              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/95 px-3 py-2.5 md:px-4 md:py-5"
+              className="flex md:w-64 lg:w-72 shrink-0 md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800/90 bg-[#090b10]/80 backdrop-blur-md px-3 py-2.5 md:px-4 md:py-5"
             >
               {sections.map((section) => {
                 const Icon = SECTION_ICON_MAP[section.icon];
@@ -316,8 +334,12 @@ export function CustomizeModal({
             </nav>
           ) : null}
 
-          <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5 sm:py-6">
-            <div className={sections.length > 1 ? 'mx-auto max-w-3xl space-y-5' : 'mx-auto max-w-4xl space-y-5'}>
+          <main className="flex flex-1 min-w-0 flex-col overflow-y-auto px-5 sm:px-8 py-6">
+            <div
+              className={`mx-auto my-auto w-full space-y-5 ${
+                sections.length > 1 ? 'max-w-3xl' : 'max-w-4xl'
+              }`}
+            >
               <div className="border-b border-slate-800/90 pb-3.5">
                 <h3 className="font-display text-2xl sm:text-3xl font-bold leading-none text-white">
                   {activeMeta.label}
@@ -335,7 +357,7 @@ export function CustomizeModal({
         </div>
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/95 px-5 sm:px-7 py-3 shrink-0">
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400 shrink-0">
             <span className="hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

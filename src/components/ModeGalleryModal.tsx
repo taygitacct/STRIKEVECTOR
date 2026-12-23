@@ -696,8 +696,8 @@ export function ModeGalleryModal({
               </span>
             </div>
 
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 sm:px-8 py-5">
-              <div className="mx-auto w-full max-w-[1360px]">
+            <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto px-5 sm:px-8 py-5">
+              <div className="mx-auto my-auto w-full max-w-[1360px]">
               {filteredModes.length === 0 ? (
                 <div className="py-16 text-center text-sm text-slate-400">
                   No modes match &ldquo;{query}&rdquo;. Clear search to view all {counts.all} modes.
