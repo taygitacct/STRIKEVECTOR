@@ -66,6 +66,25 @@ export interface AudioTelemetry {
   isLiveAudio: boolean;
 }
 
+export type UiSoundId =
+  | 'focus'
+  | 'confirm'
+  | 'back'
+  | 'tab'
+  | 'toggle_on'
+  | 'toggle_off'
+  | 'page';
+
+const UI_SOUND_COOLDOWN_MS: Record<UiSoundId, number> = {
+  focus: 48,
+  confirm: 70,
+  back: 70,
+  tab: 60,
+  toggle_on: 58,
+  toggle_off: 58,
+  page: 85,
+};
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -120,6 +139,7 @@ export class AudioEngine {
   private crossfadeToken = 0;
   private pendingBossThemeId: string | null | undefined = undefined;
   private lastVoiceBlipMs = 0;
+  private lastUiSoundMs: Partial<Record<UiSoundId, number>> = {};
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bossThemeOverride: ArcadeTrackDef | null = null;
   private menuMusicLocked = false;
@@ -4117,5 +4137,109 @@ export class AudioEngine {
       osc.start(t);
       osc.stop(t + 0.72);
     });
+  }
+
+  /**
+   * Low-fatigue console Menu UI Sound Kit routed through `uiBus` with per-sound
+   * micro-cooldowns so rapid keyboard, mouse, or gamepad scrubbing stays smooth.
+   */
+  public playUiSound(kind: UiSoundId): void {
+    if (this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const nowMs = performance.now();
+    const lastMs = this.lastUiSoundMs[kind] ?? 0;
+    if (nowMs - lastMs < UI_SOUND_COOLDOWN_MS[kind]) return;
+    this.lastUiSoundMs[kind] = nowMs;
+
+    const now = this.ctx.currentTime;
+    const dest = this.uiBus ?? this.sfxBus ?? this.master;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.connect(dest);
+
+    const playTone = (
+      type: OscillatorType,
+      freqStart: number,
+      freqEnd: number,
+      offsetSec: number,
+      durSec: number,
+      peak: number,
+      reverbAmt = 0,
+    ) => {
+      if (!this.ctx) return;
+      const t = now + offsetSec;
+      const osc = this.ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, t);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + durSec);
+      }
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(peak, t + Math.min(0.008, durSec * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0008, t + durSec);
+      osc.connect(g);
+      g.connect(lp);
+      if (reverbAmt > 0) {
+        this.sendToReverb(g, reverbAmt);
+      }
+      osc.start(t);
+      osc.stop(t + durSec + 0.015);
+    };
+
+    switch (kind) {
+      case 'focus':
+        lp.frequency.value = 1550;
+        playTone('triangle', 465 + Math.random() * 45, 335, 0, 0.036, 0.042);
+        break;
+      case 'confirm':
+        lp.frequency.value = 2100;
+        playTone('triangle', 523.25, 587.33, 0, 0.075, 0.056, 0.025);
+        playTone('sine', 783.99, 783.99, 0.042, 0.13, 0.052, 0.035);
+        break;
+      case 'back':
+        lp.frequency.value = 1250;
+        playTone('sine', 415, 275, 0, 0.095, 0.048);
+        break;
+      case 'tab':
+        lp.frequency.value = 1850;
+        playTone('triangle', 610, 485, 0, 0.046, 0.045);
+        break;
+      case 'toggle_on':
+        lp.frequency.value = 2000;
+        playTone('triangle', 515, 690, 0, 0.062, 0.048, 0.018);
+        break;
+      case 'toggle_off':
+        lp.frequency.value = 1400;
+        playTone('sine', 435, 305, 0, 0.058, 0.042);
+        break;
+      case 'page':
+        lp.frequency.value = 1650;
+        playTone('triangle', 345, 510, 0, 0.072, 0.044);
+        break;
+    }
+  }
+
+  public playUiFocus(): void {
+    this.playUiSound('focus');
+  }
+
+  public playUiConfirm(): void {
+    this.playUiSound('confirm');
+  }
+
+  public playUiBack(): void {
+    this.playUiSound('back');
+  }
+
+  public playUiTab(): void {
+    this.playUiSound('tab');
+  }
+
+  public playUiToggle(on: boolean): void {
+    this.playUiSound(on ? 'toggle_on' : 'toggle_off');
+  }
+
+  public playUiPage(): void {
+    this.playUiSound('page');
   }
 }

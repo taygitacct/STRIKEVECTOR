@@ -17,10 +17,10 @@ import {
   toggleOvaFavorite,
 } from './ovaShowcaseData.ts';
 
-test('OVA Showcase roster maps cleanly onto 12 creator bosses + 25 anime entries and 7 editions (259 slots)', () => {
-  assert.equal(OVA_CREATOR_GIRLS.length, 37);
+test('OVA Showcase roster maps cleanly onto 12 creator bosses + 31 anime entries and 7 editions (301 slots)', () => {
+  assert.equal(OVA_CREATOR_GIRLS.length, 43);
   assert.equal(OVA_EDITIONS.length, 7);
-  assert.equal(OVA_SLOT_COUNT, 259);
+  assert.equal(OVA_SLOT_COUNT, 301);
 
   const creatorIds = new Set(CREATOR_BOSSES.map((b) => b.id));
   const catalogIds = new Set(BOSS_CATALOG.map((b) => b.id));
@@ -56,13 +56,19 @@ test('OVA Showcase roster maps cleanly onto 12 creator bosses + 25 anime entries
     'arc_boss_sevika_boss',
     'hh_boss_velvette',
     'hh_boss_lute',
+    'ds_friede',
+    'dm_boss_khan_maykr',
+    'hk_boss_mantis_lords',
+    'op_boss_bigmom',
+    'hk_boss_radiance',
+    'kny_boss_gyutaro',
   ]) {
     assert.ok(OVA_CREATOR_GIRLS.some((g) => g.id === id), `Missing anime entry in OVA_CREATOR_GIRLS: ${id}`);
   }
 
   const slots = getAllOvaCatalogSlots();
-  assert.equal(slots.length, 259);
-  assert.equal(new Set(slots.map((s) => s.key)).size, 259);
+  assert.equal(slots.length, 301);
+  assert.equal(new Set(slots.map((s) => s.key)).size, 301);
   assert.equal(
     getOvaPortraitDropInPath('filian', 'cyber_mage'),
     './assets/ova/filian/cyber_mage.png',

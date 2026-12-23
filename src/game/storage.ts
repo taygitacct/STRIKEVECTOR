@@ -83,6 +83,7 @@ const DEFAULT_RECORDS: LocalRecords = {
   southParkAutoLoadout: true,
   musicPreference: 'arcade',
   musicTrackIndex: 0,
+  musicShuffle: false,
   p1Color: 'cyan',
   p2Color: 'red',
   playerColors: [...DEFAULT_PLAYER_COLORS],
@@ -132,6 +133,7 @@ function sanitizeLocalRecords(payload: unknown): LocalRecords {
       typeof parsed.musicPreference === 'string' && isValidMusicPreference(parsed.musicPreference)
         ? parsed.musicPreference
         : DEFAULT_RECORDS.musicPreference,
+    musicShuffle: Boolean(parsed.musicShuffle),
     darkSoulsControls: {
       ...DEFAULT_DARK_SOULS_CONTROLS,
       ...(parsed.darkSoulsControls ?? {}),
@@ -436,6 +438,13 @@ export function setMusicPreference(pref: MusicPreference): LocalRecords {
 export function setMusicTrackIndexPreference(trackIndex: number): LocalRecords {
   const records = loadRecords();
   records.musicTrackIndex = Math.max(0, Math.floor(trackIndex));
+  saveRecords(records);
+  return records;
+}
+
+export function setMusicShufflePreference(enabled: boolean): LocalRecords {
+  const records = loadRecords();
+  records.musicShuffle = Boolean(enabled);
   saveRecords(records);
   return records;
 }

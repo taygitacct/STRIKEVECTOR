@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { User } from 'firebase/auth';
+import type { UiSoundId } from './game/audio';
 import {
   BarChart3,
   Calendar,
@@ -272,6 +273,7 @@ import {
   setFighterColorsPreference,
   setMegaSonicHeroPreference,
   setMusicPreference,
+  setMusicShufflePreference,
   setMusicTrackIndexPreference,
   setAudioVolumesPreference,
   setMutedPreference,
@@ -1112,6 +1114,9 @@ export default function App() {
   );
   const [musicTrackIndex, setMusicTrackIndex] = useState<number>(
     () => loadRecords().musicTrackIndex ?? 0,
+  );
+  const [musicShuffle, setMusicShuffle] = useState<boolean>(
+    () => Boolean(loadRecords().musicShuffle),
   );
   const [musicJukeboxOpen, setMusicJukeboxOpen] = useState(false);
   const [jukeboxInitialTab, setJukeboxInitialTab] = useState<'soundtracks' | 'splash'>('soundtracks');
@@ -2516,6 +2521,42 @@ export default function App() {
     engineRef.current?.restartLastRun();
   };
 
+  const playMenuUiSound = useCallback((kind: UiSoundId) => {
+    const audio = engineRef.current?.audio;
+    if (!audio) return;
+    if (kind !== 'focus') {
+      audio.unlock();
+    }
+    audio.playUiSound(kind);
+  }, []);
+
+  const getMenuAudioTelemetry = useCallback(
+    () => engineRef.current?.audio.getAudioTelemetry() ?? null,
+    [],
+  );
+
+  const handleToggleMusicShuffle = useCallback(() => {
+    setMusicShuffle((prev) => {
+      const next = !prev;
+      setRecords(setMusicShufflePreference(next));
+      return next;
+    });
+  }, []);
+
+  const handleStepMenuTrack = useCallback(
+    (delta: -1 | 1) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.audio.unlock();
+      if (delta === 1 && musicShuffle) {
+        engine.skipRandomCatalogTrack(true);
+      } else {
+        engine.skipCatalogTrack(delta, true);
+      }
+    },
+    [musicShuffle],
+  );
+
   const handleToggleMute = () => {
     const nextMuted = !records.muted;
     const updated = setMutedPreference(nextMuted);
@@ -2523,6 +2564,7 @@ export default function App() {
     engineRef.current?.setMuted(nextMuted);
     if (!nextMuted) {
       engineRef.current?.audio.unlock();
+      engineRef.current?.audio.playUiToggle(true);
     }
   };
 
@@ -4156,6 +4198,10 @@ export default function App() {
           .map((id) => getModeCatalogEntry(id))
           .filter((m): m is ModeCatalogEntry => Boolean(m))
           .filter((m) => m.secretUnlockGate !== 'all_bosses' || allBossesUnlocked);
+        const multiplayerModes = (['online', 'coop', 'pvp'] as const)
+          .map((id) => getModeCatalogEntry(id))
+          .filter((m): m is ModeCatalogEntry => Boolean(m))
+          .filter((m) => !(IS_STATIC_ITCH && m.id === 'online'));
 
         const recordRecent = (modeId: CatalogModeId) => {
           setShelfModeIds((prev) => {
@@ -4236,31 +4282,18 @@ export default function App() {
             case 'online':
               setMenuTab('online');
               setCustomizeDrawerOpen(true);
-              triggerModeIntro(mode.id);
               return;
             default: {
               const nextInline = mode.id as typeof menuTab;
-              if (menuTab !== nextInline) {
-                setMenuTab(nextInline);
-                if (nextInline === 'mega_sonic' || nextInline === 'vectormon') {
-                  setCustomizeDrawerOpen(false);
-                  triggerModeIntro(mode.id);
-                  if (nextInline === 'mega_sonic') setMegaSonicActive(true);
-                  else setVectormonActive(true);
-                } else {
-                  setCustomizeDrawerOpen(true);
-                  triggerModeIntro(mode.id);
-                }
-              } else if (nextInline === 'mega_sonic') {
-                setCustomizeDrawerOpen(false);
+              setMenuTab(nextInline);
+              setCustomizeDrawerOpen(false);
+              if (nextInline === 'mega_sonic') {
                 setMegaSonicActive(true);
                 triggerModeIntro(mode.id);
               } else if (nextInline === 'vectormon') {
-                setCustomizeDrawerOpen(false);
                 setVectormonActive(true);
                 triggerModeIntro(mode.id);
               } else {
-                setCustomizeDrawerOpen(false);
                 triggerModeIntro(mode.id, {
                   onBeginExit: () => handleStartSelectedMode(),
                 });
@@ -4270,11 +4303,30 @@ export default function App() {
           }
         };
 
+        const handleOpenCatalogModeConfig = (
+          mode: ModeCatalogEntry,
+          options?: { recordRecent?: boolean },
+        ) => {
+          setFocusedModeId(mode.id);
+          setModeGalleryOpen(false);
+          engineRef.current?.audio.unlock();
+          if (mode.hasCustomizeOptions) {
+            if (options?.recordRecent !== false) {
+              recordRecent(mode.id);
+            }
+            setMenuTab(mode.id as typeof menuTab);
+            setCustomizeDrawerOpen(true);
+            return;
+          }
+          handleLaunchCatalogMode(mode);
+        };
+
         return (
           <>
             <SwitchHomeMenu
               focusedMode={focusedMode}
               shelfModes={shelfModes}
+              multiplayerModes={multiplayerModes}
               totalModeCount={allCatalogModes.length}
               isSouthParkActive={menuTab === 'south_park'}
               isReducedFlashing={isReducedFlashing}
@@ -4301,6 +4353,7 @@ export default function App() {
               onOpenAccount={() => handleOpenLeaderboards()}
               onRequestShutdown={() => setShutdownConfirmOpen(true)}
               onFocusMode={handleFocusCatalogMode}
+              onOpenModeConfig={handleOpenCatalogModeConfig}
               onLaunchMode={handleLaunchCatalogMode}
               onOpenCustomize={() => {
                 if (focusedMode.launchKind === 'inline') {
@@ -4329,6 +4382,12 @@ export default function App() {
               }}
               onOpenSettings={() => setSettingsModalOpen(true)}
               onOpenTheCheat={() => setTheCheatModalOpen(true)}
+              onUiSound={playMenuUiSound}
+              nowPlayingTitle={hud.musicTrackTitle ?? 'Arcade · Game Music 001'}
+              musicShuffle={musicShuffle}
+              getAudioTelemetry={getMenuAudioTelemetry}
+              onStepTrack={handleStepMenuTrack}
+              onToggleShuffle={handleToggleMusicShuffle}
             />
 
             <ModeGalleryModal
@@ -4338,7 +4397,8 @@ export default function App() {
               allBossesUnlocked={allBossesUnlocked}
               preferredPadIndex={parseGamepadIndex(playerInputs[0])}
               onFocusMode={handleFocusCatalogMode}
-              onLaunchMode={handleLaunchCatalogMode}
+              onLaunchMode={handleOpenCatalogModeConfig}
+              onUiSound={playMenuUiSound}
               onClose={() => setModeGalleryOpen(false)}
             />
 
@@ -6261,6 +6321,18 @@ export default function App() {
                       });
                     }
                   }}
+                  onUiSound={playMenuUiSound}
+                  nowPlayingTitle={hud.musicTrackTitle ?? 'Arcade · Game Music 001'}
+                  muted={records.muted}
+                  musicShuffle={musicShuffle}
+                  isReducedFlashing={isReducedFlashing}
+                  getAudioTelemetry={getMenuAudioTelemetry}
+                  onStepTrack={handleStepMenuTrack}
+                  onToggleShuffle={handleToggleMusicShuffle}
+                  onOpenJukebox={() => {
+                    setJukeboxInitialTab('soundtracks');
+                    setMusicJukeboxOpen(true);
+                  }}
                   onClose={() => setCustomizeDrawerOpen(false)}
                   renderSection={renderCustomizeSection}
                 />
@@ -7032,6 +7104,7 @@ export default function App() {
               : createSplashSessionForScene(sceneId, loadBossCompendium);
           setSplashReplaySession(session);
         }}
+        onUiSound={playMenuUiSound}
         onClose={() => setMusicJukeboxOpen(false)}
       />
       </Suspense>

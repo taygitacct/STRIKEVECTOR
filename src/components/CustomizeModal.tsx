@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, Gamepad2, SlidersHorizontal, Swords, Wifi, X } from 'lucide-react';
+import { NowPlayingBar } from './NowPlayingBar';
+import type { AudioTelemetry, UiSoundId } from '../game/audio';
+
+const CustomizeUiSoundContext = createContext<((kind: UiSoundId) => void) | undefined>(undefined);
 
 export type CustomizeSectionId = 'loadout' | 'rules' | 'controls' | 'lobby';
 
@@ -43,6 +47,7 @@ export function CustomizeToggleRow({
   icon,
   onClick,
 }: CustomizeToggleRowProps) {
+  const onUiSound = useContext(CustomizeUiSoundContext);
   const valueClass = active
     ? accentTone === 'amber'
       ? 'text-amber-300'
@@ -69,7 +74,12 @@ export function CustomizeToggleRow({
     <button
       type="button"
       disabled={disabled}
-      onClick={onClick}
+      onClick={() => {
+        if (!disabled) {
+          onUiSound?.(showChevron ? 'confirm' : active ? 'toggle_off' : 'toggle_on');
+        }
+        onClick();
+      }}
       className={`group flex w-full items-center justify-between gap-4 border-b border-slate-800/80 px-2 py-4 text-left transition-colors rounded-lg ${
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-slate-900/70'
       }`}
@@ -114,7 +124,16 @@ interface CustomizeModalProps {
   primaryCtaLabel?: string;
   primaryCtaSecondaryStyle?: boolean;
   onPrimaryCta?: () => void;
+  onUiSound?: (kind: UiSoundId) => void;
   onClose: () => void;
+  nowPlayingTitle?: string;
+  muted?: boolean;
+  musicShuffle?: boolean;
+  isReducedFlashing?: boolean;
+  getAudioTelemetry?: () => AudioTelemetry | null;
+  onStepTrack?: (delta: -1 | 1) => void;
+  onToggleShuffle?: () => void;
+  onOpenJukebox?: () => void;
   renderSection: (sectionId: CustomizeSectionId) => ReactNode;
 }
 
@@ -134,7 +153,16 @@ export function CustomizeModal({
   primaryCtaLabel,
   primaryCtaSecondaryStyle = false,
   onPrimaryCta,
+  onUiSound,
   onClose,
+  nowPlayingTitle,
+  muted = false,
+  musicShuffle = false,
+  isReducedFlashing = false,
+  getAudioTelemetry,
+  onStepTrack,
+  onToggleShuffle,
+  onOpenJukebox,
   renderSection,
 }: CustomizeModalProps) {
   const defaultSectionId: CustomizeSectionId = sections[0]?.id ?? 'loadout';
@@ -168,7 +196,10 @@ export function CustomizeModal({
       data-sv-menu-overlay="true"
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-0 sm:p-5 md:p-7 backdrop-blur-sm"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) {
+          onUiSound?.('back');
+          onClose();
+        }
       }}
     >
       <div
@@ -196,15 +227,39 @@ export function CustomizeModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Customize Panel"
-            title="Close (Esc / B)"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {nowPlayingTitle && onStepTrack && onToggleShuffle && onOpenJukebox && (
+              <div className="hidden md:flex shrink-0">
+                <NowPlayingBar
+                  variant="modal"
+                  trackTitle={nowPlayingTitle}
+                  muted={muted}
+                  shuffle={musicShuffle}
+                  accentHex={indicatorHex}
+                  isReducedFlashing={isReducedFlashing}
+                  isSouthParkActive={isSouthParkActive}
+                  getAudioTelemetry={getAudioTelemetry}
+                  onStepTrack={onStepTrack}
+                  onToggleShuffle={onToggleShuffle}
+                  onOpenJukebox={onOpenJukebox}
+                  onUiSound={onUiSound}
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onUiSound?.('back');
+                onClose();
+              }}
+              aria-label="Close Customize Panel"
+              title="Close (Esc / B)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         {/* Main Split Pane (Left Switch Sidebar + Right Hairline Content) */}
@@ -222,7 +277,12 @@ export function CustomizeModal({
                     key={section.id}
                     type="button"
                     data-gamepad-initial={isSelected ? 'true' : undefined}
-                    onClick={() => setActiveSection(section.id)}
+                    onClick={() => {
+                      if (section.id !== resolvedSection) {
+                        onUiSound?.('tab');
+                      }
+                      setActiveSection(section.id);
+                    }}
                     className={`relative flex shrink-0 md:w-full items-center gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
                       isSelected
                         ? 'bg-slate-900/95 text-white'
@@ -267,7 +327,9 @@ export function CustomizeModal({
                 </p>
               </div>
 
-              {renderSection(resolvedSection)}
+              <CustomizeUiSoundContext.Provider value={onUiSound}>
+                {renderSection(resolvedSection)}
+              </CustomizeUiSoundContext.Provider>
             </div>
           </main>
         </div>
@@ -292,7 +354,10 @@ export function CustomizeModal({
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                onUiSound?.('back');
+                onClose();
+              }}
               className="h-9 rounded-full border border-slate-700 bg-slate-900 px-5 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
             >
               Done
@@ -301,7 +366,10 @@ export function CustomizeModal({
               <button
                 type="button"
                 data-start="true"
-                onClick={onPrimaryCta}
+                onClick={() => {
+                  onUiSound?.('confirm');
+                  onPrimaryCta();
+                }}
                 className={`h-9 rounded-full px-5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   primaryCtaSecondaryStyle ? 'sv-cta-secondary' : 'sv-cta-primary'
                 }`}

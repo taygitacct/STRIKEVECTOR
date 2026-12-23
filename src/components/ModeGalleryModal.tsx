@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Play, Search, X } from 'lucide-react';
+import { LayoutGrid, Play, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   getCatalogModes,
   stepModeGalleryIndex,
@@ -19,6 +19,7 @@ import {
   deriveSecondaryAccent,
 } from '../game/menuColorSystem';
 import { ModeArtSlot } from './ModeArtSlot';
+import type { UiSoundId } from '../game/audio';
 
 interface ModeGalleryModalProps {
   open: boolean;
@@ -28,6 +29,7 @@ interface ModeGalleryModalProps {
   preferredPadIndex?: number | null;
   onFocusMode: (mode: ModeCatalogEntry) => void;
   onLaunchMode: (mode: ModeCatalogEntry) => void;
+  onUiSound?: (kind: UiSoundId) => void;
   onClose: () => void;
 }
 
@@ -74,6 +76,7 @@ export function ModeGalleryModal({
   preferredPadIndex = null,
   onFocusMode,
   onLaunchMode,
+  onUiSound,
   onClose,
 }: ModeGalleryModalProps) {
   const [filter, setFilter] = useState<ModeFilterTab>('all');
@@ -182,11 +185,14 @@ export function ModeGalleryModal({
         setPageAnim((prev) => ({ dir: slideDir, key: prev.key + 1 }));
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       }
+      if (next.index !== cursorIndex) {
+        onUiSound?.('focus');
+      }
       if (source === 'pad' && padIndex !== null) {
         triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.5 });
       }
     },
-    [filteredModes.length, cursorIndex, page],
+    [filteredModes.length, cursorIndex, page, onUiSound],
   );
 
   const applyPageJump = useCallback(
@@ -199,38 +205,41 @@ export function ModeGalleryModal({
         setPage(next.page);
         setPageAnim((prev) => ({ dir: delta > 0 ? 'next' : 'prev', key: prev.key + 1 }));
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+        onUiSound?.('page');
       }
       if (source === 'pad' && padIndex !== null) {
         triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.65 });
       }
     },
-    [filteredModes.length, cursorIndex, page],
+    [filteredModes.length, cursorIndex, page, onUiSound],
   );
 
   const launchCurrentCursor = useCallback(
     (padIndex: number | null = null) => {
       const mode = filteredModes[cursorIndex];
       if (!mode) return;
+      onUiSound?.('confirm');
       if (padIndex !== null) {
         triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.9 });
       }
       onLaunchMode(mode);
       onClose();
     },
-    [filteredModes, cursorIndex, onLaunchMode, onClose],
+    [filteredModes, cursorIndex, onLaunchMode, onClose, onUiSound],
   );
 
   const previewCurrentCursor = useCallback(
     (padIndex: number | null = null) => {
       const mode = filteredModes[cursorIndex];
       if (!mode) return;
+      onUiSound?.('confirm');
       if (padIndex !== null) {
         triggerGamepadRumble('ui_tick', { padIndex, intensityScale: 0.65 });
       }
       onFocusMode(mode);
       onClose();
     },
-    [filteredModes, cursorIndex, onFocusMode, onClose],
+    [filteredModes, cursorIndex, onFocusMode, onClose, onUiSound],
   );
 
   // Latest callbacks ref so the RAF gamepad loop never restarts on cursor updates.
@@ -239,6 +248,7 @@ export function ModeGalleryModal({
     applyPageJump,
     launchCurrentCursor,
     previewCurrentCursor,
+    onUiSound,
     onClose,
     preferredPadIndex,
   });
@@ -247,6 +257,7 @@ export function ModeGalleryModal({
     applyPageJump,
     launchCurrentCursor,
     previewCurrentCursor,
+    onUiSound,
     onClose,
     preferredPadIndex,
   };
@@ -258,6 +269,7 @@ export function ModeGalleryModal({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        onUiSound?.('back');
         onClose();
         return;
       }
@@ -413,6 +425,7 @@ export function ModeGalleryModal({
       }
 
       if (bPressed) {
+        actionsRef.current.onUiSound?.('back');
         actionsRef.current.onClose();
         return;
       }
@@ -454,6 +467,7 @@ export function ModeGalleryModal({
     if (nextPage !== page) {
       setPage(nextPage);
       setPageAnim((prev) => ({ dir: nextPage > page ? 'next' : 'prev', key: prev.key + 1 }));
+      onUiSound?.('page');
     }
     setCursorIndex(nextIdx);
     scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -473,7 +487,7 @@ export function ModeGalleryModal({
         <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
           A
         </span>
-        <span>Play</span>
+        <span>Open</span>
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">
@@ -560,14 +574,17 @@ export function ModeGalleryModal({
                 All Modes
               </h2>
               <p className="mt-1 text-xs text-slate-400 truncate font-mono-num">
-                {counts.all} playable modes · Arrows browse · LB/RB page · Enter/A play · X/F preview
+                {counts.all} playable modes · Arrows browse · LB/RB page · Enter/A open · X/F preview
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              onUiSound?.('back');
+              onClose();
+            }}
             aria-label="Close All Modes Gallery"
             title="Close (Esc / B)"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
@@ -601,6 +618,7 @@ export function ModeGalleryModal({
                   key={tab.id}
                   type="button"
                   onClick={() => {
+                    if (filter !== tab.id) onUiSound?.('tab');
                     setFilter(tab.id);
                     setPage(1);
                     setPageAnim((prev) => ({ dir: 'none', key: prev.key + 1 }));
@@ -711,6 +729,9 @@ export function ModeGalleryModal({
                           else cardRefs.current.delete(globalIndex);
                         }}
                         onMouseEnter={() => {
+                          if (cursorIndex !== globalIndex) {
+                            onUiSound?.('focus');
+                          }
                           setCursorIndex(globalIndex);
                           if (navMode !== 'none') setNavMode('none');
                         }}
@@ -741,6 +762,7 @@ export function ModeGalleryModal({
                         <button
                           type="button"
                           onClick={() => {
+                            onUiSound?.('confirm');
                             onFocusMode(mode);
                             onClose();
                           }}
@@ -782,6 +804,7 @@ export function ModeGalleryModal({
                             <button
                               type="button"
                               onClick={() => {
+                                onUiSound?.('confirm');
                                 onLaunchMode(mode);
                                 onClose();
                               }}
@@ -800,12 +823,22 @@ export function ModeGalleryModal({
                                   : 'border-slate-700/90 bg-slate-900/90 text-slate-200 hover:border-slate-500 hover:text-white'
                               }`}
                             >
-                              <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-                              <span>Play</span>
+                              {mode.hasCustomizeOptions ? (
+                                <>
+                                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Setup</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                                  <span>Play</span>
+                                </>
+                              )}
                             </button>
                             <button
                               type="button"
                               onClick={() => {
+                                onUiSound?.('confirm');
                                 onFocusMode(mode);
                                 onClose();
                               }}

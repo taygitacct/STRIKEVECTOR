@@ -5,6 +5,7 @@
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
 import { drawJudyUpgraded, drawPanamUpgraded } from './vectormonSpritesBatch16';
+import { drawBigMomUpgraded } from './vectormonSpritesBatch20';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -560,7 +561,7 @@ export const BESPOKE_SPRITES_BATCH5: Record<string, BespokeSpriteDrawer> = {
   db_boss_zamasu: drawZamasu,
   db_boss_omega_shenron: drawOmegaShenron,
   op_boss_blackbeard: drawBlackbeard,
-  op_boss_bigmom: drawBigMom,
+  op_boss_bigmom: drawBigMomUpgraded,
   op_boss_akainu: drawAkainu,
   op_boss_katakuri: drawKatakuri,
   op_boss_enel: drawEnel,

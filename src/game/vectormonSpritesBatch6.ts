@@ -5,6 +5,8 @@
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
 import { drawRezeBombUpgraded } from './vectormonSpritesBatch17';
+import { drawKhanMaykrUpgraded, drawMantisLordsUpgraded } from './vectormonSpritesBatch19';
+import { drawGyutaroUpgraded } from './vectormonSpritesBatch20';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -734,7 +736,7 @@ export const BESPOKE_SPRITES_BATCH6: Record<string, BespokeSpriteDrawer> = {
   jjk_boss_kenjaku: drawKenjaku,
   kny_boss_yoriichi: drawYoriichi,
   kny_boss_doma: drawDoma,
-  kny_boss_gyutaro: drawGyutaro,
+  kny_boss_gyutaro: drawGyutaroUpgraded,
   csm_boss_darkness: drawDarknessDevil,
   csm_boss_reze_bomb: drawRezeBombUpgraded,
   csm_boss_pochita_hero: drawPochitaHero,
@@ -744,7 +746,7 @@ export const BESPOKE_SPRITES_BATCH6: Record<string, BespokeSpriteDrawer> = {
   bl_boss_ulquiorra: drawUlquiorra,
   bl_boss_grimmjow: drawGrimmjow,
   bl_boss_yamamoto: drawYamamoto,
-  hk_boss_mantis_lords: drawMantisLords,
+  hk_boss_mantis_lords: drawMantisLordsUpgraded,
   hk_boss_soul_master: drawSoulMaster,
   hk_boss_broken_vessel: drawBrokenVessel,
   hd_boss_cerberus: drawCerberus,
@@ -753,5 +755,5 @@ export const BESPOKE_SPRITES_BATCH6: Record<string, BespokeSpriteDrawer> = {
   arc_boss_silco: drawSilco,
   arc_boss_warwick: drawWarwick,
   dm_boss_davoth: drawDavoth,
-  dm_boss_khan_maykr: drawKhanMaykr,
+  dm_boss_khan_maykr: drawKhanMaykrUpgraded,
 };

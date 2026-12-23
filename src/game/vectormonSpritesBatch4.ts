@@ -4,6 +4,7 @@
  * fan-favorite Creators & VTubers, Dark Souls bosses, and matte-paper South Park legends.
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
+import { drawSisterFriedeUpgraded } from './vectormonSpritesBatch19';
 import {
   spEllipse,
   spFourPointStar,
@@ -1593,7 +1594,7 @@ export const BESPOKE_SPRITES_BATCH4: Record<string, BespokeSpriteDrawer> = {
   ds_deacons: drawDeacons,
   ds_abyss_watchers: drawAbyssWatchers,
   ds_pontiff: drawPontiffSulyvahn,
-  ds_friede: drawSisterFriede,
+  ds_friede: drawSisterFriedeUpgraded,
   mecha_streisand: drawMechaStreisand,
   cthulhu: drawCthulhu,
   satan: drawSatan,

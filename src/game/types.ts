@@ -489,6 +489,7 @@ export interface LocalRecords {
   southParkAutoLoadout: boolean;
   musicPreference: MusicPreference;
   musicTrackIndex?: number;
+  musicShuffle?: boolean;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
   playerColors?: FighterColorId[];

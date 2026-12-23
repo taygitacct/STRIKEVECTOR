@@ -24,6 +24,7 @@ import {
   deriveSecondaryAccent,
 } from '../game/menuColorSystem';
 import type { MusicPreference } from '../game/types';
+import type { UiSoundId } from '../game/audio';
 
 interface MusicJukeboxModalProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface MusicJukeboxModalProps {
   onToggleMute: () => void;
   onResetAutoMode: () => void;
   onReplaySplashScene?: (sceneId: SplashSceneId | 'random') => void;
+  onUiSound?: (kind: UiSoundId) => void;
   initialTab?: 'soundtracks' | 'splash';
   onClose: () => void;
 }
@@ -57,6 +59,7 @@ export function MusicJukeboxModal({
   onToggleMute,
   onResetAutoMode,
   onReplaySplashScene,
+  onUiSound,
   initialTab = 'soundtracks',
   onClose,
 }: MusicJukeboxModalProps) {
@@ -80,12 +83,13 @@ export function MusicJukeboxModal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        onUiSound?.('back');
         onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, onUiSound]);
 
   const filteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -185,7 +189,10 @@ export function MusicJukeboxModal({
               <div className="flex items-center rounded-full border border-slate-800 bg-[#090b10] p-1">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('soundtracks')}
+                  onClick={() => {
+                    if (activeTab !== 'soundtracks') onUiSound?.('tab');
+                    setActiveTab('soundtracks');
+                  }}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     activeTab === 'soundtracks'
                       ? 'bg-purple-500/20 text-purple-200'
@@ -197,7 +204,10 @@ export function MusicJukeboxModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('splash')}
+                  onClick={() => {
+                    if (activeTab !== 'splash') onUiSound?.('tab');
+                    setActiveTab('splash');
+                  }}
                   className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     activeTab === 'splash'
                       ? 'bg-slate-800 text-amber-200'
@@ -212,7 +222,10 @@ export function MusicJukeboxModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                onUiSound?.('back');
+                onClose();
+              }}
               aria-label="Close Music Jukebox"
               title="Close (Esc / B)"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-700/90 bg-slate-900 text-slate-300 transition-colors hover:border-slate-500 hover:bg-slate-800 hover:text-white cursor-pointer"
@@ -243,7 +256,10 @@ export function MusicJukeboxModal({
                     key={tab.id}
                     type="button"
                     data-gamepad-initial={isSelected ? 'true' : undefined}
-                    onClick={() => setSceneFilter(tab.id)}
+                    onClick={() => {
+                      if (sceneFilter !== tab.id) onUiSound?.('tab');
+                      setSceneFilter(tab.id);
+                    }}
                     className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 md:py-3.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
                       isSelected
                         ? 'bg-slate-900/95 text-white'
@@ -274,7 +290,10 @@ export function MusicJukeboxModal({
               <div className="hidden md:block pt-4 mt-2 border-t border-slate-800/80 px-1">
                 <button
                   type="button"
-                  onClick={() => onReplaySplashScene('random')}
+                  onClick={() => {
+                    onUiSound?.('confirm');
+                    onReplaySplashScene('random');
+                  }}
                   className="flex h-10 w-full items-center justify-center gap-2 rounded-full border border-amber-400/50 bg-amber-500/15 px-4 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
                 >
                   <Shuffle className="h-3.5 w-3.5" />
@@ -303,7 +322,10 @@ export function MusicJukeboxModal({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onReplaySplashScene('random')}
+                    onClick={() => {
+                      onUiSound?.('confirm');
+                      onReplaySplashScene('random');
+                    }}
                     className="md:hidden inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-3.5 text-xs font-bold text-amber-200 cursor-pointer whitespace-nowrap"
                   >
                     <Shuffle className="h-3.5 w-3.5" />
@@ -326,7 +348,10 @@ export function MusicJukeboxModal({
                         <button
                           key={scene.id}
                           type="button"
-                          onClick={() => onReplaySplashScene(scene.id)}
+                          onClick={() => {
+                            onUiSound?.('confirm');
+                            onReplaySplashScene(scene.id);
+                          }}
                           className="group flex flex-col gap-2 rounded-xl border border-slate-800/90 bg-[#0d1017] p-4 text-left transition-colors hover:border-slate-600 hover:bg-slate-900/80 cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -375,6 +400,7 @@ export function MusicJukeboxModal({
                 type="button"
                 data-gamepad-initial={filterBank === 'all' ? 'true' : undefined}
                 onClick={() => {
+                  if (filterBank !== 'all') onUiSound?.('tab');
                   setFilterBank('all');
                   onSelectBankPreference('all');
                 }}
@@ -412,6 +438,7 @@ export function MusicJukeboxModal({
                           type="button"
                           data-gamepad-initial={isSelected ? 'true' : undefined}
                           onClick={() => {
+                            if (filterBank !== bank.id) onUiSound?.('tab');
                             setFilterBank(bank.id);
                             onSelectBankPreference(bank.id);
                           }}
@@ -459,7 +486,10 @@ export function MusicJukeboxModal({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => onStepTrack(-1)}
+                    onClick={() => {
+                      onUiSound?.('page');
+                      onStepTrack(-1);
+                    }}
                     aria-label="Previous track"
                     className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
@@ -468,7 +498,10 @@ export function MusicJukeboxModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onStepTrack(1)}
+                    onClick={() => {
+                      onUiSound?.('page');
+                      onStepTrack(1);
+                    }}
                     aria-label="Next track"
                     className="inline-flex h-9 items-center gap-1 rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
                   >
@@ -524,7 +557,10 @@ export function MusicJukeboxModal({
                         <button
                           key={entry.id}
                           type="button"
-                          onClick={() => onSelectTrack(entry, filterBank)}
+                          onClick={() => {
+                            onUiSound?.('confirm');
+                            onSelectTrack(entry, filterBank);
+                          }}
                           className={`group flex w-full items-center justify-between gap-4 rounded-lg px-3 py-3 text-left transition-colors cursor-pointer ${
                             isCurrent
                               ? 'bg-sky-500/12 text-white'
@@ -593,7 +629,10 @@ export function MusicJukeboxModal({
             {activeTab === 'soundtracks' && (
               <button
                 type="button"
-                onClick={onResetAutoMode}
+                onClick={() => {
+                  onUiSound?.('toggle_on');
+                  onResetAutoMode();
+                }}
                 title="Resume automatic soundtrack matching for the selected game mode"
                 className="h-9 rounded-full border border-slate-700 bg-slate-900 px-4 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/60 hover:text-sky-200 cursor-pointer whitespace-nowrap shrink-0"
               >
@@ -602,7 +641,10 @@ export function MusicJukeboxModal({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                onUiSound?.('back');
+                onClose();
+              }}
               className="h-9 rounded-full border border-slate-700 bg-slate-900 px-6 text-xs font-bold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
             >
               Done

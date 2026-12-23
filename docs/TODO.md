@@ -6,14 +6,14 @@
 ---
 
 ## Current Baseline Snapshot
-- **Vectormon Bespoke 1:1 Sprites:** `213 / 324` registered (`111` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** + **Batch 10 complete `4 / 4`** + **Batch 11–18 Sets 1–8 `24 / 24`** + **`37 / 37` OVA Lookbook characters** polished to Rebecca/Emiru/Ironmouse quality — `12` creator girls + `25` `'anime'` entries, `259` slots; **Rebecca** switched to slender tattooed human arms; **4× authoring guide** at `docs/SPRITES-AGENTS.md`) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, **OVA Special Lookbook**, and **Bongo Boss**
+- **Vectormon Bespoke 1:1 Sprites:** `213 / 324` registered (`111` remaining in `VECTORMON_DEX`; **Batch 9 complete `25 / 25`** + **Batch 10 complete `4 / 4`** + **Batch 11–20 Sets 1–10 `30 / 30`** + **`43 / 43` OVA Lookbook characters** polished to Rebecca/Emiru/Ironmouse quality — `12` creator girls + `31` `'anime'` entries, `301` slots; **Rebecca** switched to slender tattooed human arms; **4× authoring guide** at `docs/SPRITES-AGENTS.md`) — now rendered live across **Boss Gallery Museum**, **Core Arena (PixiJS v8 Tier 3 fallback)**, **all 33 2D Splash Scenes**, **Mega & Sonic Side-Scroller**, **Vampire Survivors**, **Rhythm Duel**, **Vector Chess**, **Be the Boss**, **Draft Arena**, **Training Lab**, **OVA Special Lookbook**, and **Bongo Boss**
 - **3D Flagship Bosses:** `19` procedural PBR rigs (Batch 3 added *Mahoraga*, *Ulquiorra Segunda Etapa*, *DIO & The World*; creator flagships added **Asmongold** #18 & **Filian** #19; custom `.glb` drop-in slots ready in `public/assets/models/<id>.glb`)
 - **Splash Screens:** `38` animated scenes, `12` main titles, `42` taglines (replays from Jukebox return straight to the **Splash Scenes** tab)
-- **Music Catalog:** `240` procedural + arcade tracks across `27` banks (opened from the circular bottom dock)
+- **Music Catalog:** `245` procedural + arcade tracks across `28` banks (opened from the circular bottom dock)
 - **Themed Universes:** `19` universes powering Core, Gallery, Training Lab, and side modes
 - **Secrets & Integrity:** Hidden **The Cheat** console (unlocked via **About STRIKEVECTOR** + custom chime) with 6 live toggles & `cheatsEnabled` leaderboard flag (`Cheat` badge on Global/Local tables; DB/Firestore rules updated — redeploy backend rules/schema before relying on live server)
 - **Boss Vault Browsing:** **Boss Gallery**, **Boss Avatar Selector**, and **All Modes Gallery** paginated at **8 per page** (`4 × 2` desktop grids with directional slide-and-fade cross-page arrow/gamepad navigation in **All Modes** & **Boss Gallery**; `BossPaginationBar` + shared `paginateItems()` helpers)
-- **Console Home UI:** Nintendo Switch–style home shelf + fullscreen hero stage (with upper-right `16:9` preview box centered title overlay & `.sv-launch-portal` launch zoom transition) + single-home circular bottom icon dock opening **7 full-screen `100vw × 100vh` Switch dock views** (dual-tone `@property` ambient washes, translucent chrome, **Customize** kept as a right slide-over drawer, compact alerts/The Cheat/nested sub-modals kept floating; `MODE_CATALOG` 42 modes; drop-in PNG art populated for `11 / 42` modes: **Survival**, **Story Stages**, **Roguelike Ascent**, **Dark Souls Gauntlet**, **South Park**, **G-Command**, **Vectormon**, **Mega & Sonic Boss Rush**, **Vampire Survivors**, **LATENT DRIFT**, and secret **OVA Lookbook**, wireframe slots ready for remaining modes at `public/assets/modes/<id>.png` & `<id>-hero.png`; **G-Command** permanently anchored between **South Park** and **Vectormon** on Quick Launch)
+- **Console Home UI:** Nintendo Switch–style home shelf + fullscreen hero stage (with upper-right `16:9` preview box centered title overlay & `.sv-launch-portal` launch zoom transition) + dedicated **Multiplayer** banner row underneath (**Online Arena**, **Local Co-Op**, **Local PvP** — using `online-banner.png`, `coop-banner.png`, `pvp-banner.png`) + configure-first title cards + single-home circular bottom icon dock opening **7 full-screen `100vw × 100vh` Switch dock views** (dual-tone `@property` ambient washes, translucent chrome, **Customize** modal/drawer, compact alerts/The Cheat/nested sub-modals kept floating; `MODE_CATALOG` 42 modes: 6 Core, 6 Special, 11 Arcade, 19 Themed; drop-in PNG art populated for `12 / 42` complete portrait + hero pairs — full initial 9-tile Quick Launch set complete: **Survival**, **Story Stages**, **Roguelike Ascent**, **Dark Souls Gauntlet**, **South Park**, **G-Command**, **Vectormon**, **Mega & Sonic Boss Rush**, **Rhythm Boss Duel**, **Vampire Survivors**, **LATENT DRIFT**, and secret **OVA Lookbook**, wireframe slots ready for remaining modes at `public/assets/modes/<id>.png` & `<id>-hero.png`; **G-Command** permanently anchored between **South Park** and **Vectormon** on Quick Launch)
 
 ## Status Legend
 - `[x]` Complete & verified
@@ -48,7 +48,9 @@
 - [x] **Batch 16 — Set 6 Night City Crew Upgrades (`213 / 324` — `src/game/vectormonSpritesBatch16.ts`, routed from Batch 5 & Batch 7):** Upgraded **Panam Palmer** (`cp_boss_panam`), **Judy Alvarez** (`cp_boss_judy`), and **Dorio** (`cp_boss_dorio` — now canon burgundy-maroon ponytail & plum bomber jacket) from legacy stubs to full 4× rigs with distinct back views, shiny beachwear alternates, and Lookbook entries (`29`–`31`).
 - [x] **Batch 17 — Set 7 Anime Icons Upgrades (`213 / 324` — `src/game/vectormonSpritesBatch17.ts`, routed from Expansion, Batch 6 & main registry):** Upgraded **Makima** (`csm_boss_makima`), **Reze** (`csm_boss_reze_bomb` — Bomb Devil normal / poolside human violet-bob shiny), and **Jinx** (`arc_boss_jinx_boss` — cyan braids & *Fishbones*) from legacy stubs to full 4× rigs with distinct back views, shiny beachwear alternates, and Lookbook entries (`32`–`34`).
 - [x] **Batch 18 — Set 8 Heavy Hitters & Hell Crew Upgrades (`213 / 324` — `src/game/vectormonSpritesBatch18.ts`, routed from Extra & Batch 9):** Upgraded **Sevika** (`arc_boss_sevika_boss` — brow scar, undercut bob & spinning Slot-Machine left arm), **Velvette** (`hh_boss_velvette` — warm brown skin, giant magenta twin pigtails, split blazer & viral smartphone), and **Lute** (`hh_boss_lute` — wide feathered angel wings, cracked halo, horned LED mask & unmasked silver-bob shiny) to full 4× rigs with distinct back views, shiny beachwear alternates, and Lookbook entries (`35`–`37`).
-- [ ] **Batch 19+ (`213 → 324`):** Female roster **Set 9** (Section 15) followed by remaining creators, VTubers, South Park civic/celebrity bosses, and remaining roster members until `324 / 324` bespoke coverage is achieved.
+- [x] **Batch 19 — Set 9 Dark Fantasy & Mythic Boss Upgrades (`213 / 324` — `src/game/vectormonSpritesBatch19.ts`, routed from Batch 4 & Batch 6):** Upgraded **Blackflame Sister Friede** (`ds_friede` — hooded habit, Great Scythe of Ariandel & Blackflame Scythe; unhooded silver-hair frost-lily shiny), **Khan Maykr** (`dm_boss_khan_maykr` — 3-tier seraph wings, cathedral crown helm, halo turbine & Judgment Staff; unmasked pearl-blonde solar-gold shiny), and **Sisters of Battle** (`hk_boss_mantis_lords` — triple-crown Mantis Lords w/ twin honor sisters, ivory horn-masks & 3 needle lances; jade-gold beach regalia shiny) from legacy stubs to full 4× rigs with distinct back views, shiny beachwear alternates, and Lookbook entries (`38`–`40`).
+- [x] **Batch 20 — Set 10 Optional Boss Wildcards Upgrades (`213 / 324` — `src/game/vectormonSpritesBatch20.ts`, routed from Batch 5, Expansion & Batch 6):** Upgraded **Big Mom / Linlin** (`op_boss_bigmom` — polka-dot Yonko gown, bicorne hat *Napoleon*, *Zeus* & *Prometheus*; shades-clad tropical resort shiny bikini), **The Radiance** (`hk_boss_radiance` — 3-tier moth wings, 3-pronged crown, halo disc & 7 orbiting light spears; amber-gold sunburst lotus shiny), and **Daki & Gyutaro** (`kny_boss_gyutaro` — Daki foreground w/ white-to-lime hair, kanzashi pins & twisting Obi ribbons flanked by Gyutaro w/ Blood Sickles; matsuri shiny beachwear) from legacy stubs to full 4× rigs with distinct back views, shiny beachwear alternates, and Lookbook entries (`41`–`43`).
+- [ ] **Batch 21+ (`213 → 324`):** Playable female themed heroes **Sets 11–19** (Section 15 — 26 unique heroes in groups of 3), remaining shiny bikini Groups A–D, followed by remaining creators, VTubers, South Park civic/celebrity bosses, and remaining roster members until `324 / 324` bespoke coverage is achieved.
 - [ ] Keep every pack's entries unique (zero overlap, zero dead keys) enforced by `src/game/vectormonSprites.test.ts`, with matte styling on all South Park entries and shiny variants verified.
 
 ---
@@ -265,75 +267,50 @@
 
 ---
 
-### 15. Lookbook Shiny Bikini Pass & Female Roster Expansion (Sets 1–9 + Playable Themed Heroes)
-**Status:** `[~]` In Progress (`37 / 37` Lookbook base sprites polished; `25 / 37` shiny-bikini forms done; **Sets 1–8 / 9 complete**) · **Impact:** High · **Effort:** Medium  
-**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesExtra.ts`, `src/game/vectormonSpritesBatch4.ts`, `src/game/vectormonSpritesBatch8.ts`, `src/game/vectormonSpritesBatch10.ts`, `src/game/vectormonSpritesBatch11.ts`, `src/game/vectormonSpritesBatch12.ts`, `src/game/vectormonSpritesBatch13.ts`, `src/game/vectormonSpritesBatch14.ts`, `src/game/vectormonSpritesBatch15.ts`, `src/game/vectormonSpritesBatch16.ts`, `src/game/vectormonSpritesBatch17.ts`, `src/game/vectormonSpritesBatch18.ts`, `src/game/ovaShowcaseData.ts`, `src/game/themedUniverses.ts`
+### 15. Lookbook Shiny Bikini Pass & Female Roster Expansion (Sets 1–19: Bosses + Playable Themed Heroes)
+**Status:** `[~]` In Progress (`43 / 43` Lookbook base sprites polished; `31 / 43` shiny-bikini forms done; **Sets 1–10 / 19 complete** — ALL female boss sets done! `26` playable heroes left in groups of 3) · **Impact:** High · **Effort:** Medium  
+**Files:** `src/game/vectormonSprites.ts`, `src/game/vectormonSpritesExtra.ts`, `src/game/vectormonSpritesBatch4.ts`, `src/game/vectormonSpritesBatch5.ts`, `src/game/vectormonSpritesBatch6.ts`, `src/game/vectormonSpritesBatch8.ts`, `src/game/vectormonSpritesBatch10.ts`–`Batch20.ts`, `src/game/ovaShowcaseData.ts`, `src/game/ovaShowcaseData.test.ts`, `src/game/vectormonSprites.test.ts`, `src/game/themedUniverses.ts`
 - [x] **Rebecca Human-Arms Fix (`cp_boss_rebecca` in `vectormonSpritesExtra.ts`):** Replaced giant cyberware gorilla arms with slender human arms, slim punk wrist cuffs (hot-pink / neon-green), slender hands, and tiny painted nails; synced `ovaShowcaseData.ts` tagline & liner note.
-- [x] **Lookbook Base Sprite Polish (`37 / 37` at Rebecca / Emiru / Ironmouse standard):** *Ironmouse*, *Emiru*, *Zentreya* (cyber pass 2), *Shylily* (Orca Halter Bikini base), *Mori Calliope*, *Gawr Gura*, *Shoe0nHead*, *Filian*, *Rebecca* (`cp_boss_rebecca`, human arms), *Valkyrae*, *Fuslie*, *Dokibird*, **Pokimane**, **Set 1** (*Songbird*, *Rogue Amendiares*, *Kiwi*), **Set 2** (*Shinobu Kocho*, *Quanxi*, *Yachiru Unohana*), **Set 3** (*Ambessa Medarda*, *Black Rose Deceiver / LeBlanc*, *Headmistress Hecate*), **Set 4** (*Carmilla Carmine*, *Rosie*, *Eris / Strife*), **Set 5** (*Misty Olszewski*, *Falling Devil*, *Uraume*), **Set 6** (*Panam Palmer*, *Judy Alvarez*, *Dorio*), **Set 7** (*Makima*, *Reze*, *Jinx*), plus **Set 8** (*Sevika*, *Velvette*, *Lute*).
-- [ ] **Shiny Bikini / Beachwear Pass (existing Lookbook girls' `pal.shiny` forms):** Update every remaining female Lookbook sprite's shiny form to a stylized bikini or matching beachwear outfit (matching Pokimane & Sets 1–4, with distinct back bow/tie views and summer props):
-  - [x] **Pokimane** — Shiny pastel lilac & pearl halter bikini, thigh chain, sunglasses, hibiscus clip, sunset drink.
-  - [x] **Songbird (`cp_boss_songbird`)** — Shiny Black Sapphire sapphire/gold halter bikini & translucent wrap.
-  - [x] **Rogue (`cp_boss_rogue`)** — Shiny 2023 flashback black/gold halter bikini, sunset wrap & cocktail glass.
-  - [x] **Kiwi (`cp_boss_kiwi`)** — Shiny cobalt/magenta halter bikini & jaw mask resting on collar.
-  - [x] **Shinobu Kocho (`kny_boss_shinobu`)** — Shiny wisteria-lilac & teal butterfly halter bikini & sheer wing wrap.
-  - [x] **Quanxi (`csm_boss_quanxi`)** — Shiny ice-cyan & black sporty halter bikini & open resort shirt cape.
-  - [x] **Yachiru Unohana (`bl_boss_unohana`)** — Shiny crimson-and-ivory silk halter bikini, collarbone scar & sheer wrap.
-  - [x] **Ambessa Medarda (`arc_boss_ambessa`)** — Shiny gold & crimson Medarda halter bikini, torque collar & silk wrap.
-  - [x] **Black Rose Deceiver / LeBlanc (`arc_boss_leblanc_echo`)** — Shiny obsidian & rose-gold halter bikini & scarlet smoke wrap.
-  - [x] **Headmistress Hecate (`hd_boss_hecate`)** — Shiny emerald & gold crescent halter bikini, starry shawl & gold-trimmed witch hat.
-  - [x] **Carmilla Carmine (`hh_boss_carmilla`)** — Shiny burgundy-rose & Angelic-silver halter bikini & ribbon wraps.
-  - [x] **Rosie (`hh_boss_rosie`)** — Shiny crimson-rose & pearl ruffled boardwalk halter bikini & rose sun-hat.
-  - [x] **Eris (`hd_boss_eris`)** — Shiny sunset-magenta & gold halter bikini w/ Apple of Discord charm.
-  - [x] **Misty Olszewski (`cp_boss_misty`)** — Shiny mystic amethyst & gold tarot halter bikini & stardust sarong wrap.
-  - [x] **Falling Devil (`csm_boss_falling`)** — Shiny bistro crimson & ivory chef-trimmed halter bikini & ruby apron-wrap sash.
-  - [x] **Uraume (`jjk_boss_uraume`)** — Shiny glacier-cyan & snow-white kimono-wrap halter bikini & frost sarong.
-  - [x] **Panam Palmer (`cp_boss_panam`)** — Shiny Badlands sunset & crimson halter bikini, aviators & translucent amber wrap.
-  - [x] **Judy Alvarez (`cp_boss_judy`)** — Shiny Laguna Bend teal & neon-pink Mox halter bikini & cyan lagoon wrap.
-  - [x] **Dorio (`cp_boss_dorio`)** — Shiny Heatwave plum & gold halter bikini, amber hazard chrome arms & translucent sash.
-  - [x] **Makima (`csm_boss_makima`)** — Shiny Kyoto Resort ivory & black-tie halter bikini, golden shades & crimson silk wrap.
-  - [x] **Reze (`csm_boss_reze_bomb`)** — Shiny poolside human Reze w/ violet bob, emerald eyes, grenade-pin choker & fireworks sarong.
-  - [x] **Jinx (`arc_boss_jinx_boss`)** — Shiny Zaun Boardwalk neon-pink & cyan X-strap halter bikini & holographic wrap sash.
-  - [x] **Sevika (`arc_boss_sevika_boss`)** — Shiny Last Drop Boardwalk burgundy/gold halter bikini, amber sarong, aviators & cyan-gold Neon Jackpot arm livery.
-  - [x] **Velvette (`hh_boss_velvette`)** — Shiny Pentagram Beach Influencer hot-pink & sky-blue halter bikini, pearl bows, magenta sarong & heart shades.
-  - [x] **Lute (`hh_boss_lute`)** — Shiny Heavenly Coastline unmasked silver-bob Lute w/ golden eyes, ivory-sapphire halter bikini & pearl-white angelic sarong.
-  - [~] **Shylily** — Base sprite already wears her Orca Halter Bikini; keep or refine shiny as a distinct pink/gold swimsuit colorway.
-  - [ ] **Ironmouse** (`drawIronmouseUpgraded`, Batch 10)
-  - [ ] **Emiru** (`drawEmiru`, Batch 10)
-  - [ ] **Zentreya** (`drawZentreya`, Extra)
-  - [ ] **Mori Calliope** (`drawMoriCalliope`, Batch 4)
-  - [ ] **Gawr Gura** (`drawGawrGura`, Batch 4)
-  - [ ] **Shoe0nHead** (`drawShoe0nHead`, main `vectormonSprites.ts`)
-  - [ ] **Filian** (`drawFilian`, Batch 4)
-  - [ ] **Rebecca** (`drawRebecca`, Extra)
-  - [ ] **Valkyrae** (`drawValkyrae`, Batch 8)
-  - [ ] **Fuslie** (`drawFuslie`, Batch 10)
-  - [ ] **Dokibird** (`drawDokibird`, Batch 10)
-- [x] **Female Roster Sets 1–5 — New Bespoke `68×66` Sprites + Lookbook Onboarding (previously `NO_SPR`):**
-  - [x] **Set 1 · Cyberpunk 2077 / Phantom Liberty (`vectormonSpritesBatch11.ts`):** `cp_boss_songbird` (Song So Mi / Songbird), `cp_boss_rogue` (Rogue Amendiares), `cp_boss_kiwi` (Kiwi)
-  - [x] **Set 2 · Anime Blades & Hunters (`vectormonSpritesBatch12.ts`):** `kny_boss_shinobu` (Shinobu Kocho), `csm_boss_quanxi` (Quanxi), `bl_boss_unohana` (Yachiru Unohana)
-  - [x] **Set 3 · Arcane & Underworld (`vectormonSpritesBatch13.ts`):** `arc_boss_ambessa` (Ambessa Medarda), `arc_boss_leblanc_echo` (Black Rose Deceiver / LeBlanc), `hd_boss_hecate` (Headmistress Hecate)
-  - [x] **Set 4 · Hellish & Mythic (`vectormonSpritesBatch14.ts`):** `hh_boss_carmilla` (Carmilla Carmine), `hh_boss_rosie` (Rosie), `hd_boss_eris` (Eris / Strife)
-  - [x] **Set 5 · Remaining Wildcards (`vectormonSpritesBatch15.ts`):** `cp_boss_misty` (Misty Olszewski), `csm_boss_falling` (Falling Devil), `jjk_boss_uraume` (Uraume) *(optional non-humanoid: `csm_boss_santa`, `hk_boss_widow`)*
-- [ ] **Female Roster Sets 6–9 — Older Sprites Needing Rebecca-Level Upgrade + Shiny Bikini + Lookbook Entry:**
-  - [x] **Set 6 · Night City Crew (`vectormonSpritesBatch16.ts`, routed from Batch 5 & 7):** `cp_boss_panam` (Panam Palmer), `cp_boss_judy` (Judy Alvarez), `cp_boss_dorio` (Dorio — canon burgundy ponytail & plum jacket)
-  - [x] **Set 7 · Anime Icons (`vectormonSpritesBatch17.ts`, routed from Expansion, Batch 6 & main):** `csm_boss_makima` (Makima), `csm_boss_reze_bomb` (Reze), `arc_boss_jinx_boss` (Jinx)
-  - [x] **Set 8 · Heavy Hitters & Hell Crew (`vectormonSpritesBatch18.ts`, routed from Extra & Batch 9):** `arc_boss_sevika_boss` (Sevika), `hh_boss_velvette` (Velvette), `hh_boss_lute` (Lute)
-  - [ ] **Set 9 · Dark Fantasy & Mythic Bosses:** `ds_friede` (Blackflame Sister Friede), `dm_boss_khan_maykr` (Khan Maykr), `hk_boss_mantis_lords` (Sisters of Battle) *(optional: `op_boss_bigmom`, `hk_boss_radiance`, `kny_boss_gyutaro`)*
-- [ ] **Uncatalogued Playable Female Themed Heroes (`src/game/themedUniverses.ts` — 28 entries, 26 unique outside Sets 1–9):** Currently live in Core's themed modes but NOT registered in `BOSS_CATALOG` / `VECTORMON_DEX` (so they need dedicated hero-sprite registration or Lookbook entries if upgraded later):
-  - *The Matrix (2):* `mx_trinity` (Trinity), `mx_niobe` (Captain Niobe)
-  - *Nintendo (1):* `nin_samus` (Samus Aran)
-  - *Cyberpunk 2077 / Edgerunners (3):* `cp_v_female` (V — Female), `cp_lucy` (Lucy Kushinada), `cp_talia` (Talia Young)
-  - *One Piece (2):* `op_nami` (Nami), `op_robin` (Nico Robin)
-  - *Jujutsu Kaisen (2):* `jjk_nobara` (Nobara Kugisaki), `jjk_maki` (Maki Zenin)
-  - *Demon Slayer (1):* `ds_nezuko` (Nezuko Kamado)
-  - *Chainsaw Man (3):* `csm_power` (Power — Blood Fiend), `csm_reze` (Reze — Bomb Girl *boss `csm_boss_reze_bomb` in Set 7*), `csm_asa` (Asa Mitaka / Yoru)
-  - *Hazbin Hotel / Helluva Boss (2):* `hh_charlie` (Charlie Morningstar), `hh_vaggie` (Vaggie)
-  - *Hades I & II (3):* `hd_melinoe` (Melinoë), `hd_megaera` (Megaera), `hd_nemesis` (Nemesis)
-  - *Hollow Knight / Silksong (3):* `hk_hornet` (Hornet — Pharloom), `hk_lace` (Lace), `hk_cloth` (Cloth)
-  - *JoJo's Bizarre Adventure (1):* `jojo_jolyne` (Jolyne Cujoh)
-  - *Bleach: TYBW (1):* `bl_rukia` (Rukia Kuchiki)
-  - *Arcane (4):* `arc_vi` (Vi — Atlas Gauntlets), `arc_jinx` (Jinx *boss `arc_boss_jinx_boss` in Set 7*), `arc_caitlyn` (Caitlyn Kiramman), `arc_mel` (Mel Medarda)
+- [x] **Lookbook Base Sprite Polish (`43 / 43` at Rebecca / Emiru / Ironmouse standard):** *Ironmouse*, *Emiru*, *Zentreya* (cyber pass 2), *Shylily* (Orca Halter Bikini base), *Mori Calliope*, *Gawr Gura*, *Shoe0nHead*, *Filian*, *Rebecca* (`cp_boss_rebecca`, human arms), *Valkyrae*, *Fuslie*, *Dokibird*, **Pokimane**, **Set 1** (*Songbird*, *Rogue Amendiares*, *Kiwi*), **Set 2** (*Shinobu Kocho*, *Quanxi*, *Yachiru Unohana*), **Set 3** (*Ambessa Medarda*, *Black Rose Deceiver / LeBlanc*, *Headmistress Hecate*), **Set 4** (*Carmilla Carmine*, *Rosie*, *Eris / Strife*), **Set 5** (*Misty Olszewski*, *Falling Devil*, *Uraume*), **Set 6** (*Panam Palmer*, *Judy Alvarez*, *Dorio*), **Set 7** (*Makima*, *Reze*, *Jinx*), **Set 8** (*Sevika*, *Velvette*, *Lute*), **Set 9** (*Sister Friede*, *Khan Maykr*, *Sisters of Battle*), plus **Set 10** (*Big Mom*, *The Radiance*, *Daki & Gyutaro*).
+- [ ] **Shiny Bikini / Beachwear Pass — Existing Lookbook Girls (`31 / 43` done; `11` remaining + `1` partial colorway refine in groups of 3):**
+  - [x] **Completed (`31`):** *Pokimane*, *Songbird*, *Rogue*, *Kiwi*, *Shinobu Kocho*, *Quanxi*, *Yachiru Unohana*, *Ambessa Medarda*, *LeBlanc*, *Hecate*, *Carmilla Carmine*, *Rosie*, *Eris*, *Misty Olszewski*, *Falling Devil*, *Uraume*, *Panam Palmer*, *Judy Alvarez*, *Dorio*, *Makima*, *Reze*, *Jinx*, *Sevika*, *Velvette*, *Lute*, *Sister Friede*, *Khan Maykr*, *Sisters of Battle*, *Big Mom*, *The Radiance*, *Daki & Gyutaro*.
+  - [ ] **Shiny Group A (`3`):** **Ironmouse** (`drawIronmouseUpgraded`, Batch 10), **Emiru** (`drawEmiru`, Batch 10), **Zentreya** (`drawZentreya`, Extra)
+  - [ ] **Shiny Group B (`3`):** **Mori Calliope** (`drawMoriCalliope`, Batch 4), **Gawr Gura** (`drawGawrGura`, Batch 4), **Shoe0nHead** (`drawShoe0nHead`, main `vectormonSprites.ts`)
+  - [ ] **Shiny Group C (`3`):** **Filian** (`drawFilian`, Batch 4), **Valkyrae** (`drawValkyrae`, Batch 8), **Fuslie** (`drawFuslie`, Batch 10)
+  - [ ] **Shiny Group D (`2` + `1` partial):** **Dokibird** (`drawDokibird`, Batch 10), **Rebecca** (`drawRebecca`, Extra), **Shylily** *(partial — base already wears Orca Halter Bikini; refine shiny to distinct pink/gold swimsuit colorway)*
+- [x] **Female Boss Sets 1–10 — Bespoke Normal + Shiny Bikini + Lookbook Entry (`30 / 30` done):**
+  - [x] **Set 1 · Cyberpunk 2077 / Phantom Liberty (`vectormonSpritesBatch11.ts`):** `cp_boss_songbird`, `cp_boss_rogue`, `cp_boss_kiwi`
+  - [x] **Set 2 · Anime Blades & Hunters (`vectormonSpritesBatch12.ts`):** `kny_boss_shinobu`, `csm_boss_quanxi`, `bl_boss_unohana`
+  - [x] **Set 3 · Arcane & Underworld (`vectormonSpritesBatch13.ts`):** `arc_boss_ambessa`, `arc_boss_leblanc_echo`, `hd_boss_hecate`
+  - [x] **Set 4 · Hellish & Mythic (`vectormonSpritesBatch14.ts`):** `hh_boss_carmilla`, `hh_boss_rosie`, `hd_boss_eris`
+  - [x] **Set 5 · Remaining Wildcards (`vectormonSpritesBatch15.ts`):** `cp_boss_misty`, `csm_boss_falling`, `jjk_boss_uraume`
+  - [x] **Set 6 · Night City Crew (`vectormonSpritesBatch16.ts`, routed from Batch 5 & 7):** `cp_boss_panam`, `cp_boss_judy`, `cp_boss_dorio`
+  - [x] **Set 7 · Anime Icons (`vectormonSpritesBatch17.ts`, routed from Expansion, Batch 6 & main):** `csm_boss_makima`, `csm_boss_reze_bomb`, `arc_boss_jinx_boss`
+  - [x] **Set 8 · Heavy Hitters & Hell Crew (`vectormonSpritesBatch18.ts`, routed from Extra & Batch 9):** `arc_boss_sevika_boss`, `hh_boss_velvette`, `hh_boss_lute`
+  - [x] **Set 9 · Dark Fantasy & Mythic Bosses (`vectormonSpritesBatch19.ts`, routed from Batch 4 & 6):** `ds_friede` (Blackflame Sister Friede), `dm_boss_khan_maykr` (Khan Maykr), `hk_boss_mantis_lords` (Sisters of Battle)
+  - [x] **Set 10 · Optional Boss Wildcards (`vectormonSpritesBatch20.ts`, routed from Batch 5, Expansion & Batch 6):** `op_boss_bigmom` (Big Mom / Linlin), `hk_boss_radiance` (The Radiance), `kny_boss_gyutaro` (Daki & Gyutaro) *(optional non-humanoid: `csm_boss_santa`, `hk_boss_widow`)*
+- [ ] **Playable Female Themed Heroes — Groups of 3 (`26` unique heroes needing NEW bespoke normal + shiny bikini sprites + Lookbook entry):**
+  > **Wiring note:** All 26 live in `src/game/themedUniverses.ts` and are NOT in `BOSS_CATALOG` or `VECTORMON_DEX`. When starting Set 11, store their sprites in a dedicated hero-sprite registry (e.g. `src/game/vectormonHeroSprites.ts`) and allow `'hero'` source entries in `ovaShowcaseData.ts` / `ovaShowcaseData.test.ts` so `vectormonSprites.test.ts` keeps its strict `no dead keys` invariant across the `324` bosses.
+  - [ ] **Set 11 · Cyberpunk Heroines (`3`):** `cp_lucy` (Lucy Kushinada), `cp_v_female` (V — Female), `cp_talia` (Talia Young)
+  - [ ] **Set 12 · Arcane Piltover & Zaun (`3`):** `arc_vi` (Vi — Atlas Gauntlets), `arc_caitlyn` (Caitlyn Kiramman), `arc_mel` (Mel Medarda)
+  - [ ] **Set 13 · Underworld Goddesses — Hades (`3`):** `hd_melinoe` (Melinoë), `hd_megaera` (Megaera), `hd_nemesis` (Nemesis)
+  - [ ] **Set 14 · Pharloom Blades — Hollow Knight (`3`):** `hk_hornet` (Hornet — Pharloom), `hk_lace` (Lace), `hk_cloth` (Cloth)
+  - [ ] **Set 15 · Shonen Favorites — JJK & Demon Slayer (`3`):** `jjk_nobara` (Nobara Kugisaki), `jjk_maki` (Maki Zenin), `ds_nezuko` (Nezuko Kamado)
+  - [ ] **Set 16 · Grand Line & Soul Society (`3`):** `op_nami` (Nami), `op_robin` (Nico Robin), `bl_rukia` (Rukia Kuchiki)
+  - [ ] **Set 17 · Devil Hunters & Hazbin (`3`):** `csm_power` (Power — Blood Fiend), `csm_asa` (Asa Mitaka / Yoru), `hh_charlie` (Charlie Morningstar)
+  - [ ] **Set 18 · Hell, Zion & Bounty Hunter (`3`):** `hh_vaggie` (Vaggie), `mx_trinity` (Trinity), `nin_samus` (Samus Aran)
+  - [ ] **Set 19 · Stand User & Zion Captain (`2` unique):** `jojo_jolyne` (Jolyne Cujoh), `mx_niobe` (Captain Niobe) *(optional 3rd slot: playable hero alternates `csm_reze` / `arc_jinx` whose boss versions are already in Set 7, or `hk_boss_widow` / `csm_boss_santa`)*
   - *(Excluded unless requested: South Park matte parody/civic bosses `mayor_mcdaniels_boss`, `jennifer_lopez_boss`, `paris_hilton_boss`, `snooki_boss`, `sheila_broflovski_boss`.)*
+
+---
+
+### 16. Player Experience, Menu Audio & Lounge Engagement
+- `[x]` **Menu UI Sound Kit (`uiBus`):** Synthesized, low-fatigue UI SFX (`focus`, `confirm`, `back`, `tab`, `toggle_on`, `toggle_off`, `page`) routed through `uiBus` with per-sound micro-cooldowns so rapid keyboard/gamepad scrubbing stays pleasant. Wired across `SwitchHomeMenu`, `ModeGalleryModal`, `CustomizeModal` (including every `CustomizeToggleRow` via context), and `MusicJukeboxModal` (matching Boss Gallery's tactile feel and gamepad `ui_tick` rumble).
+- `[x]` **Compact Home & Customize "Now Playing" Bar:** Reusable `NowPlayingBar` placed in the `SwitchHomeMenu` top header center slot and `CustomizeModal` header with track title, prev/next skip, persisted shuffle toggle (`musicShuffle` + `skipRandomCatalogTrack`), click-to-open Jukebox, and a 5-bar live equalizer driven by `audio.getAudioTelemetry()` (calm/static when muted, Reduced Flashing, or South Park matte).
+- `[ ]` **Jukebox Upgrade (Favorites, Shuffle & Bank Lock):** Heart/favorite tracks persisted locally, Shuffle All / Shuffle Bank controls, clear *Auto Mode OST* vs. *Locked to Bank* status indicator, and seamless listening while browsing modes.
+- `[ ]` **Debounced Mode-Focus Soundtrack Previews:** Lingering on a Quick Launch or All Modes card gently previews that mode's signature music bank when `Auto Mode OST` is active (respecting any player-locked Jukebox bank).
+- `[ ]` **Idle Attract / Splash Lounge Mode:** Optional inactivity timer on Home that smoothly cycles the `38` replayable splash scenes or CPU Demo Mode with live music and one-press return, plus calm/victory music mood easing between rounds and subtle input-device legend parity (keyboard vs. gamepad).
+- `[ ]` **Customize Backdrop Polish:** Keep a soft peek of the focused mode's hero art, accent tint, or subtle audio-reactive glow behind `CustomizeModal` so setup feels staged inside that mode.
 
 ---
 

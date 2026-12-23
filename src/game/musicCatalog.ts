@@ -145,6 +145,24 @@ export function stepBankCatalog(
   return list[nextIdx];
 }
 
+export function pickRandomCatalogTrack(
+  currentTheme: MusicThemeId,
+  currentTrackIndex: number,
+  cycleAll: boolean,
+): MusicCatalogEntry {
+  const pool = cycleAll ? ALL_MUSIC_CATALOG : getBankTrackEntries(currentTheme);
+  if (pool.length === 0) return ALL_MUSIC_CATALOG[0];
+  if (pool.length === 1) return pool[0];
+  const curIdx = pool.findIndex(
+    (entry) => entry.theme === currentTheme && entry.trackIndex === Math.floor(currentTrackIndex),
+  );
+  let nextIdx = Math.floor(Math.random() * pool.length);
+  if (nextIdx === curIdx) {
+    nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+  }
+  return pool[nextIdx];
+}
+
 export function isValidMusicPreference(value: string): value is MusicThemeId | 'all' {
   if (value === 'all') return true;
   return value in MUSIC_BANK_META_BY_ID;

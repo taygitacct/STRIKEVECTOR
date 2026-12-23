@@ -6,6 +6,7 @@
  */
 import type { BespokeSpriteDrawer, ExtraSpritePalette } from './vectormonSpritesExtra';
 import { drawMakimaUpgraded } from './vectormonSpritesBatch17';
+import { drawRadianceUpgraded } from './vectormonSpritesBatch20';
 
 function r(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
   ctx.fillStyle = color;
@@ -511,7 +512,7 @@ export const BESPOKE_SPRITES_EXPANSION: Record<string, BespokeSpriteDrawer> = {
   ps_boss_zeus: drawZeus,
   ps_boss_gascoigne: drawGascoigne,
   // Hollow Knight (2)
-  hk_boss_radiance: drawRadiance,
+  hk_boss_radiance: drawRadianceUpgraded,
   hk_boss_grimm: drawGrimm,
   // Hades (1)
   hd_boss_chronos: drawChronos,

@@ -53,6 +53,7 @@ import {
 } from './inputBuffer';
 import {
   ALL_MUSIC_CATALOG,
+  pickRandomCatalogTrack,
   stepBankCatalog,
   stepGlobalCatalog,
 } from './musicCatalog';
@@ -1045,6 +1046,27 @@ export class StickFighterEngine {
     const target = cycleAll
       ? stepGlobalCatalog(curTheme, curIdx, delta)
       : stepBankCatalog(curTheme, curIdx, delta);
+    this.menuJukeboxActive = this.gameState === 'TITLE_MENU';
+    this.musicTrackIndex = target.trackIndex;
+    this.lastRunOptions.musicTrackIndex = target.trackIndex;
+    let title: string;
+    if (target.theme === 'arcade') {
+      title = this.audio.playArcadeTrackAtIndex(target.trackIndex);
+    } else {
+      this.audio.setMusicTheme(target.theme, 1, target.trackIndex, false);
+      title = this.audio.getCurrentTrackTitle();
+    }
+    this.pushHudSnapshot();
+    return title;
+  }
+
+  public skipRandomCatalogTrack(cycleAll: boolean): string {
+    this.audio.unlockMenuMusic();
+    this.audio.setBossThemeOverride(null);
+    this.audio.setVectormonTownScope(null);
+    const curTheme = this.audio.getMusicTheme();
+    const curIdx = this.audio.getMusicTrackIndex();
+    const target = pickRandomCatalogTrack(curTheme, curIdx, cycleAll);
     this.menuJukeboxActive = this.gameState === 'TITLE_MENU';
     this.musicTrackIndex = target.trackIndex;
     this.lastRunOptions.musicTrackIndex = target.trackIndex;

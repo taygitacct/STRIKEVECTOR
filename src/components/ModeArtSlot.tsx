@@ -92,19 +92,30 @@ export function ModeArtSlot({
   className = '',
   showSlotHint = true,
 }: ModeArtSlotProps) {
-  const src = variant === 'hero' ? mode.heroPath : mode.portraitPath;
-  const [failed, setFailed] = useState(() => failedModeArtUrls.has(src));
+  const [heroFailed, setHeroFailed] = useState(() => failedModeArtUrls.has(mode.heroPath));
+  const [portraitFailed, setPortraitFailed] = useState(() => failedModeArtUrls.has(mode.portraitPath));
 
   useEffect(() => {
-    setFailed(failedModeArtUrls.has(src));
-  }, [src]);
+    setHeroFailed(failedModeArtUrls.has(mode.heroPath));
+    setPortraitFailed(failedModeArtUrls.has(mode.portraitPath));
+  }, [mode.heroPath, mode.portraitPath]);
+
+  const isHero = variant === 'hero';
+  const src = isHero
+    ? (!heroFailed ? mode.heroPath : mode.portraitPath)
+    : mode.portraitPath;
+  const failed = isHero ? (heroFailed && portraitFailed) : portraitFailed;
 
   const handleImgError = () => {
     failedModeArtUrls.add(src);
-    setFailed(true);
+    if (isHero && !heroFailed) {
+      setHeroFailed(true);
+    } else {
+      setPortraitFailed(true);
+    }
   };
 
-  if (variant === 'hero') {
+  if (isHero) {
     return (
       <div
         className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
@@ -112,7 +123,7 @@ export function ModeArtSlot({
       >
         {!failed && (
           <img
-            key={mode.id}
+            key={`${mode.id}-${src}`}
             src={src}
             alt=""
             referrerPolicy="no-referrer"
