@@ -146,7 +146,7 @@ The **"Story" playthrough progresses strictly in anime broadcast release order**
 * **`docs/GLB-3D-MODEL-SPEC.md` Drop-In Pipeline** — Relative `./assets/models/gundam/<part_id>.glb` `HEAD` probe + `GLTFLoader` auto-swap with **zero-404 graceful fallback** to procedural 3D kitbash geometry.
 * **`src/rendering/graphicsQuality.ts`** — Reuse `classic / high / ultra` profiles to scale bloom, shadow quality, starfield density, and pixel ratio.
 * **Accessibility & Audio Hooks** — Honor `reducedFlashing` (soften beam flashes, disable cockpit strobes/shakes) and route all beam/saber/thruster/alarm SFX through `resolveScaledSfxGain` (`src/game/audioDynamic.ts`), plus unmount cleanup (`setBossThemeOverride(null)`, `setAudioStemState('calm')`).
-* **Planned UX Chrome (`docs/TODO.md` §10)** — Slot directly into `ModeShellHeader`, `ModePauseOverlay`, `useGameClockControl`, and the `4.5–7.5s` **Mode Drop-In Intro Splash** (orbital carrier launch catapult sequence!).
+* **Planned UX Chrome (`docs/completed/done.md` §12, archived from `TODO.md` §10)** — Slot directly into `ModeShellHeader`, `ModePauseOverlay`, `useGameClockControl`, and the `4.5–7.5s` **Mode Drop-In Intro Splash** (orbital carrier launch catapult sequence!).
 
 ### 7.2 High-FPS Browser RTS + FPS Engineering Blueprint
 To run **150–300+ active MS/ships/projectiles** smoothly at 60 FPS in WebGL2 (web, itch.io, Electron):
@@ -229,4 +229,4 @@ src/components/
 * RTS/FPS Hybrids: *Natural Selection 2*, *Executive Assault 2*, *Battlezone (1998/Redux)*, *Silica*, *StarCraft II* Terran macro cadence.
 * Gundam Mechanics & Meta: *Gundam Breaker 4* (modular parts, Synthesis, EX/OP Mastery), *SD Gundam G Generation Cross Rays* (Warship vs. Raid groups, Bridge Crew stats, GET Gauge, Group Dispatch), *Gundam Battle Operation 2* (inertia, stagger, parts break, pilot eject), *Senjou no Kizuna* (P.O.D. panoramic cockpit), *Gihren's Greed* (OYW macro scale), *Gundam Side Story 0079: Rise from the Ashes*, *Extreme Vs.*, *MS Saga*, *Armored Core VI*.
 * WebGL2 / Three.js Architecture: `InstancedMesh` batching + vertex-shader animation, spatial hash grids, flow-field pathfinding, dual-camera `renderer.autoClear = false` + `clearDepth()` cockpit rendering, zero-GC pooled math.
-* Internal STRIKEVECTOR Refs: `docs/GLB-3D-MODEL-SPEC.md`, `src/rendering/graphicsQuality.ts`, `src/game/audioDynamic.ts`, `docs/TODO.md` §10.
+* Internal STRIKEVECTOR Refs: `docs/GLB-3D-MODEL-SPEC.md`, `src/rendering/graphicsQuality.ts`, `src/game/audioDynamic.ts`, `docs/completed/done.md` §12 *(archived `TODO.md` §10)*.

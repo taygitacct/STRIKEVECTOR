@@ -86,6 +86,9 @@ const DEFAULT_RECORDS: LocalRecords = {
   musicPreference: 'arcade',
   musicTrackIndex: 0,
   musicShuffle: false,
+  musicBankLocked: false,
+  musicFavoritesLocked: false,
+  musicFavoriteIds: [],
   idleLoungeMinutes: 0,
   idleLoungeTarget: 'splash',
   p1Color: 'cyan',
@@ -138,6 +141,17 @@ function sanitizeLocalRecords(payload: unknown): LocalRecords {
         ? parsed.musicPreference
         : DEFAULT_RECORDS.musicPreference,
     musicShuffle: Boolean(parsed.musicShuffle),
+    musicBankLocked: Boolean(parsed.musicBankLocked),
+    musicFavoritesLocked: Boolean(parsed.musicFavoritesLocked),
+    musicFavoriteIds: Array.isArray(parsed.musicFavoriteIds)
+      ? Array.from(
+          new Set(
+            parsed.musicFavoriteIds
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              .slice(0, 500),
+          ),
+        )
+      : [],
     idleLoungeMinutes:
       parsed.idleLoungeMinutes === 1 ||
       parsed.idleLoungeMinutes === 2 ||
@@ -456,6 +470,35 @@ export function setMusicTrackIndexPreference(trackIndex: number): LocalRecords {
 export function setMusicShufflePreference(enabled: boolean): LocalRecords {
   const records = loadRecords();
   records.musicShuffle = Boolean(enabled);
+  saveRecords(records);
+  return records;
+}
+
+export function setMusicBankLockedPreference(
+  locked: boolean,
+  favoritesLocked = false,
+): LocalRecords {
+  const records = loadRecords();
+  records.musicBankLocked = Boolean(locked);
+  records.musicFavoritesLocked = Boolean(locked && favoritesLocked);
+  saveRecords(records);
+  return records;
+}
+
+export function toggleMusicFavorite(trackId: string): LocalRecords {
+  const records = loadRecords();
+  const cleanId = trackId.trim();
+  if (!cleanId) return records;
+  const current = Array.isArray(records.musicFavoriteIds) ? records.musicFavoriteIds : [];
+  if (current.includes(cleanId)) {
+    records.musicFavoriteIds = current.filter((id) => id !== cleanId);
+    if (records.musicFavoriteIds.length === 0 && records.musicFavoritesLocked) {
+      records.musicFavoritesLocked = false;
+      records.musicBankLocked = false;
+    }
+  } else {
+    records.musicFavoriteIds = [cleanId, ...current].slice(0, 500);
+  }
   saveRecords(records);
   return records;
 }

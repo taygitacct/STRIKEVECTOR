@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Shuffle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, Shuffle } from 'lucide-react';
 import type { AudioTelemetry, UiSoundId } from '../game/audio';
 
 interface NowPlayingBarProps {
   trackTitle: string;
   muted: boolean;
   shuffle: boolean;
+  isBankLocked?: boolean;
+  lockedLabel?: string;
   accentHex?: string;
   isReducedFlashing?: boolean;
   isSouthParkActive?: boolean;
@@ -29,6 +31,8 @@ export function NowPlayingBar({
   trackTitle,
   muted,
   shuffle,
+  isBankLocked = false,
+  lockedLabel,
   accentHex = '#38bdf8',
   isReducedFlashing = false,
   isSouthParkActive = false,
@@ -117,8 +121,12 @@ export function NowPlayingBar({
           onUiSound?.('confirm');
           onOpenJukebox();
         }}
-        title={`Now Playing: ${trackTitle} — Open Music Jukebox`}
-        aria-label={`Now Playing ${trackTitle}. Open Music Jukebox`}
+        title={
+          isBankLocked
+            ? `Now Playing (Locked: ${lockedLabel ?? 'Bank'}): ${trackTitle} — Open Music Jukebox`
+            : `Now Playing: ${trackTitle} — Open Music Jukebox`
+        }
+        aria-label={`Now Playing ${trackTitle}${isBankLocked ? ` (locked to ${lockedLabel ?? 'bank'})` : ''}. Open Music Jukebox`}
         className="group flex min-w-0 flex-1 items-center gap-2.5 py-1 pr-1.5 text-left cursor-pointer focus-visible:outline-none"
       >
         <span
@@ -139,6 +147,15 @@ export function NowPlayingBar({
             />
           ))}
         </span>
+
+        {isBankLocked && (
+          <Lock
+            aria-hidden="true"
+            className={`h-3 w-3 shrink-0 ${
+              isSouthParkActive ? 'text-slate-300' : 'text-purple-300'
+            }`}
+          />
+        )}
 
         <span
           className={`min-w-0 truncate text-xs font-semibold leading-none transition-colors group-hover:text-white ${

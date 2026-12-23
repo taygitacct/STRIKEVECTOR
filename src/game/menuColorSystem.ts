@@ -110,6 +110,53 @@ export function deriveAmbientBaseColor(hex: string): string {
   return hslToHex(h, clamp(s * 0.34, 0.14, 0.3), 0.068);
 }
 
+/**
+ * Produces the Switch-glass dual-tone CSS custom properties (`--sv-hero-*`)
+ * for an in-game mode overlay, collapsing strictly to flat matte `#171f2b`
+ * when South Park matte mode is active.
+ */
+export function getModeGlassVars(
+  accentHex: string,
+  options?: { secondaryHex?: string; baseHex?: string; isMatte?: boolean },
+): Record<string, string> {
+  if (options?.isMatte) {
+    return {
+      '--sv-hero-accent': '#e2e8f0',
+      '--sv-hero-accent-2': '#94a3b8',
+      '--sv-hero-base': '#171f2b',
+    };
+  }
+  return {
+    '--sv-hero-accent': accentHex,
+    '--sv-hero-accent-2': options?.secondaryHex ?? deriveSecondaryAccent(accentHex),
+    '--sv-hero-base': options?.baseHex ?? deriveAmbientBaseColor(accentHex),
+  };
+}
+
+/**
+ * Combines Switch-glass CSS custom properties with matching hairline border
+ * and soft ambient elevation shadow (suppressed cleanly in matte mode).
+ */
+export function buildModeGlassPanelStyle(
+  accentHex: string,
+  options?: { secondaryHex?: string; baseHex?: string; isMatte?: boolean; borderAlpha?: string },
+): Record<string, string> {
+  if (options?.isMatte) {
+    return {
+      ...getModeGlassVars(accentHex, { isMatte: true }),
+      backgroundColor: '#171f2b',
+      borderColor: '#0f172a',
+      boxShadow: '4px 4px 0 rgba(15, 23, 42, 0.5)',
+    };
+  }
+  const alpha = options?.borderAlpha ?? '58';
+  return {
+    ...getModeGlassVars(accentHex, options),
+    borderColor: `${accentHex}${alpha}`,
+    boxShadow: `0 26px 64px -20px rgba(0, 0, 0, 0.92), 0 0 42px -22px ${accentHex}66`,
+  };
+}
+
 function makeHeaderWash(hex: string): { backgroundImage: string } {
   return {
     backgroundImage: `linear-gradient(96deg, ${hex}20 0%, ${hex}0a 28%, rgba(13, 16, 23, 0) 64%)`,

@@ -40,6 +40,10 @@ import {
   resolveModeEscapeAction,
   runScaledSubsteps,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const BP_ACCENT_HEX = '#fb7185';
+const BP_SECONDARY_HEX = '#f97316';
 import {
   BOSS_PLAY_BUFFER_SEC,
   createBossPlayBufferedQueue,
@@ -812,7 +816,8 @@ export function BossPlayShell({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-30 flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden"
+      style={getModeGlassVars(BP_ACCENT_HEX, { secondaryHex: BP_SECONDARY_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-30 flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden"
     >
       {/* Shared Switch-Glass Top Bar */}
       <ModeShellHeader
@@ -854,7 +859,7 @@ export function BossPlayShell({
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
         helpModeId="boss_play"
-        accentHex="#f97316"
+        accentHex={BP_ACCENT_HEX}
         extraCenterSlot={
           phase !== 'select' ? (
             <div className="flex items-center gap-2 font-mono-num text-[11px] text-slate-300">
@@ -873,7 +878,18 @@ export function BossPlayShell({
       {/* Boss Selection Screen */}
       {phase === 'select' && (
         <div className="flex-1 overflow-y-auto p-5 max-w-5xl w-full mx-auto space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-gradient-to-r from-rose-950/45 via-slate-900/80 to-slate-900/80 p-4">
+          <div
+            style={buildModeGlassPanelStyle(BP_ACCENT_HEX, { secondaryHex: BP_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter rounded-2xl border overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${BP_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
             <div>
               <h2 className="text-lg font-black uppercase tracking-wide text-slate-50">
                 Become the Raid Boss
@@ -882,9 +898,10 @@ export function BossPlayShell({
                 Pick any defeated Vault boss (or the free Vector Overlord prototype) and crush escalating waves of heroes using their real special pattern, theme song, and Phase II Enrage!
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs font-mono text-amber-200 bg-slate-950/70 border border-slate-700 px-3 py-1.5 rounded-lg">
+            <div className="flex items-center gap-2 text-xs font-mono text-amber-200 bg-slate-950/65 border border-slate-700/70 px-3 py-1.5 rounded-xl">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
               <span>{Math.max(0, BOSS_CATALOG.length - unlockedCount)} Vault Bosses Locked</span>
+            </div>
             </div>
           </div>
 
@@ -896,7 +913,7 @@ export function BossPlayShell({
                   key={boss.id}
                   type="button"
                   onClick={() => startRun(boss)}
-                  className="text-left rounded-xl border border-slate-700/85 bg-slate-900/75 hover:border-rose-400/80 hover:bg-slate-800/80 p-4 transition-all cursor-pointer flex flex-col gap-2"
+                  className="sv-surface-glass text-left rounded-2xl border border-slate-700/70 hover:border-rose-400/80 hover:-translate-y-0.5 p-4 transition-all cursor-pointer flex flex-col gap-2 backdrop-blur-md"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 min-w-0">
@@ -979,12 +996,23 @@ export function BossPlayShell({
 
             {/* Game Over Overlay */}
             {phase === 'game_over' && (
-              <div className="absolute inset-0 bg-[#04060d]/78 flex items-center justify-center p-4">
-                <div className="w-full max-w-sm rounded-2xl border border-rose-500/50 bg-[#0c1120]/95 p-6 text-center shadow-2xl">
+              <div className="absolute inset-0 bg-[#04060d]/72 backdrop-blur-sm flex items-center justify-center p-4">
+                <div
+                  style={buildModeGlassPanelStyle(BP_ACCENT_HEX, { secondaryHex: BP_SECONDARY_HEX }) as React.CSSProperties}
+                  className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-sm rounded-2xl border text-center overflow-hidden"
+                >
+                  <div
+                    className="h-0.5 w-full"
+                    style={{
+                      backgroundImage: `linear-gradient(90deg, transparent 0%, ${BP_ACCENT_HEX} 50%, transparent 100%)`,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <div className="p-6">
                   <Crown className="w-8 h-8 text-rose-400 mx-auto mb-2" />
                   <h2 className="text-2xl font-black uppercase text-rose-300">Boss Fallen</h2>
                   <p className="text-xs text-slate-300 mt-1">{activeBoss.name}</p>
-                  <div className="mt-4 grid grid-cols-3 gap-2 text-xs font-mono bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-xs font-mono bg-slate-950/65 border border-slate-700/60 rounded-xl p-3">
                     <div>
                       <div className="text-slate-400 text-[10px]">WAVE</div>
                       <div className="font-bold text-amber-300 text-base">{hud.wave}</div>
@@ -1002,7 +1030,7 @@ export function BossPlayShell({
                     <button
                       type="button"
                       onClick={() => startRun(activeBoss)}
-                      className="h-10 px-5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer"
+                      className="sv-btn-bevel h-10 px-5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Retry
@@ -1013,10 +1041,11 @@ export function BossPlayShell({
                         audioRef.current?.setBossThemeOverride(null);
                         setPhase('select');
                       }}
-                      className="h-10 px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-slate-100 cursor-pointer"
+                      className="sv-btn-bevel h-10 px-4 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-100 cursor-pointer"
                     >
                       Switch Boss
                     </button>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -1085,6 +1114,7 @@ export function BossPlayShell({
       <ModePauseOverlay
         open={phase === 'playing' && paused}
         modeTitle="Be the Boss"
+        accentHex={BP_ACCENT_HEX}
         phaseLabel={`${activeBoss.name} · Wave ${hud.wave}`}
         isRunActive={phase === 'playing'}
         pauseReason={clock.pauseReason}

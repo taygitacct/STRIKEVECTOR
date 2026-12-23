@@ -349,7 +349,12 @@ export function useGamepadMenuController(options: GamepadMenuControllerOptions):
           }
         }
         try {
-          focusedEl.dispatchEvent(new CustomEvent('sv-gamepad-focus', { bubbles: true }));
+          focusedEl.dispatchEvent(
+            new CustomEvent('sv-gamepad-focus', {
+              bubbles: true,
+              detail: { silent },
+            }),
+          );
         } catch {
           // ignore event errors in detached DOMs
         }

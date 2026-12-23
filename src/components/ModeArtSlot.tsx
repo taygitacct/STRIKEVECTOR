@@ -73,7 +73,7 @@ export function ModeGlyph({
 
 interface ModeArtSlotProps {
   mode: ModeCatalogEntry;
-  variant: 'portrait' | 'tile' | 'hero';
+  variant: 'portrait' | 'tile' | 'hero' | 'backdrop';
   /** Disables subtle sheen/glow gradients when South Park matte mode is active. */
   matte?: boolean;
   className?: string;
@@ -101,19 +101,40 @@ export function ModeArtSlot({
   }, [mode.heroPath, mode.portraitPath]);
 
   const isHero = variant === 'hero';
-  const src = isHero
+  const isBackdrop = variant === 'backdrop';
+  const usesHeroArt = isHero || isBackdrop;
+  const src = usesHeroArt
     ? (!heroFailed ? mode.heroPath : mode.portraitPath)
     : mode.portraitPath;
-  const failed = isHero ? (heroFailed && portraitFailed) : portraitFailed;
+  const failed = usesHeroArt ? (heroFailed && portraitFailed) : portraitFailed;
 
   const handleImgError = () => {
     failedModeArtUrls.add(src);
-    if (isHero && !heroFailed) {
+    if (usesHeroArt && !heroFailed) {
       setHeroFailed(true);
     } else {
       setPortraitFailed(true);
     }
   };
+
+  if (isBackdrop) {
+    if (matte || failed) return null;
+    return (
+      <div
+        className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+        aria-hidden="true"
+      >
+        <img
+          key={`backdrop-${mode.id}-${src}`}
+          src={src}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={handleImgError}
+          className="h-full w-full scale-[1.06] object-cover object-center blur-[10px] opacity-[0.28] sm:opacity-[0.34] sv-hero-fade-in"
+        />
+      </div>
+    );
+  }
 
   if (isHero) {
     return (

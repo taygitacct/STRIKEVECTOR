@@ -55,6 +55,8 @@ export interface OvaCreatorProfile {
   emblemLabel: string;
   /** Whether a classic oil-painting bonus plate exists in Boss Gallery. */
   hasClassicOil?: boolean;
+  /** Origin roster ('boss' defaults to BOSS_CATALOG; 'hero' lives in THEMED_UNIVERSES). */
+  source?: 'boss' | 'hero';
 }
 
 export interface OvaCharacterCapabilities {
@@ -737,6 +739,45 @@ export const OVA_CREATOR_GIRLS: readonly OvaCreatorProfile[] = [
     ovaTagline: 'Crimson obi ribbons bound to twin poisoned sickles.',
     linerNote: 'Yoshiwara dual portrait starring Daki foreground with kanzashi hairpins and floating Obi sashes, flanked by Gyutaro and festival matsuri shiny colors.',
     emblemLabel: 'Upper Six',
+  },
+  {
+    id: 'cp_lucy',
+    indexLabel: '44',
+    displayName: 'Lucy Kushinada',
+    category: 'anime',
+    source: 'hero',
+    platformTag: 'Edgerunners S1 · Deep-Dive Netrunner',
+    accentHex: '#f43f5e',
+    secondaryHex: '#93c5fd',
+    ovaTagline: 'Pastel neon ghost spinning red monowire under the moon.',
+    linerNote: 'Night City heroine plate featuring her asymmetric pastel-rainbow bob, cropped white hex jacket, exposed spinal ports, and Moonlit Pastel Holo shiny bikini.',
+    emblemLabel: 'Monowire',
+  },
+  {
+    id: 'cp_v_female',
+    indexLabel: '45',
+    displayName: 'V (Female)',
+    category: 'anime',
+    source: 'hero',
+    platformTag: 'Cyberpunk 2077 · Samurai Merc',
+    accentHex: '#22d3ee',
+    secondaryHex: '#e11d48',
+    ovaTagline: 'Cyan collar lit bright above chrome Mantis Blades.',
+    linerNote: 'Promotional Night City legend in her crimson undercut and weathered Samurai bomber jacket (full back oni crest) paired with her Afterlife Sunset shiny bikini.',
+    emblemLabel: 'Samurai',
+  },
+  {
+    id: 'cp_talia',
+    indexLabel: '46',
+    displayName: 'Talia Yang',
+    category: 'anime',
+    source: 'hero',
+    platformTag: 'Edgerunners S2 · Maelstrom Blade',
+    accentHex: '#ec4899',
+    secondaryHex: '#e11d48',
+    ovaTagline: 'Cat-tail braid whipping past chromed Maelstrom steel.',
+    linerNote: 'Season 2 silhouette pairing her un-replaced natural human eyes and sweeping pink cat-tail braid with her black utility jacket and Chrome Alley Racer shiny bikini.',
+    emblemLabel: 'Ghost Blade',
   },
 ];
 

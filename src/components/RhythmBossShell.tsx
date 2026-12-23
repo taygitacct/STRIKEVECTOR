@@ -31,6 +31,10 @@ import {
   resolveBodyGameState,
   resolveModeEscapeAction,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const RB_ACCENT_HEX = '#e879f9';
+const RB_SECONDARY_HEX = '#a855f7';
 
 interface RhythmBossShellProps {
   initialBossId?: string | null;
@@ -775,7 +779,10 @@ export function RhythmBossShell({
   const progressPct = chart ? Math.min(100, Math.round((elapsedSec / chart.durationSec) * 100)) : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#060913] text-slate-100 select-none">
+    <div
+      style={getModeGlassVars(RB_ACCENT_HEX, { secondaryHex: RB_SECONDARY_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-50 flex flex-col bg-[#060913] text-slate-100 select-none"
+    >
       <ModeShellHeader
         modeTitle="Rhythm Boss Duel"
         phaseLabel={
@@ -810,7 +817,7 @@ export function RhythmBossShell({
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
         helpModeId="rhythm_boss"
-        accentHex="#a855f7"
+        accentHex={RB_ACCENT_HEX}
       />
 
       {phase === 'select' && (
@@ -818,9 +825,20 @@ export function RhythmBossShell({
           data-sv-menu-overlay="true"
           className="flex-1 overflow-y-auto p-5 max-w-5xl mx-auto w-full space-y-5"
         >
-          <div className="sv-surface-card rounded-2xl border border-purple-400/35 bg-gradient-to-br from-slate-900/95 via-slate-900/85 to-purple-950/55 p-5 flex flex-wrap items-center justify-between gap-4">
+          <div
+            style={buildModeGlassPanelStyle(RB_ACCENT_HEX, { secondaryHex: RB_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter rounded-2xl border overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${RB_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="text-[11px] uppercase tracking-widest text-purple-300 font-bold">
+              <div className="text-[11px] uppercase tracking-widest text-fuchsia-300 font-bold">
                 Selected Duel
               </div>
               <div className="text-2xl font-black text-white">
@@ -836,10 +854,10 @@ export function RhythmBossShell({
                   key={diff}
                   type="button"
                   onClick={() => setDifficulty(diff)}
-                  className={`sv-btn-bevel px-3 py-2 rounded-lg text-xs font-bold uppercase cursor-pointer border ${
+                  className={`sv-btn-bevel px-3 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer border ${
                     difficulty === diff
-                      ? 'bg-purple-600 text-white border-purple-300/70'
-                      : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                      ? 'bg-fuchsia-500 text-slate-950 border-fuchsia-300/80'
+                      : 'bg-slate-950/60 text-slate-300 border-slate-700/70 hover:text-white'
                   }`}
                 >
                   {diff}
@@ -848,11 +866,12 @@ export function RhythmBossShell({
               <button
                 type="button"
                 onClick={startDuel}
-                className="sv-btn-bevel inline-flex items-center gap-2 rounded-xl border border-amber-300/60 bg-gradient-to-r from-purple-600 to-pink-600 px-5 py-2.5 text-sm font-black uppercase text-white shadow-lg hover:brightness-110 cursor-pointer"
+                className="sv-btn-bevel inline-flex items-center gap-2 rounded-xl border border-fuchsia-300/70 bg-gradient-to-r from-fuchsia-500 to-purple-600 px-5 py-2.5 text-sm font-black uppercase text-white shadow-lg hover:brightness-110 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Start Duel</span>
               </button>
+            </div>
             </div>
           </div>
 
@@ -862,10 +881,10 @@ export function RhythmBossShell({
                 key={cat}
                 type="button"
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                className={`sv-btn-bevel px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer backdrop-blur-sm ${
                   categoryFilter === cat
-                    ? 'bg-slate-800 text-white border-sky-400/60'
-                    : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                    ? 'bg-fuchsia-500/20 text-fuchsia-100 border-fuchsia-400/70'
+                    : 'bg-slate-950/55 text-slate-400 border-slate-700/60 hover:text-white'
                 }`}
               >
                 {cat}
@@ -883,10 +902,10 @@ export function RhythmBossShell({
                   key={boss.id}
                   type="button"
                   onClick={() => setSelectedBossId(boss.id)}
-                  className={`sv-surface-card text-left rounded-xl border p-4 transition-all cursor-pointer space-y-1.5 ${
+                  className={`sv-surface-glass text-left rounded-2xl border p-4 transition-all cursor-pointer space-y-1.5 backdrop-blur-md hover:-translate-y-0.5 ${
                     active
-                      ? 'border-purple-400 bg-purple-950/35 ring-1 ring-purple-400/50'
-                      : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                      ? 'border-fuchsia-400 ring-1 ring-fuchsia-400/50'
+                      : 'border-slate-700/65 hover:border-fuchsia-400/45'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -993,8 +1012,19 @@ export function RhythmBossShell({
 
       {phase === 'results' && (
         <div className="flex-1 flex items-center justify-center p-6">
-          <div className="sv-surface-card max-w-md w-full rounded-2xl border border-purple-400/40 bg-slate-900/95 p-6 text-center space-y-5 shadow-2xl">
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-purple-300">
+          <div
+            style={buildModeGlassPanelStyle(RB_ACCENT_HEX, { secondaryHex: RB_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter max-w-md w-full rounded-2xl border overflow-hidden text-center"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${RB_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6 space-y-5">
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-fuchsia-300">
               <Trophy className="w-4 h-4 text-amber-300" />
               <span>Duel Complete</span>
             </div>
@@ -1029,7 +1059,7 @@ export function RhythmBossShell({
               <button
                 type="button"
                 onClick={startDuel}
-                className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-xl border border-purple-400/60 bg-purple-600 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                className="sv-btn-bevel inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-300/70 bg-fuchsia-500 hover:bg-fuchsia-400 px-4 py-2 text-xs font-bold text-slate-950 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Retry</span>
@@ -1037,10 +1067,11 @@ export function RhythmBossShell({
               <button
                 type="button"
                 onClick={() => setPhase('select')}
-                className="sv-btn-bevel rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-100 cursor-pointer"
+                className="sv-btn-bevel rounded-xl border border-slate-700 bg-slate-900/85 hover:bg-slate-800 px-4 py-2 text-xs font-bold text-slate-100 cursor-pointer"
               >
                 Pick Track
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -1049,6 +1080,7 @@ export function RhythmBossShell({
       <ModePauseOverlay
         open={paused}
         modeTitle="Rhythm Boss Duel"
+        accentHex={RB_ACCENT_HEX}
         phaseLabel={`${selectedEntry.boss.name} · ${difficulty.toUpperCase()}`}
         isRunActive={phase === 'playing'}
         pauseReason={clock.pauseReason}

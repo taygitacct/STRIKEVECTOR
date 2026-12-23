@@ -163,6 +163,47 @@ export function pickRandomCatalogTrack(
   return pool[nextIdx];
 }
 
+export function getFavoriteTrackEntries(favoriteIds: readonly string[]): MusicCatalogEntry[] {
+  if (favoriteIds.length === 0) return [];
+  const favSet = new Set(favoriteIds);
+  return ALL_MUSIC_CATALOG.filter((entry) => favSet.has(entry.id));
+}
+
+export function stepCatalogPool(
+  pool: readonly MusicCatalogEntry[],
+  currentTheme: MusicThemeId,
+  currentTrackIndex: number,
+  delta: 1 | -1,
+): MusicCatalogEntry {
+  if (pool.length === 0) return stepGlobalCatalog(currentTheme, currentTrackIndex, delta);
+  const safeTrackIdx = Math.floor(currentTrackIndex);
+  const curIdx = pool.findIndex(
+    (entry) => entry.theme === currentTheme && entry.trackIndex === safeTrackIdx,
+  );
+  if (curIdx < 0) {
+    return delta > 0 ? pool[0] : pool[pool.length - 1];
+  }
+  const nextIdx = (curIdx + delta + pool.length) % pool.length;
+  return pool[nextIdx];
+}
+
+export function pickRandomCatalogTrackFromPool(
+  pool: readonly MusicCatalogEntry[],
+  currentTheme: MusicThemeId,
+  currentTrackIndex: number,
+): MusicCatalogEntry {
+  if (pool.length === 0) return pickRandomCatalogTrack(currentTheme, currentTrackIndex, true);
+  if (pool.length === 1) return pool[0];
+  const curIdx = pool.findIndex(
+    (entry) => entry.theme === currentTheme && entry.trackIndex === Math.floor(currentTrackIndex),
+  );
+  let nextIdx = Math.floor(Math.random() * pool.length);
+  if (nextIdx === curIdx) {
+    nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+  }
+  return pool[nextIdx];
+}
+
 export function isValidMusicPreference(value: string): value is MusicThemeId | 'all' {
   if (value === 'all') return true;
   return value in MUSIC_BANK_META_BY_ID;

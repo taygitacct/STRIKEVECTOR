@@ -490,6 +490,9 @@ export interface LocalRecords {
   musicPreference: MusicPreference;
   musicTrackIndex?: number;
   musicShuffle?: boolean;
+  musicBankLocked?: boolean;
+  musicFavoritesLocked?: boolean;
+  musicFavoriteIds?: string[];
   idleLoungeMinutes?: IdleLoungeMinutes;
   idleLoungeTarget?: IdleLoungeTarget;
   p1Color: FighterColorId;

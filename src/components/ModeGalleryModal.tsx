@@ -29,6 +29,7 @@ interface ModeGalleryModalProps {
   preferredPadIndex?: number | null;
   onFocusMode: (mode: ModeCatalogEntry) => void;
   onLaunchMode: (mode: ModeCatalogEntry) => void;
+  onPreviewMode?: (mode: ModeCatalogEntry) => void;
   onUiSound?: (kind: UiSoundId) => void;
   onClose: () => void;
 }
@@ -76,6 +77,7 @@ export function ModeGalleryModal({
   preferredPadIndex = null,
   onFocusMode,
   onLaunchMode,
+  onPreviewMode,
   onUiSound,
   onClose,
 }: ModeGalleryModalProps) {
@@ -156,6 +158,14 @@ export function ModeGalleryModal({
     }
   }, [filteredModes.length, cursorIndex]);
 
+  // Preview the focused mode's soundtrack softly as the player lingers on a card.
+  useEffect(() => {
+    if (!open || !onPreviewMode) return;
+    const mode = filteredModes[cursorIndex];
+    if (!mode) return;
+    onPreviewMode(mode);
+  }, [open, cursorIndex, filteredModes, onPreviewMode]);
+
   // Ensure the active keyboard/gamepad card stays scrolled in view after turns.
   useEffect(() => {
     if (!open || navMode === 'none') return;
@@ -179,13 +189,14 @@ export function ModeGalleryModal({
       );
       setNavMode(source);
       setCursorIndex(next.index);
-      if (next.page !== page) {
+      const changedPage = next.page !== page;
+      if (changedPage) {
         const slideDir: 'next' | 'prev' = dir === 'left' || dir === 'up' ? 'prev' : 'next';
         setPage(next.page);
         setPageAnim((prev) => ({ dir: slideDir, key: prev.key + 1 }));
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-      }
-      if (next.index !== cursorIndex) {
+        onUiSound?.('page');
+      } else if (next.index !== cursorIndex) {
         onUiSound?.('focus');
       }
       if (source === 'pad' && padIndex !== null) {

@@ -36,6 +36,10 @@ import {
   resolveModeEscapeAction,
   runScaledSubsteps,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const CS_ACCENT_HEX = '#22d3ee';
+const CS_SECONDARY_HEX = '#0ea5e9';
 
 interface CoreSiegeShellProps {
   audio: AudioEngine | null;
@@ -1227,7 +1231,10 @@ export function CoreSiegeShell({
   }, [demoMode, onExitToMenu, pushHud, selectTurretKind, startWave, tryInteractPad, tryOvercharge]);
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[#07090f] text-slate-100 select-none overflow-hidden font-sans">
+    <div
+      style={getModeGlassVars(CS_ACCENT_HEX, { secondaryHex: CS_SECONDARY_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-40 flex flex-col bg-[#07090f] text-slate-100 select-none overflow-hidden font-sans"
+    >
       <ModeShellHeader
         modeTitle="Core Siege"
         phaseLabel={
@@ -1263,7 +1270,7 @@ export function CoreSiegeShell({
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
         helpModeId="core_siege"
-        accentHex="#38bdf8"
+        accentHex={CS_ACCENT_HEX}
         extraCenterSlot={
           hud.phase === 'playing' ? (
             <div className="flex items-center gap-2 font-mono-num tabular-nums text-[11px] text-slate-300">
@@ -1333,9 +1340,20 @@ export function CoreSiegeShell({
       {hud.phase === 'lobby' && (
         <div
           data-sv-menu-overlay="true"
-          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/80"
+          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/74 backdrop-blur-sm"
         >
-          <div className="w-full max-w-xl bg-slate-950 border border-cyan-500/50 rounded-xl p-6 shadow-2xl">
+          <div
+            style={buildModeGlassPanelStyle(CS_ACCENT_HEX, { secondaryHex: CS_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-xl rounded-2xl border overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${CS_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6">
             <div className="flex items-center gap-2 text-xs font-black tracking-widest text-cyan-300 uppercase mb-1">
               <Flame className="w-4 h-4" />
               Survivors × Tower Defense Hybrid
@@ -1347,15 +1365,15 @@ export function CoreSiegeShell({
               Tesla, Nova Mortar, and Stasis Pylon turrets.
             </p>
             <div className="grid grid-cols-3 gap-2.5 my-5 font-mono-num">
-              <div className="p-3 rounded bg-slate-900 border border-slate-800">
+              <div className="p-3 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Best Wave</div>
                 <div className="text-xl font-black text-cyan-300">{hud.records.bestWave}</div>
               </div>
-              <div className="p-3 rounded bg-slate-900 border border-slate-800">
+              <div className="p-3 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Best Kills</div>
                 <div className="text-xl font-black text-rose-300">{hud.records.bestKills}</div>
               </div>
-              <div className="p-3 rounded bg-slate-900 border border-slate-800">
+              <div className="p-3 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Best Score</div>
                 <div className="text-xl font-black text-amber-300">{hud.records.bestScore}</div>
               </div>
@@ -1363,11 +1381,12 @@ export function CoreSiegeShell({
             <button
               type="button"
               onClick={startRun}
-              className="w-full h-12 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer"
+              className="sv-btn-bevel w-full h-12 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               Deploy & Defend Core
             </button>
+            </div>
           </div>
         </div>
       )}
@@ -1376,21 +1395,32 @@ export function CoreSiegeShell({
       {hud.phase === 'gameover' && (
         <div
           data-sv-menu-overlay="true"
-          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/85"
+          className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#07090f]/78 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md bg-slate-950 border border-rose-500/60 rounded-xl p-6 text-center shadow-2xl">
+          <div
+            style={buildModeGlassPanelStyle('#fb7185', { secondaryHex: CS_ACCENT_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md rounded-2xl border text-center overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: 'linear-gradient(90deg, transparent 0%, #fb7185 50%, transparent 100%)',
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6">
             <div className="text-xs font-black tracking-widest text-rose-400 uppercase">Core Breached</div>
             <h2 className="font-display text-3xl font-black text-white mt-1">SIEGE ENDED</h2>
             <div className="grid grid-cols-3 gap-2 my-5 font-mono-num">
-              <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
+              <div className="p-2.5 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Wave</div>
                 <div className="text-lg font-black text-cyan-300">{hud.wave}</div>
               </div>
-              <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
+              <div className="p-2.5 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Kills</div>
                 <div className="text-lg font-black text-rose-300">{hud.kills}</div>
               </div>
-              <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
+              <div className="p-2.5 rounded-xl bg-slate-950/65 border border-slate-700/60">
                 <div className="text-[10px] text-slate-400 uppercase font-sans">Score</div>
                 <div className="text-lg font-black text-amber-300">{hud.score}</div>
               </div>
@@ -1399,7 +1429,7 @@ export function CoreSiegeShell({
               <button
                 type="button"
                 onClick={startRun}
-                className="flex-1 h-11 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer"
+                className="sv-btn-bevel flex-1 h-11 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 Retry
@@ -1407,10 +1437,11 @@ export function CoreSiegeShell({
               <button
                 type="button"
                 onClick={onExitToMenu}
-                className="h-11 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sm font-bold text-slate-200 cursor-pointer"
+                className="sv-btn-bevel h-11 px-4 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-sm font-bold text-slate-200 cursor-pointer"
               >
                 Menu
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -1420,6 +1451,7 @@ export function CoreSiegeShell({
       <ModePauseOverlay
         open={hud.phase === 'playing' && paused}
         modeTitle="Core Siege"
+        accentHex={CS_ACCENT_HEX}
         phaseLabel={`Wave ${hud.wave} · ${hud.waveTheme}`}
         isRunActive={hud.phase === 'playing'}
         pauseReason={clock.pauseReason}

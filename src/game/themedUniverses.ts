@@ -238,7 +238,7 @@ export const NON_STANDARD_MODE_OPTIONS: {
     label: 'Cyberpunk 2077 · Edgerunners',
     badge: 'Night City · S1 & S2 Cast',
     accentHex: '#facc15',
-    tagline: 'V (M/F), David Martinez, Lucy, Roman Carax, Talia Young vs Night City',
+    tagline: 'V (M/F), David Martinez, Lucy, Roman Carax, Talia Yang vs Night City',
   },
   {
     id: 'one_piece',
@@ -3769,7 +3769,7 @@ export const THEMED_UNIVERSES: Record<ThemedUniverseId, ThemedUniverseDef> = {
       kickerLabel: 'NIGHT CITY // EDGERUNNERS S1 & S2',
       titleText: 'CYBERPUNK 2077 · NIGHT CITY OVERDRIVE',
       description:
-        'Pick V (Male/Female), David Martinez, Lucy, Roman Carax, or Talia Young against Night City fixers, Cyberpsychos, Arasaka & Edgerunners legends.',
+        'Pick V (Male/Female), David Martinez, Lucy, Roman Carax, or Talia Yang against Night City fixers, Cyberpsychos, Arasaka & Edgerunners legends.',
       heroSectionTitle: 'Choose Your Edgerunner / Merc',
       surgeLabel: 'SANDEVISTAN OVERCLOCK',
       surgeShoutouts: [
@@ -3953,7 +3953,7 @@ export const THEMED_UNIVERSES: Record<ThemedUniverseId, ThemedUniverseDef> = {
       }),
       cHero({
         id: 'cp_talia',
-        name: 'Talia Young',
+        name: 'Talia Yang',
         seriesTag: 'Edgerunners S2 · Ghost Blade',
         silhouette: 'heroic_fighter',
         primaryColor: 0xa855f7,

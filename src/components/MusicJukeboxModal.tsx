@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Film,
+  Heart,
+  Lock,
   Music,
   Play,
   Search,
   Shuffle,
+  Unlock,
   Volume2,
   VolumeX,
   X,
@@ -14,6 +18,7 @@ import {
 import {
   ALL_MUSIC_CATALOG,
   MUSIC_BANK_META,
+  getFavoriteTrackEntries,
   type MusicCatalogEntry,
 } from '../game/musicCatalog';
 import type { MusicThemeId } from '../game/musicTracks';
@@ -26,15 +31,24 @@ import {
 import type { MusicPreference } from '../game/types';
 import type { UiSoundId } from '../game/audio';
 
+type JukeboxFilter = MusicPreference | 'favorites';
+
 interface MusicJukeboxModalProps {
   open: boolean;
   muted: boolean;
   selectedBank: MusicPreference;
+  isBankLocked: boolean;
+  isFavoritesLocked: boolean;
+  favoriteIds: string[];
+  shuffle: boolean;
   activeTheme: MusicThemeId;
   activeTrackIndex: number;
   nowPlayingTitle: string;
-  onSelectTrack: (entry: MusicCatalogEntry, lockToBank: MusicPreference) => void;
-  onSelectBankPreference: (pref: MusicPreference) => void;
+  onSelectTrack: (entry: MusicCatalogEntry, lockScope: JukeboxFilter) => void;
+  onLockScope: (scope: JukeboxFilter) => void;
+  onShuffleScope: (scope: JukeboxFilter) => void;
+  onToggleShuffle: () => void;
+  onToggleFavorite: (trackId: string) => void;
   onStepTrack: (delta: 1 | -1) => void;
   onToggleMute: () => void;
   onResetAutoMode: () => void;
@@ -50,11 +64,18 @@ export function MusicJukeboxModal({
   open,
   muted,
   selectedBank,
+  isBankLocked,
+  isFavoritesLocked,
+  favoriteIds,
+  shuffle,
   activeTheme,
   activeTrackIndex,
   nowPlayingTitle,
   onSelectTrack,
-  onSelectBankPreference,
+  onLockScope,
+  onShuffleScope,
+  onToggleShuffle,
+  onToggleFavorite,
   onStepTrack,
   onToggleMute,
   onResetAutoMode,
@@ -64,7 +85,7 @@ export function MusicJukeboxModal({
   onClose,
 }: MusicJukeboxModalProps) {
   const [activeTab, setActiveTab] = useState<'soundtracks' | 'splash'>(initialTab);
-  const [filterBank, setFilterBank] = useState<MusicPreference>('all');
+  const [filterBank, setFilterBank] = useState<JukeboxFilter>('all');
   const [query, setQuery] = useState('');
   const [sceneFilter, setSceneFilter] = useState<'all' | '2d' | 'hd3d'>('all');
   const [sceneQuery, setSceneQuery] = useState('');
@@ -72,11 +93,11 @@ export function MusicJukeboxModal({
 
   useEffect(() => {
     if (open && !prevOpenRef.current) {
-      setFilterBank(selectedBank);
+      setFilterBank(isFavoritesLocked ? 'favorites' : isBankLocked ? selectedBank : 'all');
       setActiveTab(initialTab);
     }
     prevOpenRef.current = open;
-  }, [open, selectedBank, initialTab]);
+  }, [open, selectedBank, isBankLocked, isFavoritesLocked, initialTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,10 +112,16 @@ export function MusicJukeboxModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose, onUiSound]);
 
+  const favoriteIdSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const favoriteTracks = useMemo(() => getFavoriteTrackEntries(favoriteIds), [favoriteIds]);
+
   const filteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ALL_MUSIC_CATALOG.filter((entry) => {
-      if (filterBank !== 'all' && entry.theme !== filterBank) return false;
+    const source = filterBank === 'favorites' ? favoriteTracks : ALL_MUSIC_CATALOG;
+    return source.filter((entry) => {
+      if (filterBank !== 'all' && filterBank !== 'favorites' && entry.theme !== filterBank) {
+        return false;
+      }
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
@@ -102,7 +129,7 @@ export function MusicJukeboxModal({
         entry.theme.toLowerCase().includes(q)
       );
     });
-  }, [filterBank, query]);
+  }, [filterBank, favoriteTracks, query]);
 
   const filteredScenes = useMemo(() => {
     const q = sceneQuery.trim().toLowerCase();
@@ -125,10 +152,26 @@ export function MusicJukeboxModal({
 
   if (!open) return null;
 
-  const activeBankLabel =
+  const filterBankShortLabel =
     filterBank === 'all'
+      ? 'All'
+      : filterBank === 'favorites'
+        ? 'Favorites'
+        : MUSIC_BANK_META.find((b) => b.id === filterBank)?.shortLabel ?? 'Bank';
+
+  const activeLockLabel = isFavoritesLocked
+    ? 'Favorites'
+    : selectedBank === 'all'
       ? 'All Game Music'
-      : MUSIC_BANK_META.find((b) => b.id === filterBank)?.shortLabel ?? 'Soundtracks';
+      : MUSIC_BANK_META.find((b) => b.id === selectedBank)?.shortLabel ?? selectedBank;
+
+  const isViewingLockedScope =
+    isBankLocked &&
+    ((filterBank === 'favorites' && isFavoritesLocked) ||
+      (filterBank !== 'favorites' && !isFavoritesLocked && selectedBank === filterBank));
+
+  const canShuffleCurrentScope =
+    filterBank === 'favorites' ? favoriteTracks.length > 0 : filteredTracks.length > 0 || filterBank !== 'all';
 
   const jukeboxAccent = activeTab === 'splash' ? '#fbbf24' : DOCK_ACCENTS.music.hex;
   const jukeboxAtmosphereStyle = {
@@ -402,7 +445,6 @@ export function MusicJukeboxModal({
                 onClick={() => {
                   if (filterBank !== 'all') onUiSound?.('tab');
                   setFilterBank('all');
-                  onSelectBankPreference('all');
                 }}
                 className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
                   filterBank === 'all'
@@ -422,6 +464,38 @@ export function MusicJukeboxModal({
                 </span>
               </button>
 
+              <button
+                type="button"
+                data-gamepad-initial={filterBank === 'favorites' ? 'true' : undefined}
+                onClick={() => {
+                  if (filterBank !== 'favorites') onUiSound?.('tab');
+                  setFilterBank('favorites');
+                }}
+                className={`relative flex shrink-0 md:w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer whitespace-nowrap ${
+                  filterBank === 'favorites'
+                    ? 'bg-slate-900/95 text-white'
+                    : 'text-slate-400 hover:bg-slate-900/55 hover:text-slate-100'
+                }`}
+              >
+                {filterBank === 'favorites' && (
+                  <span
+                    aria-hidden="true"
+                    className="hidden md:block absolute left-1 top-2 bottom-2 w-1 rounded-full bg-rose-400"
+                  />
+                )}
+                <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold md:pl-1">
+                  <Heart
+                    className={`h-3.5 w-3.5 ${
+                      favoriteTracks.length > 0 ? 'fill-rose-400 text-rose-400' : 'text-slate-500'
+                    }`}
+                  />
+                  <span>Favorites</span>
+                </span>
+                <span className="font-mono-num text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {favoriteTracks.length}
+                </span>
+              </button>
+
               {CATEGORIES.map((cat) => {
                 const banks = MUSIC_BANK_META.filter((b) => b.category === cat);
                 return (
@@ -432,6 +506,7 @@ export function MusicJukeboxModal({
                     {banks.map((bank) => {
                       const isSelected = filterBank === bank.id;
                       const isPlayingBank = activeTheme === bank.id;
+                      const isLockedHere = isBankLocked && !isFavoritesLocked && selectedBank === bank.id;
                       return (
                         <button
                           key={bank.id}
@@ -440,7 +515,6 @@ export function MusicJukeboxModal({
                           onClick={() => {
                             if (filterBank !== bank.id) onUiSound?.('tab');
                             setFilterBank(bank.id);
-                            onSelectBankPreference(bank.id);
                           }}
                           className={`relative flex shrink-0 md:w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             isSelected
@@ -456,7 +530,12 @@ export function MusicJukeboxModal({
                               className="hidden md:block absolute left-1 top-1.5 bottom-1.5 w-1 rounded-full bg-purple-400"
                             />
                           )}
-                          <span className="truncate md:pl-1">{bank.shortLabel}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 md:pl-1">
+                            <span className="truncate">{bank.shortLabel}</span>
+                            {isLockedHere && (
+                              <Lock className="h-3 w-3 shrink-0 text-amber-300" aria-label="Locked bank" />
+                            )}
+                          </span>
                           <span className="font-mono-num text-[11px] text-slate-500 shrink-0 tabular-nums">
                             {bank.count}
                           </span>
@@ -473,8 +552,20 @@ export function MusicJukeboxModal({
               {/* Hairline Now Playing Transport Strip */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#0d1017]/60 px-5 sm:px-7 py-3.5 shrink-0">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-                    Now Playing · {activeBankLabel}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider">
+                    <span className="text-sky-300">Now Playing</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    {isBankLocked ? (
+                      <span className="inline-flex items-center gap-1 text-amber-300">
+                        <Lock className="h-3 w-3" />
+                        <span>Locked to {activeLockLabel}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-emerald-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                        <span>Auto Mode OST</span>
+                      </span>
+                    )}
                   </div>
                   <div
                     className="mt-0.5 text-sm sm:text-base font-bold text-white truncate"
@@ -483,7 +574,7 @@ export function MusicJukeboxModal({
                     {nowPlayingTitle}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -491,7 +582,7 @@ export function MusicJukeboxModal({
                       onStepTrack(-1);
                     }}
                     aria-label="Previous track"
-                    className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-700/90 bg-slate-900 px-3.5 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-700/90 bg-slate-900 px-3 text-xs font-semibold text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
                     <ChevronLeft className="h-4 w-4" />
                     <span className="hidden sm:inline">Prev</span>
@@ -503,10 +594,27 @@ export function MusicJukeboxModal({
                       onStepTrack(1);
                     }}
                     aria-label="Next track"
-                    className="inline-flex h-9 items-center gap-1 rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-sky-400/60 bg-sky-500/15 px-3 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 cursor-pointer whitespace-nowrap"
                   >
                     <span className="hidden sm:inline">Next</span>
                     <ChevronRight className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiSound?.(shuffle ? 'toggle_off' : 'toggle_on');
+                      onToggleShuffle();
+                    }}
+                    aria-pressed={shuffle}
+                    title={shuffle ? 'Auto-shuffle is on for Next' : 'Enable shuffle for Next'}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      shuffle
+                        ? 'border-purple-400/60 bg-purple-500/20 text-purple-100'
+                        : 'border-slate-700/90 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white'
+                    }`}
+                  >
+                    <Shuffle className="h-3.5 w-3.5" />
+                    <span>Shuffle</span>
                   </button>
                   <button
                     type="button"
@@ -524,9 +632,9 @@ export function MusicJukeboxModal({
                 </div>
               </div>
 
-              {/* Search Strip */}
-              <div className="flex items-center gap-3 border-b border-slate-800/80 px-5 sm:px-7 py-3 shrink-0">
-                <div className="relative flex-1 max-w-md">
+              {/* Search & Quick Scope Action Strip */}
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-800/80 px-5 sm:px-7 py-3 shrink-0">
+                <div className="relative flex-1 min-w-[200px] max-w-md">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
                   <input
                     type="text"
@@ -536,72 +644,155 @@ export function MusicJukeboxModal({
                     className="h-9 w-full rounded-full border border-slate-800 bg-[#0d1017] pl-9 pr-4 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
                   />
                 </div>
-                <span className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0 ml-auto">
-                  {filteredTracks.length} shown
-                </span>
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiSound?.('confirm');
+                      onShuffleScope('all');
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-purple-400/60 hover:text-purple-100 cursor-pointer whitespace-nowrap"
+                  >
+                    <Shuffle className="h-3.5 w-3.5 text-purple-300" />
+                    <span>Shuffle All</span>
+                  </button>
+                  {filterBank !== 'all' && (
+                    <button
+                      type="button"
+                      disabled={!canShuffleCurrentScope}
+                      onClick={() => {
+                        onUiSound?.('confirm');
+                        onShuffleScope(filterBank);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-700/90 bg-slate-900 px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/60 hover:text-sky-100 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    >
+                      <Shuffle className="h-3.5 w-3.5 text-sky-300" />
+                      <span>Shuffle {filterBankShortLabel}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={filterBank === 'favorites' && favoriteTracks.length === 0}
+                    onClick={() => {
+                      if (isViewingLockedScope) {
+                        onUiSound?.('toggle_off');
+                        onResetAutoMode();
+                      } else {
+                        onUiSound?.('toggle_on');
+                        onLockScope(filterBank);
+                      }
+                    }}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap ${
+                      isViewingLockedScope
+                        ? 'border-amber-400/60 bg-amber-500/18 text-amber-100 hover:bg-amber-500/25'
+                        : 'border-slate-700/90 bg-slate-900 text-slate-300 hover:border-amber-400/50 hover:text-amber-100'
+                    }`}
+                  >
+                    {isViewingLockedScope ? (
+                      <>
+                        <Unlock className="h-3.5 w-3.5" />
+                        <span>Unlock Bank</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Lock to {filterBankShortLabel}</span>
+                      </>
+                    )}
+                  </button>
+                  <span className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0 pl-1">
+                    {filteredTracks.length} shown
+                  </span>
+                </div>
               </div>
 
               {/* Hairline Track List */}
               <div className="flex flex-1 flex-col overflow-y-auto px-4 sm:px-7 py-4">
-                <div className="mx-auto my-auto w-full max-w-5xl">
-                {filteredTracks.length === 0 ? (
-                  <div className="py-16 text-center text-sm text-slate-400">
-                    No tracks matched &ldquo;{query}&rdquo;.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-800/75">
-                    {filteredTracks.map((entry) => {
-                      const isCurrent =
-                        entry.theme === activeTheme && entry.trackIndex === activeTrackIndex;
-                      return (
-                        <button
-                          key={entry.id}
-                          type="button"
-                          onClick={() => {
-                            onUiSound?.('confirm');
-                            onSelectTrack(entry, filterBank);
-                          }}
-                          className={`group flex w-full items-center justify-between gap-4 rounded-lg px-3 py-3 text-left transition-colors cursor-pointer ${
-                            isCurrent
-                              ? 'bg-sky-500/12 text-white'
-                              : 'text-slate-200 hover:bg-slate-900/70'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <span
-                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs transition-colors ${
-                                isCurrent
-                                  ? 'border-sky-400/55 bg-sky-500/15 text-sky-200'
-                                  : 'border-slate-800 bg-slate-900/80 text-slate-500 group-hover:border-slate-700 group-hover:text-slate-200'
-                              }`}
+                <div className="mx-auto w-full max-w-5xl">
+                  {filteredTracks.length === 0 ? (
+                    <div className="py-16 text-center text-sm text-slate-400">
+                      {filterBank === 'favorites' && !query.trim()
+                        ? 'No favorite tracks yet. Click the heart on any track to save it here.'
+                        : `No tracks matched “${query}”.`}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-800/75">
+                      {filteredTracks.map((entry) => {
+                        const isCurrent =
+                          entry.theme === activeTheme && entry.trackIndex === activeTrackIndex;
+                        const isFav = favoriteIdSet.has(entry.id);
+                        return (
+                          <div
+                            key={entry.id}
+                            className={`group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors ${
+                              isCurrent
+                                ? 'bg-sky-500/12 text-white'
+                                : 'text-slate-200 hover:bg-slate-900/70'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUiSound?.('confirm');
+                                onSelectTrack(entry, filterBank);
+                              }}
+                              className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1.5 py-1.5 text-left cursor-pointer"
                             >
-                              {isCurrent ? (
-                                <Music className="h-3.5 w-3.5" />
-                              ) : (
-                                <Play className="h-3 w-3 fill-current" />
-                              )}
-                            </span>
-                            <div className="min-w-0">
-                              <div
-                                className={`text-sm font-semibold truncate ${
-                                  isCurrent ? 'text-sky-100' : 'text-white'
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs transition-colors ${
+                                  isCurrent
+                                    ? 'border-sky-400/55 bg-sky-500/15 text-sky-200'
+                                    : 'border-slate-800 bg-slate-900/80 text-slate-500 group-hover:border-slate-700 group-hover:text-slate-200'
                                 }`}
                               >
-                                {entry.title}
+                                {isCurrent ? (
+                                  <Music className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Play className="h-3 w-3 fill-current" />
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`text-sm font-semibold truncate ${
+                                    isCurrent ? 'text-sky-100' : 'text-white'
+                                  }`}
+                                >
+                                  {entry.title}
+                                </div>
+                                <div className="mt-0.5 text-xs text-slate-400 truncate">
+                                  {entry.bankLabel}
+                                </div>
                               </div>
-                              <div className="mt-0.5 text-xs text-slate-400 truncate">
-                                {entry.bankLabel}
+                            </button>
+
+                            <div className="flex items-center gap-3 pr-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUiSound?.(isFav ? 'toggle_off' : 'toggle_on');
+                                  onToggleFavorite(entry.id);
+                                }}
+                                aria-label={isFav ? `Remove ${entry.title} from favorites` : `Add ${entry.title} to favorites`}
+                                aria-pressed={isFav}
+                                title={isFav ? 'Remove from favorites' : 'Save to favorites'}
+                                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                                  isFav
+                                    ? 'text-rose-400 hover:bg-rose-500/15'
+                                    : 'text-slate-500 hover:bg-slate-800 hover:text-rose-300'
+                                }`}
+                              >
+                                <Heart className={`h-4 w-4 ${isFav ? 'fill-current' : ''}`} />
+                              </button>
+                              <div className="w-16 text-right font-mono-num text-xs text-slate-400 tabular-nums whitespace-nowrap">
+                                {entry.bpm ? `${entry.bpm} BPM` : 'MP3'}
                               </div>
                             </div>
                           </div>
-                          <div className="font-mono-num text-xs text-slate-400 tabular-nums shrink-0 whitespace-nowrap">
-                            {entry.bpm ? `${entry.bpm} BPM` : 'MP3'}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             </main>
@@ -633,10 +824,16 @@ export function MusicJukeboxModal({
                   onUiSound?.('toggle_on');
                   onResetAutoMode();
                 }}
+                aria-pressed={!isBankLocked}
                 title="Resume automatic soundtrack matching for the selected game mode"
-                className="h-9 rounded-full border border-slate-700 bg-slate-900 px-4 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/60 hover:text-sky-200 cursor-pointer whitespace-nowrap shrink-0"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  !isBankLocked
+                    ? 'border-emerald-400/60 bg-emerald-500/18 text-emerald-100'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-sky-400/60 hover:text-sky-200'
+                }`}
               >
-                Auto Mode OST
+                {!isBankLocked && <Check className="h-3.5 w-3.5" />}
+                <span>Auto Mode OST</span>
               </button>
             )}
             <button

@@ -1596,6 +1596,7 @@ export function BossTrainingLab({
       <ModePauseOverlay
         open={pauseMenuOpen}
         modeTitle="Training Lab"
+        accentHex="#f59e0b"
         phaseLabel={boss ? `${boss.name} · Sandbox` : 'Sandbox'}
         isRunActive={false}
         pauseReason={labClock.pauseReason}

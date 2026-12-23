@@ -77,6 +77,10 @@ import {
   type ModeCatalogEntry,
 } from './game/modeCatalog';
 import {
+  deriveAmbientBaseColor,
+  deriveSecondaryAccent,
+} from './game/menuColorSystem';
+import {
   isOvaShowcaseUnlocked,
   loadOvaSave,
   saveOvaSave,
@@ -222,6 +226,7 @@ import {
   ALL_MUSIC_CATALOG,
   MUSIC_BANK_META,
   MUSIC_BANK_META_BY_ID,
+  getFavoriteTrackEntries,
 } from './game/musicCatalog';
 import {
   DEFAULT_MMTM_SETTINGS,
@@ -273,9 +278,11 @@ import {
   setFighterColorsPreference,
   setIdleLoungePreference,
   setMegaSonicHeroPreference,
+  setMusicBankLockedPreference,
   setMusicPreference,
   setMusicShufflePreference,
   setMusicTrackIndexPreference,
+  toggleMusicFavorite,
   setAudioVolumesPreference,
   setMutedPreference,
   setPlayerInputsPreference,
@@ -1121,6 +1128,15 @@ export default function App() {
   const [musicShuffle, setMusicShuffle] = useState<boolean>(
     () => Boolean(loadRecords().musicShuffle),
   );
+  const [musicBankLocked, setMusicBankLockedState] = useState<boolean>(
+    () => Boolean(loadRecords().musicBankLocked),
+  );
+  const [musicFavoritesLocked, setMusicFavoritesLockedState] = useState<boolean>(
+    () => Boolean(loadRecords().musicFavoritesLocked),
+  );
+  const [musicFavoriteIds, setMusicFavoriteIds] = useState<string[]>(
+    () => loadRecords().musicFavoriteIds ?? [],
+  );
   const [idleLoungeMinutes, setIdleLoungeMinutes] = useState<IdleLoungeMinutes>(
     () => loadRecords().idleLoungeMinutes ?? 0,
   );
@@ -1912,6 +1928,7 @@ export default function App() {
     engine.setDarkSoulsControls(initialRecords.darkSoulsControls);
     engine.setMusicPreference(initialRecords.musicPreference);
     engine.setMusicTrackIndex(initialRecords.musicTrackIndex ?? 0);
+    engine.setMusicBankLocked(Boolean(initialRecords.musicBankLocked));
     engine.setReducedFlashing(initialRecords.reducedFlashing);
     engine.setGraphicsQuality(loadGraphicsQuality());
     engine.setMmtmVisualState(
@@ -2075,7 +2092,9 @@ export default function App() {
         ? { mode: menuTab, heroId: activeThemedHeroId }
         : null,
     );
-    engineRef.current?.setMenuMusicMode(menuTab);
+    if (gameState !== 'TITLE_MENU') {
+      engineRef.current?.setMenuMusicMode(menuTab);
+    }
   }, [
     gameState,
     menuTab,
@@ -2553,18 +2572,194 @@ export default function App() {
     });
   }, []);
 
-  const handleStepMenuTrack = useCallback(
-    (delta: -1 | 1) => {
+  const lockedMusicLabel = useMemo(() => {
+    if (!musicBankLocked) return undefined;
+    if (musicFavoritesLocked) return 'Favorites';
+    if (musicPreference === 'all') return 'All Game Music';
+    return MUSIC_BANK_META_BY_ID[musicPreference]?.shortLabel ?? musicPreference;
+  }, [musicBankLocked, musicFavoritesLocked, musicPreference]);
+
+  const handleToggleMusicFavorite = useCallback((trackId: string) => {
+    const updated = toggleMusicFavorite(trackId);
+    setRecords(updated);
+    const nextFavs = updated.musicFavoriteIds ?? [];
+    setMusicFavoriteIds(nextFavs);
+    if (!updated.musicBankLocked && musicFavoritesLocked) {
+      setMusicFavoritesLockedState(false);
+      setMusicBankLockedState(false);
+      engineRef.current?.setMusicBankLocked(false);
+    }
+  }, [musicFavoritesLocked]);
+
+  const handleLockJukeboxScope = useCallback(
+    (scope: MusicPreference | 'favorites') => {
+      const engine = engineRef.current;
+      if (scope === 'favorites') {
+        const favs = getFavoriteTrackEntries(musicFavoriteIds);
+        if (favs.length === 0) return;
+        setMusicBankLockedState(true);
+        setMusicFavoritesLockedState(true);
+        setRecords(setMusicBankLockedPreference(true, true));
+        engine?.setMusicBankLocked(true);
+        engine?.audio.unlock();
+        if (
+          !favs.some(
+            (entry) =>
+              entry.theme === (hud.musicTheme ?? 'arcade') &&
+              entry.trackIndex === (hud.musicTrackIndex ?? 0),
+          )
+        ) {
+          engine?.selectCatalogTrack(favs[0].theme, favs[0].trackIndex);
+        }
+        return;
+      }
+      setMusicPreferenceState(scope);
+      setRecords(setMusicPreference(scope));
+      setMusicBankLockedState(true);
+      setMusicFavoritesLockedState(false);
+      setRecords(setMusicBankLockedPreference(true, false));
+      engine?.setMusicBankLocked(true);
+      engine?.audio.unlock();
+      if (scope !== 'all' && (hud.musicTheme ?? 'arcade') !== scope) {
+        engine?.selectCatalogTrack(scope, 0);
+      }
+    },
+    [musicFavoriteIds, hud.musicTheme, hud.musicTrackIndex],
+  );
+
+  const handleShuffleJukeboxScope = useCallback(
+    (scope: MusicPreference | 'favorites') => {
       const engine = engineRef.current;
       if (!engine) return;
       engine.audio.unlock();
-      if (delta === 1 && musicShuffle) {
-        engine.skipRandomCatalogTrack(true);
+      if (scope === 'favorites') {
+        const favs = getFavoriteTrackEntries(musicFavoriteIds);
+        if (favs.length === 0) return;
+        setMusicBankLockedState(true);
+        setMusicFavoritesLockedState(true);
+        setRecords(setMusicBankLockedPreference(true, true));
+        engine.setMusicBankLocked(true);
+        engine.skipCatalogPoolTrack(favs, 1, true);
+        return;
+      }
+      setMusicPreferenceState(scope);
+      setRecords(setMusicPreference(scope));
+      setMusicBankLockedState(true);
+      setMusicFavoritesLockedState(false);
+      setRecords(setMusicBankLockedPreference(true, false));
+      engine.setMusicBankLocked(true);
+      engine.skipRandomCatalogTrack(scope === 'all', scope === 'all' ? undefined : scope);
+    },
+    [musicFavoriteIds],
+  );
+
+  const handleResetAutoMusicMode = useCallback(() => {
+    setMusicBankLockedState(false);
+    setMusicFavoritesLockedState(false);
+    setRecords(setMusicBankLockedPreference(false, false));
+    engineRef.current?.clearMenuJukeboxOverride(menuTab);
+  }, [menuTab]);
+
+  const modeMusicPreviewTimerRef = useRef<number | null>(null);
+  const lastPreviewGameStateRef = useRef<GameState | null>(null);
+
+  const cancelModeMusicPreview = useCallback(() => {
+    if (modeMusicPreviewTimerRef.current !== null) {
+      window.clearTimeout(modeMusicPreviewTimerRef.current);
+      modeMusicPreviewTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleModeMusicPreview = useCallback(
+    (modeId: string, immediate = false) => {
+      cancelModeMusicPreview();
+      if (
+        gameState !== 'TITLE_MENU' ||
+        musicBankLocked ||
+        records.muted ||
+        demoActive ||
+        splashLoungeActive ||
+        Boolean(splashReplaySession) ||
+        musicJukeboxOpen ||
+        bossGalleryModalOpen
+      ) {
+        return;
+      }
+      if (immediate) {
+        engineRef.current?.setMenuMusicMode(modeId);
+        return;
+      }
+      modeMusicPreviewTimerRef.current = window.setTimeout(() => {
+        modeMusicPreviewTimerRef.current = null;
+        engineRef.current?.setMenuMusicMode(modeId);
+      }, 550);
+    },
+    [
+      cancelModeMusicPreview,
+      gameState,
+      musicBankLocked,
+      records.muted,
+      demoActive,
+      splashLoungeActive,
+      splashReplaySession,
+      musicJukeboxOpen,
+      bossGalleryModalOpen,
+    ],
+  );
+
+  useEffect(() => {
+    return () => cancelModeMusicPreview();
+  }, [cancelModeMusicPreview]);
+
+  useEffect(() => {
+    if (gameState !== 'TITLE_MENU') {
+      lastPreviewGameStateRef.current = gameState;
+      cancelModeMusicPreview();
+      return;
+    }
+    const enteringMenu = lastPreviewGameStateRef.current !== 'TITLE_MENU';
+    lastPreviewGameStateRef.current = gameState;
+    if (modeGalleryOpen) return;
+    scheduleModeMusicPreview(focusedModeId, enteringMenu);
+  }, [gameState, focusedModeId, modeGalleryOpen, scheduleModeMusicPreview, cancelModeMusicPreview]);
+
+  const handlePreviewCatalogModeMusic = useCallback(
+    (mode: ModeCatalogEntry) => {
+      scheduleModeMusicPreview(mode.id, false);
+    },
+    [scheduleModeMusicPreview],
+  );
+
+  const handleStepMenuTrack = useCallback(
+    (delta: -1 | 1) => {
+      cancelModeMusicPreview();
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.audio.unlock();
+      const useRandom = delta === 1 && musicShuffle;
+      if (musicBankLocked && musicFavoritesLocked) {
+        const favs = getFavoriteTrackEntries(musicFavoriteIds);
+        if (favs.length > 0) {
+          engine.skipCatalogPoolTrack(favs, delta, useRandom);
+          return;
+        }
+      }
+      const cycleAll = !musicBankLocked || musicPreference === 'all';
+      const preferredBank = !cycleAll ? musicPreference : undefined;
+      if (useRandom) {
+        engine.skipRandomCatalogTrack(cycleAll, preferredBank);
       } else {
-        engine.skipCatalogTrack(delta, true);
+        engine.skipCatalogTrack(delta, cycleAll, preferredBank);
       }
     },
-    [musicShuffle],
+    [
+      cancelModeMusicPreview,
+      musicShuffle,
+      musicBankLocked,
+      musicFavoritesLocked,
+      musicFavoriteIds,
+      musicPreference,
+    ],
   );
 
   const handleToggleMute = () => {
@@ -4522,6 +4717,8 @@ export default function App() {
               onUiSound={playMenuUiSound}
               nowPlayingTitle={hud.musicTrackTitle ?? 'Arcade · Game Music 001'}
               musicShuffle={musicShuffle}
+              isBankLocked={musicBankLocked}
+              lockedMusicLabel={lockedMusicLabel}
               getAudioTelemetry={getMenuAudioTelemetry}
               onStepTrack={handleStepMenuTrack}
               onToggleShuffle={handleToggleMusicShuffle}
@@ -4535,6 +4732,7 @@ export default function App() {
               preferredPadIndex={parseGamepadIndex(playerInputs[0])}
               onFocusMode={handleFocusCatalogMode}
               onLaunchMode={handleOpenCatalogModeConfig}
+              onPreviewMode={handlePreviewCatalogModeMusic}
               onUiSound={playMenuUiSound}
               onClose={() => setModeGalleryOpen(false)}
             />
@@ -6440,6 +6638,7 @@ export default function App() {
                 <CustomizeModal
                   open={true}
                   modeKey={menuTab}
+                  mode={focusedMode}
                   title={`Customize · ${focusedMode.title}`}
                   subtitle={focusedMode.meta}
                   accentHex={customizeAccentHex}
@@ -6466,6 +6665,8 @@ export default function App() {
                   nowPlayingTitle={hud.musicTrackTitle ?? 'Arcade · Game Music 001'}
                   muted={records.muted}
                   musicShuffle={musicShuffle}
+                  isBankLocked={musicBankLocked}
+                  lockedMusicLabel={lockedMusicLabel}
                   isReducedFlashing={isReducedFlashing}
                   getAudioTelemetry={getMenuAudioTelemetry}
                   onStepTrack={handleStepMenuTrack}
@@ -6484,23 +6685,62 @@ export default function App() {
       })()}
 
       {/* Roguelike Level-Up Draft Modal (or Waiting for Online Partner) */}
-      {gameState === 'DRAFT_PICK' && !hud.draftPrompt && hud.draftWaitingSlot && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#050812]/68 backdrop-blur-sm">
-          <div className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md border border-sky-400/35 rounded-2xl p-6 text-center">
-            <p className="text-[11px] font-mono-num font-bold tracking-[0.2em] uppercase text-sky-300">
-              Level {hud.level} Upgrade
-            </p>
-            <h2 className="font-display text-3xl font-extrabold text-white mt-1">
-              Player {hud.draftWaitingSlot} Selecting Upgrade
-            </h2>
-            <p className="mt-2 text-xs text-slate-300">
-              Combat resumes once your partner picks a Tome, Relic, or Technique.
-            </p>
+      {gameState === 'DRAFT_PICK' && !hud.draftPrompt && hud.draftWaitingSlot && (() => {
+        const isSp = menuTab === 'south_park';
+        const modeAccent = isSp ? '#e2e8f0' : (getModeCatalogEntry(menuTab)?.accentHex ?? '#a78bfa');
+        return (
+          <div
+            className={`fixed inset-0 z-30 flex items-center justify-center p-6 ${
+              isSp ? 'bg-[#0b0f17]/82' : 'bg-[#050812]/68 backdrop-blur-sm'
+            }`}
+          >
+            <div
+              style={
+                isSp
+                  ? { backgroundColor: '#171f2b', borderColor: '#0f172a', boxShadow: '4px 4px 0 rgba(15,23,42,0.5)' }
+                  : {
+                      '--sv-hero-accent': modeAccent,
+                      '--sv-hero-accent-2': deriveSecondaryAccent(modeAccent),
+                      '--sv-hero-base': deriveAmbientBaseColor(modeAccent),
+                      borderColor: `${modeAccent}55`,
+                      boxShadow: `0 26px 64px -20px rgba(0,0,0,0.92), 0 0 42px -22px ${modeAccent}66`,
+                    } as React.CSSProperties
+              }
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-md overflow-hidden border rounded-2xl text-center ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
+            >
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${modeAccent} 50%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="p-6">
+                <p
+                  className="text-[11px] font-mono-num font-bold tracking-[0.2em] uppercase"
+                  style={{ color: modeAccent }}
+                >
+                  Level {hud.level} Upgrade
+                </p>
+                <h2 className="font-display text-3xl font-extrabold text-white mt-1">
+                  Player {hud.draftWaitingSlot} Selecting Upgrade
+                </h2>
+                <p className="mt-2 text-xs text-slate-300">
+                  Combat resumes once your partner picks a Tome, Relic, or Technique.
+                </p>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {gameState === 'DRAFT_PICK' && hud.draftPrompt && (() => {
+        const isSp = menuTab === 'south_park';
+        const modeAccent = isSp ? '#e2e8f0' : (getModeCatalogEntry(menuTab)?.accentHex ?? '#a78bfa');
         const focusedOpt = hud.draftPrompt.options[draftCursor] ?? hud.draftPrompt.options[0];
         const focusedSynergy = focusedOpt
           ? findCandidateSynergy(
@@ -6509,36 +6749,50 @@ export default function App() {
               hud.draftPrompt.evolvedSynergies ?? [],
             )
           : null;
-        const draftAccent = focusedSynergy
-          ? '#facc15'
-          : focusedOpt
-            ? RARITY_COLORS[focusedOpt.rarity]
-            : hud.draftPrompt.playerColorHex;
+        const draftAccent = isSp
+          ? '#e2e8f0'
+          : focusedSynergy
+            ? '#facc15'
+            : focusedOpt
+              ? RARITY_COLORS[focusedOpt.rarity]
+              : modeAccent;
         return (
-          <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-[#050812]/72 backdrop-blur-sm">
+          <div
+            className={`fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 ${
+              isSp ? 'bg-[#0b0f17]/82' : 'bg-[#050812]/72 backdrop-blur-sm'
+            }`}
+          >
             <div
-              style={{
-                '--sv-hero-accent': draftAccent,
-                '--sv-hero-accent-2': hud.draftPrompt.playerColorHex,
-                '--sv-hero-base': '#0a0e18',
-                borderColor: `${draftAccent}58`,
-                boxShadow: `0 26px 64px -20px rgba(0,0,0,0.92), 0 0 44px -22px ${draftAccent}66`,
-              } as React.CSSProperties}
-              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-3xl overflow-hidden border rounded-2xl transition-[border-color,box-shadow] duration-300"
+              style={
+                isSp
+                  ? { backgroundColor: '#171f2b', borderColor: '#0f172a', boxShadow: '4px 4px 0 rgba(15,23,42,0.5)' }
+                  : {
+                      '--sv-hero-accent': modeAccent,
+                      '--sv-hero-accent-2': draftAccent,
+                      '--sv-hero-base': deriveAmbientBaseColor(modeAccent),
+                      borderColor: `${draftAccent}58`,
+                      boxShadow: `0 26px 64px -20px rgba(0,0,0,0.92), 0 0 44px -22px ${modeAccent}66`,
+                    } as React.CSSProperties
+              }
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-3xl overflow-hidden border rounded-2xl transition-[border-color,box-shadow] duration-300 ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
             >
-              <div
-                className="h-0.5 w-full transition-colors duration-300"
-                style={{
-                  backgroundImage: `linear-gradient(90deg, transparent 0%, ${draftAccent} 50%, transparent 100%)`,
-                }}
-                aria-hidden="true"
-              />
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full transition-colors duration-300"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${draftAccent} 50%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
               <div className="p-5 sm:p-6 md:p-7">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/80 pb-4">
                   <div>
                     <p
                       className="text-[11px] font-mono-num font-bold tracking-[0.18em] uppercase"
-                      style={{ color: hud.draftPrompt.playerColorHex }}
+                      style={{ color: isSp ? '#fb923c' : hud.draftPrompt.playerColorHex }}
                     >
                       Player {hud.draftPrompt.playerSlot} ({hud.draftPrompt.playerColorName}) · Level {hud.draftPrompt.level}
                     </p>
@@ -7208,33 +7462,39 @@ export default function App() {
         initialTab={jukeboxInitialTab}
         muted={records.muted}
         selectedBank={musicPreference}
+        isBankLocked={musicBankLocked}
+        isFavoritesLocked={musicFavoritesLocked}
+        favoriteIds={musicFavoriteIds}
+        shuffle={musicShuffle}
         activeTheme={hud.musicTheme ?? 'arcade'}
         activeTrackIndex={hud.musicTrackIndex ?? 0}
         nowPlayingTitle={hud.musicTrackTitle ?? 'Arcade · Game Music 001'}
-        onSelectTrack={(entry, lockToBank) => {
+        onSelectTrack={(entry, lockScope) => {
           engineRef.current?.audio.unlock();
-          setMusicPreferenceState(lockToBank);
-          setRecords(setMusicPreference(lockToBank));
+          if (lockScope === 'favorites') {
+            setMusicBankLockedState(true);
+            setMusicFavoritesLockedState(true);
+            setRecords(setMusicBankLockedPreference(true, true));
+            engineRef.current?.setMusicBankLocked(true);
+          } else {
+            setMusicPreferenceState(lockScope);
+            setRecords(setMusicPreference(lockScope));
+            setMusicBankLockedState(true);
+            setMusicFavoritesLockedState(false);
+            setRecords(setMusicBankLockedPreference(true, false));
+            engineRef.current?.setMusicBankLocked(true);
+          }
           setMusicTrackIndex(entry.trackIndex);
           setRecords(setMusicTrackIndexPreference(entry.trackIndex));
           engineRef.current?.selectCatalogTrack(entry.theme, entry.trackIndex);
         }}
-        onSelectBankPreference={(pref) => {
-          engineRef.current?.audio.unlock();
-          setMusicPreferenceState(pref);
-          setRecords(setMusicPreference(pref));
-          engineRef.current?.setMusicPreference(pref);
-        }}
-        onStepTrack={(delta) => {
-          engineRef.current?.audio.unlock();
-          engineRef.current?.skipCatalogTrack(delta, true);
-        }}
+        onLockScope={handleLockJukeboxScope}
+        onShuffleScope={handleShuffleJukeboxScope}
+        onToggleShuffle={handleToggleMusicShuffle}
+        onToggleFavorite={handleToggleMusicFavorite}
+        onStepTrack={handleStepMenuTrack}
         onToggleMute={handleToggleMute}
-        onResetAutoMode={() => {
-          setMusicPreferenceState('arcade');
-          setRecords(setMusicPreference('arcade'));
-          engineRef.current?.clearMenuJukeboxOverride(menuTab);
-        }}
+        onResetAutoMode={handleResetAutoMusicMode}
         onReplaySplashScene={(sceneId) => {
           setJukeboxInitialTab('splash');
           setReturnToJukeboxAfterSplash(true);

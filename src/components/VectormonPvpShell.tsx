@@ -788,6 +788,7 @@ export function VectormonPvpShell({
       <ModePauseOverlay
         open={isRunActive && paused}
         modeTitle="Vectormon PvP"
+        accentHex="#ef4444"
         phaseLabel={`Turn ${battle?.turn ?? 1}`}
         isRunActive={isRunActive}
         pauseReason={clock.pauseReason}

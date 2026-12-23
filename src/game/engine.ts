@@ -54,8 +54,11 @@ import {
 import {
   ALL_MUSIC_CATALOG,
   pickRandomCatalogTrack,
+  pickRandomCatalogTrackFromPool,
   stepBankCatalog,
+  stepCatalogPool,
   stepGlobalCatalog,
+  type MusicCatalogEntry,
 } from './musicCatalog';
 import {
   FORGE_STARTER_BOSSES,
@@ -628,6 +631,7 @@ export class StickFighterEngine {
   private ammoSystemEnabled = true;
   private musicPreference: MusicPreference = 'arcade';
   private musicTrackIndex = 0;
+  private musicBankLocked = false;
   private menuJukeboxActive = false;
   private bossMusicOverrideActive = false;
   private cyberpunkIntroPlayed = false;
@@ -1003,12 +1007,10 @@ export class StickFighterEngine {
         !this.bossMusicOverrideActive)
     ) {
       if (pref === 'all') {
-        this.menuJukeboxActive = true;
         this.audio.unlockMenuMusic();
         this.pushHudSnapshot();
         return;
       }
-      this.menuJukeboxActive = pref !== 'arcade' && pref !== 'arcade_rock' && pref !== 'ironmouse';
       this.audio.setBossThemeOverride(null);
       this.audio.setVectormonTownScope(null);
       if (pref === 'arcade') {
@@ -1037,7 +1039,18 @@ export class StickFighterEngine {
     return title;
   }
 
-  public skipCatalogTrack(delta: 1 | -1, cycleAll: boolean): string {
+  public setMusicBankLocked(locked: boolean): void {
+    this.musicBankLocked = Boolean(locked);
+    if (this.gameState === 'TITLE_MENU') {
+      this.menuJukeboxActive = this.musicBankLocked;
+    }
+  }
+
+  public isMusicBankLocked(): boolean {
+    return this.musicBankLocked;
+  }
+
+  public skipCatalogTrack(delta: 1 | -1, cycleAll: boolean, preferredBank?: MusicThemeId): string {
     this.audio.unlockMenuMusic();
     this.audio.setBossThemeOverride(null);
     this.audio.setVectormonTownScope(null);
@@ -1045,7 +1058,7 @@ export class StickFighterEngine {
     const curIdx = this.audio.getMusicTrackIndex();
     const target = cycleAll
       ? stepGlobalCatalog(curTheme, curIdx, delta)
-      : stepBankCatalog(curTheme, curIdx, delta);
+      : stepBankCatalog(preferredBank ?? curTheme, preferredBank && preferredBank !== curTheme ? -1 : curIdx, delta);
     this.menuJukeboxActive = this.gameState === 'TITLE_MENU';
     this.musicTrackIndex = target.trackIndex;
     this.lastRunOptions.musicTrackIndex = target.trackIndex;
@@ -1060,13 +1073,44 @@ export class StickFighterEngine {
     return title;
   }
 
-  public skipRandomCatalogTrack(cycleAll: boolean): string {
+  public skipRandomCatalogTrack(cycleAll: boolean, preferredBank?: MusicThemeId): string {
     this.audio.unlockMenuMusic();
     this.audio.setBossThemeOverride(null);
     this.audio.setVectormonTownScope(null);
     const curTheme = this.audio.getMusicTheme();
     const curIdx = this.audio.getMusicTrackIndex();
-    const target = pickRandomCatalogTrack(curTheme, curIdx, cycleAll);
+    const target = pickRandomCatalogTrack(
+      preferredBank ?? curTheme,
+      preferredBank && preferredBank !== curTheme ? -1 : curIdx,
+      cycleAll,
+    );
+    this.menuJukeboxActive = this.gameState === 'TITLE_MENU';
+    this.musicTrackIndex = target.trackIndex;
+    this.lastRunOptions.musicTrackIndex = target.trackIndex;
+    let title: string;
+    if (target.theme === 'arcade') {
+      title = this.audio.playArcadeTrackAtIndex(target.trackIndex);
+    } else {
+      this.audio.setMusicTheme(target.theme, 1, target.trackIndex, false);
+      title = this.audio.getCurrentTrackTitle();
+    }
+    this.pushHudSnapshot();
+    return title;
+  }
+
+  public skipCatalogPoolTrack(
+    pool: readonly MusicCatalogEntry[],
+    delta: 1 | -1,
+    random = false,
+  ): string {
+    this.audio.unlockMenuMusic();
+    this.audio.setBossThemeOverride(null);
+    this.audio.setVectormonTownScope(null);
+    const curTheme = this.audio.getMusicTheme();
+    const curIdx = this.audio.getMusicTrackIndex();
+    const target = random
+      ? pickRandomCatalogTrackFromPool(pool, curTheme, curIdx)
+      : stepCatalogPool(pool, curTheme, curIdx, delta);
     this.menuJukeboxActive = this.gameState === 'TITLE_MENU';
     this.musicTrackIndex = target.trackIndex;
     this.lastRunOptions.musicTrackIndex = target.trackIndex;
@@ -1082,6 +1126,7 @@ export class StickFighterEngine {
   }
 
   public clearMenuJukeboxOverride(menuTab: string): void {
+    this.musicBankLocked = false;
     this.menuJukeboxActive = false;
     this.setMenuMusicMode(menuTab);
   }
@@ -1121,7 +1166,7 @@ export class StickFighterEngine {
 
   public setMenuMusicMode(menuTab: string): void {
     if (this.gameState !== 'TITLE_MENU') return;
-    if (this.menuJukeboxActive) return;
+    if (this.musicBankLocked || this.menuJukeboxActive) return;
     this.audio.setSplashMenuNormalization(true);
     this.audio.setAudioStemState('calm');
     this.audio.setBossThemeOverride(null);
@@ -1141,6 +1186,8 @@ export class StickFighterEngine {
     } else if (menuTab === 'vectormon') {
       this.audio.setVectormonTownScope(null);
       this.audio.setMusicTheme('vectormon', 1, 0, true);
+    } else if (menuTab === 'latent_drift') {
+      this.audio.setMusicTheme('latent_drift', 1, this.musicTrackIndex);
     } else if (isThemedUniverseMode(menuTab)) {
       this.audio.setMusicTheme(menuTab, 1, this.musicTrackIndex);
     } else {

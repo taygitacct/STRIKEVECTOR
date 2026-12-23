@@ -21,6 +21,7 @@ import {
   type ModeSpeedSupport,
 } from '../game/modeShellChrome';
 import type { AudioVolumesPatch } from './VolumeControlButton';
+import { buildModeGlassPanelStyle } from '../game/menuColorSystem';
 
 /** Lightweight persisted game-speed preference hook shared across mode shells. */
 export function useModeSpeedPreference(): [ModeGameSpeed, (next: ModeGameSpeed) => void] {
@@ -66,6 +67,10 @@ export interface ModePauseOverlayProps {
   /** Accessibility */
   reducedFlashing: boolean;
   onToggleReducedFlashing?: () => void;
+  /** Optional mode color accent matching ModeShellHeader */
+  accentHex?: string;
+  /** Strictly flat matte construction-paper surface for South Park mode */
+  isMatte?: boolean;
 }
 
 const DEFAULT_MASTER = 0.85;
@@ -120,6 +125,8 @@ export function ModePauseOverlay({
   onNextTrack,
   reducedFlashing,
   onToggleReducedFlashing,
+  accentHex = '#38bdf8',
+  isMatte = false,
 }: ModePauseOverlayProps) {
   const [internalConfirm, setInternalConfirm] = useState(false);
   const confirmOpen = controlledConfirm ?? internalConfirm;
@@ -186,9 +193,26 @@ export function ModePauseOverlay({
           onResume();
         }
       }}
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-[#03050a]/72 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 z-[110] flex items-center justify-center p-4 ${
+        isMatte ? 'bg-[#0b0f17]/82' : 'bg-[#03050a]/72 backdrop-blur-sm'
+      }`}
     >
-      <div className="sv-surface-glass sv-panel-enter w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0b101b]/95 p-5 sm:p-6 text-slate-100 shadow-2xl">
+      <div
+        style={buildModeGlassPanelStyle(accentHex, { isMatte, borderAlpha: '52' })}
+        className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-md overflow-hidden rounded-2xl border text-slate-100 ${
+          isMatte ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+        }`}
+      >
+        {!isMatte && (
+          <div
+            className="h-0.5 w-full"
+            style={{
+              backgroundImage: `linear-gradient(90deg, transparent 0%, ${accentHex} 50%, transparent 100%)`,
+            }}
+            aria-hidden="true"
+          />
+        )}
+        <div className="p-5 sm:p-6">
         {/* Heading */}
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-800/90">
           <div className="min-w-0">
@@ -222,7 +246,17 @@ export function ModePauseOverlay({
           ref={resumeBtnRef}
           type="button"
           onClick={onResume}
-          className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-400/80 bg-sky-500/20 px-4 text-sm font-bold text-sky-50 cursor-pointer transition-colors duration-150 hover:bg-sky-500/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          style={
+            isMatte
+              ? undefined
+              : {
+                  borderColor: `${accentHex}cc`,
+                  backgroundColor: `${accentHex}2e`,
+                }
+          }
+          className={`mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold text-white cursor-pointer transition-colors duration-150 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 ${
+            isMatte ? 'border-slate-500 bg-slate-700 hover:bg-slate-600' : ''
+          }`}
         >
           <Play className="h-4 w-4 fill-current" />
           <span>Resume</span>
@@ -458,6 +492,7 @@ export function ModePauseOverlay({
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

@@ -35,6 +35,10 @@ import {
   resolveModeEscapeAction,
   runScaledSubsteps,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle } from '../game/menuColorSystem';
+
+const DA_ACCENT_HEX = '#60a5fa';
+const DA_SECONDARY_HEX = '#6366f1';
 
 interface DraftArenaShellProps {
   audio: AudioEngine | null;
@@ -876,8 +880,8 @@ export function DraftArenaShell({
     <div
       style={{
         '--sv-hero-accent':
-          phase === 'ban' ? '#fb7185' : phase === 'pick' ? '#38bdf8' : '#10b981',
-        '--sv-hero-accent-2': '#6366f1',
+          phase === 'ban' ? '#fb7185' : phase === 'pick' ? '#38bdf8' : DA_ACCENT_HEX,
+        '--sv-hero-accent-2': DA_SECONDARY_HEX,
         '--sv-hero-base': '#070b14',
       } as React.CSSProperties}
       className="sv-home-atmosphere fixed inset-0 z-50 bg-[#070b14] text-slate-100 flex flex-col overflow-hidden"
@@ -918,7 +922,7 @@ export function DraftArenaShell({
         onToggleMute={onToggleMute ?? (() => {})}
         onChangeVolumes={onChangeVolumes}
         helpModeId="draft_arena"
-        accentHex="#10b981"
+        accentHex={DA_ACCENT_HEX}
         extraRightSlot={
           <div className="hidden sm:flex items-center gap-1.5 font-mono-num text-[11px] text-slate-300 px-1">
             <Trophy className="w-3.5 h-3.5" style={{ color: rankBadge.colorHex }} />
@@ -936,8 +940,17 @@ export function DraftArenaShell({
           <div
             data-sv-menu-overlay="true"
             data-gamepad-autofocus="true"
-            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border border-emerald-400/35 p-6 space-y-6"
+            style={buildModeGlassPanelStyle(DA_ACCENT_HEX, { secondaryHex: DA_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border overflow-hidden"
           >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${DA_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6 space-y-6">
             <div className="space-y-1">
               <h2 className="text-2xl font-black text-white">Pre-Round Perk Ban/Pick Arena</h2>
               <p className="text-sm text-slate-300">
@@ -1007,6 +1020,7 @@ export function DraftArenaShell({
               >
                 Start Draft ({format.toUpperCase()})
               </button>
+            </div>
             </div>
           </div>
         )}
@@ -1195,25 +1209,41 @@ export function DraftArenaShell({
                 <div
                   data-sv-menu-overlay="true"
                   data-gamepad-autofocus="true"
-                  className="absolute inset-0 bg-[#050812]/72 backdrop-blur-xs flex flex-col items-center justify-center gap-4"
+                  className="absolute inset-0 bg-[#050812]/68 backdrop-blur-sm flex items-center justify-center p-4"
                 >
-                  <div className="text-3xl font-black tracking-wide text-white">
-                    {roundWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} TAKES ROUND {roundNumber}!
-                  </div>
-                  <div className="text-sm font-mono-num text-slate-300">
-                    SERIES: BLUE {blueWins} — {redWins} RED
-                  </div>
-                  <button
-                    type="button"
-                    data-gamepad-initial="true"
-                    onClick={() => {
-                      setRoundNumber((r) => r + 1);
-                      setPhase('fight');
-                    }}
-                    className="sv-btn-bevel px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                  <div
+                    style={buildModeGlassPanelStyle(roundWinner === 'blue' ? DA_ACCENT_HEX : '#fb7185', {
+                      secondaryHex: roundWinner === 'blue' ? DA_SECONDARY_HEX : '#f43f5e',
+                    }) as React.CSSProperties}
+                    className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md rounded-2xl border overflow-hidden text-center"
                   >
-                    Next Round
-                  </button>
+                    <div
+                      className="h-0.5 w-full"
+                      style={{
+                        backgroundImage: `linear-gradient(90deg, transparent 0%, ${roundWinner === 'blue' ? DA_ACCENT_HEX : '#fb7185'} 50%, transparent 100%)`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <div className="p-6 space-y-4">
+                      <div className="text-2xl sm:text-3xl font-black tracking-wide text-white">
+                        {roundWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} TAKES ROUND {roundNumber}!
+                      </div>
+                      <div className="text-sm font-mono-num text-slate-300">
+                        SERIES: BLUE {blueWins} — {redWins} RED
+                      </div>
+                      <button
+                        type="button"
+                        data-gamepad-initial="true"
+                        onClick={() => {
+                          setRoundNumber((r) => r + 1);
+                          setPhase('fight');
+                        }}
+                        className="sv-btn-bevel px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                      >
+                        Next Round
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1221,39 +1251,55 @@ export function DraftArenaShell({
                 <div
                   data-sv-menu-overlay="true"
                   data-gamepad-autofocus="true"
-                  className="absolute inset-0 bg-[#050812]/80 backdrop-blur-xs flex flex-col items-center justify-center gap-4"
+                  className="absolute inset-0 bg-[#050812]/74 backdrop-blur-sm flex items-center justify-center p-4"
                 >
-                  <Crown className="w-10 h-10 text-amber-400" />
-                  <div className="text-4xl font-black text-white">
-                    {matchWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} WINS {blueWins}–{redWins}!
-                  </div>
-                  {!localTwoPlayer && (
+                  <div
+                    style={buildModeGlassPanelStyle(matchWinner === 'blue' ? DA_ACCENT_HEX : '#fb7185', {
+                      secondaryHex: '#fbbf24',
+                    }) as React.CSSProperties}
+                    className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md rounded-2xl border overflow-hidden text-center"
+                  >
                     <div
-                      className={`text-sm font-mono-num font-bold ${
-                        lastEloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      RANKED RATING: {records.rating} ({lastEloDelta >= 0 ? '+' : ''}
-                      {lastEloDelta})
+                      className="h-0.5 w-full"
+                      style={{
+                        backgroundImage: `linear-gradient(90deg, transparent 0%, ${matchWinner === 'blue' ? DA_ACCENT_HEX : '#fb7185'} 50%, transparent 100%)`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <div className="p-6 space-y-4 flex flex-col items-center">
+                      <Crown className="w-10 h-10 text-amber-400" />
+                      <div className="text-3xl sm:text-4xl font-black text-white">
+                        {matchWinner === 'blue' ? 'BLUE TEAM' : 'RED TEAM'} WINS {blueWins}–{redWins}!
+                      </div>
+                      {!localTwoPlayer && (
+                        <div
+                          className={`text-sm font-mono-num font-bold ${
+                            lastEloDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          RANKED RATING: {records.rating} ({lastEloDelta >= 0 ? '+' : ''}
+                          {lastEloDelta})
+                        </div>
+                      )}
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          data-gamepad-initial="true"
+                          onClick={() => startDraft(format)}
+                          className="sv-btn-bevel inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          New Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onExit}
+                          className="sv-btn-bevel px-5 py-2.5 rounded-xl border border-slate-600 bg-slate-900/85 hover:bg-slate-800 text-white font-bold text-sm cursor-pointer"
+                        >
+                          Back to Menu
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      data-gamepad-initial="true"
-                      onClick={() => startDraft(format)}
-                      className="sv-btn-bevel inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      New Draft
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onExit}
-                      className="sv-btn-bevel px-5 py-2.5 rounded-xl border border-slate-600 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm cursor-pointer"
-                    >
-                      Back to Menu
-                    </button>
                   </div>
                 </div>
               )}
@@ -1265,6 +1311,7 @@ export function DraftArenaShell({
       <ModePauseOverlay
         open={isRunActive && paused}
         modeTitle="Draft Arena"
+        accentHex={DA_ACCENT_HEX}
         phaseLabel={`Bo3 · R${roundNumber} (${blueWins}–${redWins})`}
         isRunActive={isRunActive}
         pauseReason={clock.pauseReason}

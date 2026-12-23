@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CREATOR_BOSSES } from './bosses.ts';
 import { BOSS_CATALOG } from './bossCatalog.ts';
+import { THEMED_UNIVERSES } from './themedUniverses.ts';
 import {
   OVA_CREATOR_GIRLS,
   OVA_EDITIONS,
@@ -17,15 +18,22 @@ import {
   toggleOvaFavorite,
 } from './ovaShowcaseData.ts';
 
-test('OVA Showcase roster maps cleanly onto 12 creator bosses + 31 anime entries and 7 editions (301 slots)', () => {
-  assert.equal(OVA_CREATOR_GIRLS.length, 43);
+test('OVA Showcase roster maps cleanly onto 12 creator bosses + 34 anime/hero entries and 7 editions (322 slots)', () => {
+  assert.equal(OVA_CREATOR_GIRLS.length, 46);
   assert.equal(OVA_EDITIONS.length, 7);
-  assert.equal(OVA_SLOT_COUNT, 301);
+  assert.equal(OVA_SLOT_COUNT, 322);
 
   const creatorIds = new Set(CREATOR_BOSSES.map((b) => b.id));
   const catalogIds = new Set(BOSS_CATALOG.map((b) => b.id));
+  const heroIds = new Set(
+    Object.values(THEMED_UNIVERSES).flatMap((def) => def.heroes.map((h) => h.id)),
+  );
   for (const girl of OVA_CREATOR_GIRLS) {
-    assert.ok(catalogIds.has(girl.id), `Missing boss id in BOSS_CATALOG: ${girl.id}`);
+    if (girl.source === 'hero') {
+      assert.ok(heroIds.has(girl.id), `Missing hero id in THEMED_UNIVERSES: ${girl.id}`);
+    } else {
+      assert.ok(catalogIds.has(girl.id), `Missing boss id in BOSS_CATALOG: ${girl.id}`);
+    }
     if (girl.category !== 'anime') {
       assert.ok(creatorIds.has(girl.id), `Missing creator boss id in CREATOR_BOSSES: ${girl.id}`);
     }
@@ -62,13 +70,16 @@ test('OVA Showcase roster maps cleanly onto 12 creator bosses + 31 anime entries
     'op_boss_bigmom',
     'hk_boss_radiance',
     'kny_boss_gyutaro',
+    'cp_lucy',
+    'cp_v_female',
+    'cp_talia',
   ]) {
     assert.ok(OVA_CREATOR_GIRLS.some((g) => g.id === id), `Missing anime entry in OVA_CREATOR_GIRLS: ${id}`);
   }
 
   const slots = getAllOvaCatalogSlots();
-  assert.equal(slots.length, 301);
-  assert.equal(new Set(slots.map((s) => s.key)).size, 301);
+  assert.equal(slots.length, 322);
+  assert.equal(new Set(slots.map((s) => s.key)).size, 322);
   assert.equal(
     getOvaPortraitDropInPath('filian', 'cyber_mage'),
     './assets/ova/filian/cyber_mage.png',

@@ -71,6 +71,8 @@ interface SwitchHomeMenuProps {
   onUiSound?: (kind: UiSoundId) => void;
   nowPlayingTitle?: string;
   musicShuffle?: boolean;
+  isBankLocked?: boolean;
+  lockedMusicLabel?: string;
   getAudioTelemetry?: () => AudioTelemetry | null;
   onStepTrack?: (delta: -1 | 1) => void;
   onToggleShuffle?: () => void;
@@ -395,6 +397,8 @@ export function SwitchHomeMenu({
   onUiSound,
   nowPlayingTitle,
   musicShuffle = false,
+  isBankLocked = false,
+  lockedMusicLabel,
   getAudioTelemetry,
   onStepTrack,
   onToggleShuffle,
@@ -530,12 +534,13 @@ export function SwitchHomeMenu({
       const target = e.target as HTMLElement | null;
       const shelfId = target?.getAttribute('data-shelf-id');
       if (!shelfId) return;
+      const silent = Boolean((e as CustomEvent<{ silent?: boolean }>).detail?.silent);
       setActiveRow('shelf');
       setActiveInputDevice('gamepad');
       if (shelfId === focusedModeIdRef.current) return;
       const nextMode = shelfModes.find((m) => m.id === shelfId);
       if (nextMode) {
-        onUiSound?.('focus');
+        if (!silent) onUiSound?.('focus');
         onFocusMode(nextMode);
       }
     };
@@ -544,17 +549,25 @@ export function SwitchHomeMenu({
       const target = e.target as HTMLElement | null;
       const mpId = target?.getAttribute('data-mp-id');
       if (!mpId) return;
+      const silent = Boolean((e as CustomEvent<{ silent?: boolean }>).detail?.silent);
       setActiveRow('multiplayer');
       setActiveInputDevice('gamepad');
       if (mpId === focusedModeIdRef.current) return;
       const nextMode = multiplayerModes.find((m) => m.id === mpId);
       if (nextMode) {
-        onUiSound?.('focus');
+        if (!silent) onUiSound?.('focus');
         onFocusMode(nextMode);
       }
     };
 
-    const onAnyGamepadFocus = () => setActiveInputDevice('gamepad');
+    const onAnyGamepadFocus = (e: Event) => {
+      setActiveInputDevice('gamepad');
+      const target = e.target as HTMLElement | null;
+      const silent = Boolean((e as CustomEvent<{ silent?: boolean }>).detail?.silent);
+      if (silent || !target) return;
+      if (target.hasAttribute('data-shelf-id') || target.hasAttribute('data-mp-id')) return;
+      onUiSound?.('focus');
+    };
     const onPointerInput = () => setActiveInputDevice('keyboard');
 
     shelfEl?.addEventListener('sv-gamepad-focus', onShelfGamepadFocus);
@@ -695,6 +708,8 @@ export function SwitchHomeMenu({
                 trackTitle={nowPlayingTitle}
                 muted={muted}
                 shuffle={musicShuffle}
+                isBankLocked={isBankLocked}
+                lockedLabel={lockedMusicLabel}
                 accentHex={accent}
                 isReducedFlashing={isReducedFlashing}
                 isSouthParkActive={isSouthParkActive}

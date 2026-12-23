@@ -61,6 +61,10 @@ import {
   resolveBodyGameState,
   resolveModeEscapeAction,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const VS_ACCENT_HEX = '#dc2626';
+const VS_GOLD_HEX = '#f59e0b';
 
 type VsMenuScreen = 'home' | 'characters' | 'stages' | 'powerups' | 'grimoire';
 
@@ -668,35 +672,39 @@ export function VampireSurvivorsShell({
         </div>
 
         {/* LEVEL-UP DRAFT MODAL */}
-        {hud?.state === 'LEVEL_UP' && (
+        {hud?.state === 'LEVEL_UP' && (() => {
+          const isSp = hud.character.category === 'south_park' || hud.stage.id === 'south_park_basin';
+          return (
           <div
             data-sv-menu-overlay="true"
             data-gamepad-autofocus="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/72 backdrop-blur-sm"
+            className={`fixed inset-0 z-30 flex items-center justify-center p-4 ${
+              isSp ? 'bg-[#0b0f17]/82' : 'bg-[#050812]/72 backdrop-blur-sm'
+            }`}
           >
             <div
-              style={{
-                '--sv-hero-accent': '#f59e0b',
-                '--sv-hero-accent-2': '#ef4444',
-                '--sv-hero-base': '#120c14',
-                borderColor: 'rgba(251, 191, 36, 0.45)',
-                boxShadow:
-                  '0 26px 64px -20px rgba(0,0,0,0.92), 0 0 44px -22px rgba(245, 158, 11, 0.5)',
-              } as React.CSSProperties}
-              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl overflow-hidden rounded-2xl border"
+              style={buildModeGlassPanelStyle(VS_ACCENT_HEX, {
+                secondaryHex: VS_GOLD_HEX,
+                isMatte: isSp,
+                borderAlpha: '66',
+              }) as React.CSSProperties}
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-2xl overflow-hidden rounded-2xl border ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
             >
-              <div
-                className="h-0.5 w-full"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(90deg, transparent 0%, #f59e0b 50%, transparent 100%)',
-                }}
-                aria-hidden="true"
-              />
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${VS_ACCENT_HEX} 32%, ${VS_GOLD_HEX} 55%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
               <div className="p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-3.5 mb-4">
                   <div>
-                    <p className="text-[11px] font-mono-num font-bold tracking-[0.2em] text-amber-300 uppercase">
+                    <p className="text-[11px] font-mono-num font-bold tracking-[0.2em] text-rose-300 uppercase">
                       Level Up · Level {hud.level}
                     </p>
                     <h2 className="font-display text-3xl font-extrabold tracking-tight text-white leading-tight">
@@ -808,34 +816,39 @@ export function VampireSurvivorsShell({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TREASURE CHEST OVERLAY */}
-        {hud?.state === 'CHEST_OPENING' && (
+        {hud?.state === 'CHEST_OPENING' && (() => {
+          const isSp = hud.character.category === 'south_park' || hud.stage.id === 'south_park_basin';
+          return (
           <div
             data-sv-menu-overlay="true"
             data-gamepad-autofocus="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/76 backdrop-blur-sm"
+            className={`fixed inset-0 z-30 flex items-center justify-center p-4 ${
+              isSp ? 'bg-[#0b0f17]/82' : 'bg-[#050812]/76 backdrop-blur-sm'
+            }`}
           >
             <div
-              style={{
-                '--sv-hero-accent': '#f59e0b',
-                '--sv-hero-accent-2': '#f472b6',
-                '--sv-hero-base': '#140e16',
-                borderColor: 'rgba(251, 191, 36, 0.55)',
-                boxShadow:
-                  '0 26px 64px -20px rgba(0,0,0,0.92), 0 0 48px -20px rgba(245, 158, 11, 0.55)',
-              } as React.CSSProperties}
-              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg overflow-hidden rounded-2xl border text-center"
+              style={buildModeGlassPanelStyle(VS_GOLD_HEX, {
+                secondaryHex: VS_ACCENT_HEX,
+                isMatte: isSp,
+                borderAlpha: '78',
+              }) as React.CSSProperties}
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-lg overflow-hidden rounded-2xl border text-center ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
             >
-              <div
-                className="h-0.5 w-full"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(90deg, transparent 0%, #fbbf24 50%, transparent 100%)',
-                }}
-                aria-hidden="true"
-              />
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${VS_ACCENT_HEX} 25%, #fbbf24 55%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
               <div className="p-6">
                 <div className="inline-flex items-center gap-2 text-amber-300 text-[11px] font-mono-num font-bold tracking-[0.2em] uppercase mb-1">
                   <Trophy className="w-4 h-4" />
@@ -895,7 +908,8 @@ export function VampireSurvivorsShell({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Shared Pause Overlay (default) OR Live Tactical Radar & Stats Modal when requested */}
         <ModePauseOverlay
@@ -935,16 +949,41 @@ export function VampireSurvivorsShell({
           onNextTrack={onNextTrack}
           reducedFlashing={reducedFlashing}
           onToggleReducedFlashing={onToggleReducedFlashing}
+          accentHex={VS_ACCENT_HEX}
+          isMatte={Boolean(hud && (hud.character.category === 'south_park' || hud.stage.id === 'south_park_basin'))}
         />
 
-        {hud?.state === 'PAUSED' && statsModalOpen && (
+        {hud?.state === 'PAUSED' && statsModalOpen && (() => {
+          const isSp = hud.character.category === 'south_park' || hud.stage.id === 'south_park_basin';
+          return (
           <div
             data-sv-menu-overlay="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto"
+            className={`fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${
+              isSp ? 'bg-[#0b0f17]/84' : 'bg-[#050812]/78 backdrop-blur-sm'
+            }`}
           >
-            <div className="w-full max-w-6xl bg-[#140e16] border-2 border-amber-500/60 rounded-lg p-4 sm:p-5 shadow-2xl grid grid-cols-1 lg:grid-cols-12 gap-5 my-auto">
-              <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-amber-500/25 pb-4 lg:pb-0 lg:pr-4">
-                <h3 className="font-display text-lg font-black text-amber-300 uppercase mb-1">
+            <div
+              style={buildModeGlassPanelStyle(VS_ACCENT_HEX, {
+                secondaryHex: VS_GOLD_HEX,
+                isMatte: isSp,
+                borderAlpha: '58',
+              }) as React.CSSProperties}
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-6xl overflow-hidden rounded-2xl border my-auto ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
+            >
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${VS_ACCENT_HEX} 35%, ${VS_GOLD_HEX} 60%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-slate-800/80 pb-4 lg:pb-0 lg:pr-4">
+                <h3 className="font-display text-lg font-extrabold text-rose-200 uppercase mb-1">
                   {hud.character.name} · Stats
                 </h3>
                 {hud.transformTier > 1 && (
@@ -1030,7 +1069,7 @@ export function VampireSurvivorsShell({
                       setStatsModalOpen(false);
                       engineRef.current?.togglePause();
                     }}
-                    className="w-full h-10 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm uppercase cursor-pointer"
+                    className="sv-btn-bevel w-full h-10 rounded-xl border border-rose-400/75 bg-rose-600/85 hover:bg-rose-500 text-white font-bold text-sm uppercase cursor-pointer"
                   >
                     Resume Run
                   </button>
@@ -1041,7 +1080,7 @@ export function VampireSurvivorsShell({
                         setStatsModalOpen(false);
                         engineRef.current?.quitRunToSummary();
                       }}
-                      className="h-9 rounded bg-rose-950/70 hover:bg-rose-900 border border-rose-500/60 text-xs font-bold text-rose-200 cursor-pointer"
+                      className="sv-btn-bevel h-9 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/55 text-xs font-bold text-rose-200 cursor-pointer"
                     >
                       End Run &amp; Bank Gold
                     </button>
@@ -1051,7 +1090,7 @@ export function VampireSurvivorsShell({
                         setStatsModalOpen(false);
                         setExitConfirmOpen(true);
                       }}
-                      className="h-9 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
+                      className="sv-btn-bevel h-9 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer"
                     >
                       Return to Stickfighter
                     </button>
@@ -1059,43 +1098,61 @@ export function VampireSurvivorsShell({
                   <button
                     type="button"
                     onClick={handleToggleRenderMode}
-                    className="w-full h-8 rounded bg-slate-950/90 hover:bg-slate-900 border border-cyan-500/40 text-[11px] font-bold text-cyan-200 cursor-pointer"
+                    className="sv-btn-bevel w-full h-8 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-slate-700/85 hover:border-rose-400/50 text-[11px] font-bold text-slate-200 cursor-pointer"
                   >
                     Renderer: {renderMode === 'webgl_pixi' ? 'WebGL2 GPU Horde' : 'Canvas 2D Classic'} (Switch)
                   </button>
                 </div>
               </div>
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* END OF RUN SUMMARY OVERLAY */}
-        {isEnded && hud?.summary && (
+        {isEnded && hud?.summary && (() => {
+          const isSp = hud.character.category === 'south_park' || hud.stage.id === 'south_park_basin';
+          const summaryAccent = hud.summary.victory ? '#fbbf24' : VS_ACCENT_HEX;
+          return (
           <div
             data-sv-menu-overlay="true"
             data-gamepad-autofocus="true"
-            className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/80 backdrop-blur-md"
+            className={`fixed inset-0 z-30 flex items-center justify-center p-4 ${
+              isSp ? 'bg-[#0b0f17]/84' : 'bg-[#050812]/80 backdrop-blur-md'
+            }`}
           >
             <div
-              style={{
-                '--sv-hero-accent': hud.summary.victory ? '#fbbf24' : '#fb7185',
-                '--sv-hero-accent-2': '#a855f7',
-                '--sv-hero-base': '#120b12',
-                borderColor: hud.summary.victory ? 'rgba(251, 191, 36, 0.5)' : 'rgba(251, 113, 133, 0.45)',
-              } as React.CSSProperties}
-              className="sv-home-atmosphere sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border p-6 shadow-2xl"
+              style={buildModeGlassPanelStyle(summaryAccent, {
+                secondaryHex: hud.summary.victory ? VS_ACCENT_HEX : '#f43f5e',
+                isMatte: isSp,
+                borderAlpha: '60',
+              }) as React.CSSProperties}
+              className={`sv-home-atmosphere sv-surface-glass sv-panel-enter w-full max-w-2xl overflow-hidden rounded-2xl border ${
+                isSp ? 'bg-[#171f2b]' : 'sv-gallery-wash'
+              }`}
             >
-              <div className="text-center border-b border-amber-500/30 pb-4 mb-4">
+              {!isSp && (
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${summaryAccent} 50%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="p-6">
+              <div className="text-center border-b border-slate-800/80 pb-4 mb-4">
                 <div
                   className={`text-xs font-black tracking-widest uppercase ${
-                    hud.summary.victory ? 'text-amber-300' : 'text-rose-400'
+                    hud.summary.victory ? 'text-amber-300' : 'text-rose-300'
                   }`}
                 >
                   {hud.stage.name}
                 </div>
                 <h2
                   className={`font-display text-4xl font-black mt-1 ${
-                    hud.summary.victory ? 'text-amber-300' : 'text-rose-500'
+                    hud.summary.victory ? 'text-amber-300' : 'text-rose-400'
                   }`}
                 >
                   {hud.summary.victory ? 'STAGE COMPLETED' : 'GAME OVER'}
@@ -1189,9 +1246,11 @@ export function VampireSurvivorsShell({
                   ← Stickfighter
                 </button>
               </div>
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
         </div>
       </div>
     );
@@ -1206,7 +1265,8 @@ export function VampireSurvivorsShell({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-30 bg-[#0d080c] text-slate-100 overflow-y-auto flex flex-col"
+      style={getModeGlassVars(VS_ACCENT_HEX, { secondaryHex: VS_GOLD_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere sv-gallery-wash fixed inset-0 z-30 text-slate-100 overflow-y-auto flex flex-col"
     >
       <ModeShellHeader
         modeTitle="Vampire Survivors"
@@ -1261,13 +1321,13 @@ export function VampireSurvivorsShell({
                 key={tab.id}
                 type="button"
                 onClick={() => setMenuScreen(tab.id)}
-                className={`h-11 px-3 rounded-md border text-xs font-extrabold uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                className={`sv-btn-bevel h-11 px-3 rounded-xl border text-xs font-extrabold uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer transition-colors backdrop-blur-md ${
                   active
-                    ? 'bg-gradient-to-b from-red-700/80 to-rose-950 border-amber-400 text-amber-200'
-                    : 'bg-[#171018] hover:bg-[#221623] border-slate-800 text-slate-300'
+                    ? 'bg-red-600/28 border-red-400/75 text-white shadow-[0_0_24px_-10px_rgba(220,38,38,0.85)]'
+                    : 'bg-slate-950/60 hover:bg-slate-900/80 border-slate-800/85 text-slate-300 hover:border-slate-700'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-rose-300' : 'text-slate-400'}`} />
                 <span className="truncate">{tab.label}</span>
               </button>
             );
@@ -1277,7 +1337,15 @@ export function VampireSurvivorsShell({
         {/* SCREEN 1: HOME HUB */}
         {menuScreen === 'home' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-7 bg-gradient-to-br from-[#1d1016] via-[#130b11] to-[#0b070c] border-2 border-amber-500/60 rounded-lg p-6 flex flex-col justify-between shadow-2xl">
+            <div className="lg:col-span-7 sv-surface-glass sv-panel-enter overflow-hidden rounded-2xl border border-red-500/35 bg-[#0f0b12]/72 backdrop-blur-md flex flex-col justify-between shadow-2xl">
+              <div
+                className="h-0.5 w-full"
+                style={{
+                  backgroundImage: `linear-gradient(90deg, transparent 0%, ${VS_ACCENT_HEX} 45%, ${VS_GOLD_HEX} 65%, transparent 100%)`,
+                }}
+                aria-hidden="true"
+              />
+              <div className="p-6 flex-1 flex flex-col justify-between">
               <div>
                 <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-rose-400 mb-2">
                   <Crown className="w-4 h-4 text-amber-400" />
@@ -1318,17 +1386,18 @@ export function VampireSurvivorsShell({
                 <button
                   type="button"
                   onClick={handleStartRun}
-                  className="flex-1 h-14 rounded-md bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:from-red-500 hover:to-amber-400 border-2 border-amber-300 text-white font-black text-lg tracking-wider uppercase flex items-center justify-center gap-3 shadow-lg cursor-pointer"
+                  className="sv-btn-bevel flex-1 h-14 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:from-red-500 hover:to-amber-400 border border-amber-300/75 text-white font-black text-lg tracking-wider uppercase flex items-center justify-center gap-3 shadow-lg cursor-pointer"
                 >
                   <Play className="w-5 h-5 fill-current" />
                   <span>Start Survivors Run</span>
                 </button>
               </div>
+              </div>
             </div>
 
             <div className="lg:col-span-5 flex flex-col gap-4">
               {/* Selected Hero Summary Card */}
-              <div className="bg-[#171018] border border-amber-500/45 rounded-lg p-5 flex-1 flex flex-col justify-between">
+              <div className="sv-surface-glass rounded-2xl border border-slate-700/75 bg-[#0f0b12]/68 backdrop-blur-md p-5 flex-1 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
@@ -1400,7 +1469,7 @@ export function VampireSurvivorsShell({
               </div>
 
               {/* Selected Stage Summary Card */}
-              <div className="bg-[#171018] border border-amber-500/45 rounded-lg p-5 flex-1 flex flex-col justify-between">
+              <div className="sv-surface-glass rounded-2xl border border-slate-700/75 bg-[#0f0b12]/68 backdrop-blur-md p-5 flex-1 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
@@ -1436,13 +1505,13 @@ export function VampireSurvivorsShell({
                   value={charQuery}
                   onChange={(e) => setCharQuery(e.target.value)}
                   placeholder="Search heroes or boss avatars..."
-                  className="w-full h-10 pl-9 pr-3 rounded-md bg-[#171018] border border-slate-700 focus:border-amber-400 focus:outline-none text-xs text-white"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-950/75 border border-slate-700/85 focus:border-red-400 focus:outline-none text-xs text-white backdrop-blur-md"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleStartRun}
-                className="h-10 px-5 rounded bg-red-600 hover:bg-red-500 border border-amber-300 text-xs font-black uppercase text-white cursor-pointer shrink-0"
+                className="sv-btn-bevel h-10 px-5 rounded-xl bg-red-600 hover:bg-red-500 border border-rose-300/70 text-xs font-black uppercase text-white cursor-pointer shrink-0"
               >
                 Launch with {selectedCharacter.name} →
               </button>
@@ -1454,10 +1523,10 @@ export function VampireSurvivorsShell({
                   key={cat.id}
                   type="button"
                   onClick={() => setCharFilter(cat.id)}
-                  className={`px-2.5 py-1.5 rounded text-xs font-bold border cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
                     charFilter === cat.id
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                      : 'bg-[#171018] border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-red-500/20 border-red-400/80 text-rose-100'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                   }`}
                 >
                   {cat.label}
@@ -1478,12 +1547,12 @@ export function VampireSurvivorsShell({
                     key={c.id}
                     type="button"
                     onClick={() => handleSelectOrBuyCharacter(c)}
-                    className={`text-left p-3.5 rounded-md border transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                    className={`sv-surface-card sv-btn-bevel text-left p-4 rounded-2xl border transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between gap-2 backdrop-blur-md ${
                       isSelected
-                        ? 'bg-[#2a1722] border-amber-400 ring-1 ring-amber-400/50'
+                        ? 'bg-red-950/42 border-red-400/90 ring-1 ring-red-400/45'
                         : isUnlocked
-                          ? 'bg-[#171018] hover:bg-[#221623] border-slate-800 hover:border-amber-500/50'
-                          : 'bg-[#120d13] border-slate-800/80 opacity-85 hover:opacity-100'
+                          ? 'bg-slate-950/65 hover:bg-slate-900/80 border-slate-800/90 hover:border-red-400/50'
+                          : 'bg-slate-950/45 border-slate-800/70 opacity-85 hover:opacity-100'
                     }`}
                   >
                     <div>
@@ -1564,10 +1633,10 @@ export function VampireSurvivorsShell({
                   key={st.id}
                   type="button"
                   onClick={() => handleSelectStage(st)}
-                  className={`text-left p-5 rounded-lg border-2 transition-colors cursor-pointer ${
+                  className={`sv-surface-card sv-btn-bevel text-left p-5 rounded-2xl border transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 cursor-pointer backdrop-blur-md ${
                     active
-                      ? 'bg-[#261620] border-amber-400'
-                      : 'bg-[#171018] hover:bg-[#211522] border-slate-800'
+                      ? 'bg-red-950/38 border-red-400/90 ring-1 ring-red-400/45'
+                      : 'bg-slate-950/65 hover:bg-slate-900/80 border-slate-800/90 hover:border-red-400/45'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1604,9 +1673,9 @@ export function VampireSurvivorsShell({
         {/* SCREEN 4: PERMANENT POWERUPS SHOP */}
         {menuScreen === 'powerups' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#171018] border border-amber-500/40 rounded-lg p-4">
+            <div className="sv-surface-glass flex flex-wrap items-center justify-between gap-3 bg-[#0f0b12]/72 backdrop-blur-md border border-red-500/35 rounded-2xl p-4 sm:p-5">
               <div>
-                <h2 className="font-display text-xl font-black text-amber-300 uppercase">
+                <h2 className="font-display text-xl font-extrabold text-white uppercase">
                   Permanent Meta PowerUps
                 </h2>
                 <p className="text-xs text-slate-300">
@@ -1616,7 +1685,7 @@ export function VampireSurvivorsShell({
               <button
                 type="button"
                 onClick={handleRefundMeta}
-                className="h-9 px-3.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                className="sv-btn-bevel h-9 px-3.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Refund All Gold</span>
@@ -1633,11 +1702,11 @@ export function VampireSurvivorsShell({
                 return (
                   <div
                     key={pu.id}
-                    className="p-4 rounded-md bg-[#171018] border border-slate-800 flex flex-col justify-between gap-3"
+                    className="sv-surface-card p-4 rounded-2xl bg-slate-950/68 backdrop-blur-md border border-slate-800/90 hover:border-red-400/40 transition-colors flex flex-col justify-between gap-3"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-black text-sm text-white">{pu.name}</span>
+                        <span className="font-extrabold text-sm text-white">{pu.name}</span>
                         <span
                           className="text-xs font-mono-num font-bold"
                           style={{ color: pu.color }}
@@ -1653,9 +1722,9 @@ export function VampireSurvivorsShell({
                         {Array.from({ length: pu.maxRank }).map((_, idx) => (
                           <span
                             key={idx}
-                            className="h-2 flex-1 rounded-sm"
+                            className="h-2 flex-1 rounded-full"
                             style={{
-                              backgroundColor: idx < rank ? pu.color : '#291d2b',
+                              backgroundColor: idx < rank ? pu.color : 'rgba(51, 65, 85, 0.55)',
                             }}
                           />
                         ))}
@@ -1666,12 +1735,12 @@ export function VampireSurvivorsShell({
                       type="button"
                       disabled={!canBuy}
                       onClick={() => handleBuyMeta(pu.id)}
-                      className={`h-9 rounded text-xs font-black uppercase cursor-pointer transition-colors ${
+                      className={`sv-btn-bevel h-9 rounded-xl text-xs font-black uppercase cursor-pointer transition-colors ${
                         maxed
                           ? 'bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 cursor-default'
                           : canBuy
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            : 'bg-slate-900 border border-slate-800 text-slate-500 cursor-not-allowed'
+                            ? 'bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white border border-amber-300/60'
+                            : 'bg-slate-900/85 border border-slate-800 text-slate-500 cursor-not-allowed'
                       }`}
                     >
                       {maxed ? 'MAXED OUT' : `Upgrade · ${cost} Gold`}
@@ -1685,10 +1754,10 @@ export function VampireSurvivorsShell({
 
         {/* SCREEN 5: WEAPON EVOLUTION GRIMOIRE */}
         {menuScreen === 'grimoire' && (
-          <div className="bg-[#171018] border border-amber-500/45 rounded-lg p-5">
+          <div className="sv-surface-glass bg-[#0f0b12]/72 backdrop-blur-md border border-red-500/35 rounded-2xl p-5 sm:p-6">
             <div className="flex items-center gap-2 mb-3">
-              <Swords className="w-5 h-5 text-amber-300" />
-              <h2 className="font-display text-xl font-black text-white uppercase">
+              <Swords className="w-5 h-5 text-rose-300" />
+              <h2 className="font-display text-xl font-extrabold text-white uppercase">
                 Weapon Evolutions & Passive Synergies
               </h2>
             </div>

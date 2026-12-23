@@ -26,6 +26,10 @@ import {
   resolveBodyGameState,
   resolveModeEscapeAction,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const VB_ACCENT_HEX = '#38bdf8';
+const VB_SECONDARY_HEX = '#0ea5e9';
 import {
   BRAWL_INPUT_BUFFER_SEC,
   createBrawlBufferedQueue,
@@ -644,7 +648,10 @@ export function VectorBrawlShell({
   const winnerFighter = hudFighters.find((f) => f.slot === winnerSlot);
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[#060912] text-slate-100 select-none overflow-hidden">
+    <div
+      style={getModeGlassVars(VB_ACCENT_HEX, { secondaryHex: VB_SECONDARY_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-40 flex flex-col bg-[#060912] text-slate-100 select-none overflow-hidden"
+    >
       {/* Shared Switch-Glass Top Bar */}
       <ModeShellHeader
         modeTitle="Vector Brawl"
@@ -686,7 +693,7 @@ export function VectorBrawlShell({
         onToggleMute={onToggleMute}
         onChangeVolumes={onChangeVolumes}
         helpModeId="vector_brawl"
-        accentHex="#22d3ee"
+        accentHex={VB_ACCENT_HEX}
         extraRightSlot={
           <button
             type="button"
@@ -709,12 +716,23 @@ export function VectorBrawlShell({
           <div className="max-w-6xl mx-auto space-y-5">
             {/* Records + Match Rules */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-4 space-y-3">
+              <div
+                style={buildModeGlassPanelStyle(VB_ACCENT_HEX, { secondaryHex: VB_SECONDARY_HEX, borderAlpha: '42' }) as React.CSSProperties}
+                className="sv-surface-glass sv-gallery-wash sv-panel-enter lg:col-span-2 rounded-2xl border overflow-hidden"
+              >
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${VB_ACCENT_HEX} 50%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-sky-400" /> Select Stage
                   </h2>
-                  <span className="text-[11px] text-slate-400">{activeCount} Fighters Ready</span>
+                  <span className="text-[11px] text-slate-300">{activeCount} Fighters Ready</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {BRAWL_STAGES.map((st) => {
@@ -724,10 +742,10 @@ export function VectorBrawlShell({
                         key={st.id}
                         type="button"
                         onClick={() => setConfig((p) => ({ ...p, stageId: st.id as BrawlStageId }))}
-                        className={`rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
+                        className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
                           active
-                            ? 'bg-slate-800/95 border-sky-400'
-                            : 'bg-slate-900/75 border-slate-800 hover:border-slate-600'
+                            ? 'bg-sky-500/15 border-sky-400 ring-1 ring-sky-400/40'
+                            : 'bg-slate-950/60 border-slate-700/60 hover:border-sky-400/45'
                         }`}
                       >
                         <svg viewBox={`0 0 ${BRAWL_WIDTH} ${BRAWL_HEIGHT}`} className="w-full aspect-video rounded-md mb-2 bg-slate-950">
@@ -782,9 +800,13 @@ export function VectorBrawlShell({
                     );
                   })}
                 </div>
+                </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4 flex flex-col justify-between gap-3">
+              <div
+                style={buildModeGlassPanelStyle(VB_ACCENT_HEX, { secondaryHex: VB_SECONDARY_HEX, borderAlpha: '42' }) as React.CSSProperties}
+                className="sv-surface-glass sv-gallery-wash sv-panel-enter rounded-2xl border p-4 flex flex-col justify-between gap-3"
+              >
                 <div className="space-y-3">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                     <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" /> Match Rules
@@ -859,10 +881,10 @@ export function VectorBrawlShell({
                 return (
                   <div
                     key={slot.slot}
-                    className={`rounded-2xl border p-4 space-y-3 transition-opacity ${
+                    className={`sv-surface-glass rounded-2xl border p-4 space-y-3 transition-opacity backdrop-blur-md ${
                       disabled
-                        ? 'border-slate-800/70 bg-slate-950/45 opacity-60'
-                        : 'border-slate-700 bg-slate-950/85'
+                        ? 'border-slate-800/60 opacity-55'
+                        : 'border-slate-700/70'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1047,8 +1069,19 @@ export function VectorBrawlShell({
 
       {/* Results Screen */}
       {phase === 'results' && (
-        <div className="flex-1 flex items-center justify-center p-4 bg-gradient-to-b from-slate-950 to-[#060912]">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-950/95 p-6 space-y-5 shadow-2xl">
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div
+            style={buildModeGlassPanelStyle(VB_ACCENT_HEX, { secondaryHex: VB_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl rounded-2xl border overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${VB_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6 space-y-5">
             <div className="text-center space-y-1">
               <div className="inline-flex items-center gap-2 text-amber-300 text-xs font-black uppercase tracking-widest">
                 <Crown className="w-4 h-4" /> Match Complete
@@ -1117,6 +1150,7 @@ export function VectorBrawlShell({
                 Main Menu
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -1124,6 +1158,7 @@ export function VectorBrawlShell({
       <ModePauseOverlay
         open={phase === 'playing' && paused}
         modeTitle="Vector Brawl"
+        accentHex={VB_ACCENT_HEX}
         phaseLabel={`${activeCount}P Stock Fighter`}
         isRunActive={phase === 'playing'}
         pauseReason={clock.pauseReason}

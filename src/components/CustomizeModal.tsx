@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, Gamepad2, SlidersHorizontal, Swords, Wifi, X } from 'lucide-react';
 import { NowPlayingBar } from './NowPlayingBar';
+import { ModeArtSlot } from './ModeArtSlot';
 import {
   deriveAmbientBaseColor,
   deriveSecondaryAccent,
 } from '../game/menuColorSystem';
 import type { AudioTelemetry, UiSoundId } from '../game/audio';
+import type { ModeCatalogEntry } from '../game/modeCatalog';
 
 const CustomizeUiSoundContext = createContext<((kind: UiSoundId) => void) | undefined>(undefined);
 
@@ -119,6 +121,7 @@ export function CustomizeToggleRow({
 interface CustomizeModalProps {
   open: boolean;
   modeKey: string;
+  mode?: ModeCatalogEntry;
   title: string;
   subtitle: string;
   accentHex?: string;
@@ -133,6 +136,8 @@ interface CustomizeModalProps {
   nowPlayingTitle?: string;
   muted?: boolean;
   musicShuffle?: boolean;
+  isBankLocked?: boolean;
+  lockedMusicLabel?: string;
   isReducedFlashing?: boolean;
   getAudioTelemetry?: () => AudioTelemetry | null;
   onStepTrack?: (delta: -1 | 1) => void;
@@ -148,6 +153,7 @@ interface CustomizeModalProps {
 export function CustomizeModal({
   open,
   modeKey,
+  mode,
   title,
   subtitle,
   accentHex = '#38bdf8',
@@ -162,6 +168,8 @@ export function CustomizeModal({
   nowPlayingTitle,
   muted = false,
   musicShuffle = false,
+  isBankLocked = false,
+  lockedMusicLabel,
   isReducedFlashing = false,
   getAudioTelemetry,
   onStepTrack,
@@ -173,6 +181,9 @@ export function CustomizeModal({
   const [activeSection, setActiveSection] = useState<CustomizeSectionId>(defaultSectionId);
   const prevOpenRef = useRef(false);
   const prevModeKeyRef = useRef(modeKey);
+  const glowRef = useRef<HTMLDivElement | null>(null);
+  const glowLevelRef = useRef(0);
+  const canPulseBackdrop = open && !isSouthParkActive && !isReducedFlashing && !muted && Boolean(getAudioTelemetry);
 
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;
@@ -186,6 +197,42 @@ export function CustomizeModal({
     prevModeKeyRef.current = modeKey;
   }, [open, modeKey, sections, activeSection]);
 
+  useEffect(() => {
+    const el = glowRef.current;
+    if (!el || !open || isSouthParkActive) return;
+
+    if (!canPulseBackdrop) {
+      glowLevelRef.current = 0;
+      el.style.opacity = '0.24';
+      el.style.transform = 'scale(1)';
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, Math.max(0.008, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const tel = getAudioTelemetry?.();
+      const target = tel?.isLiveAudio
+        ? Math.min(1, tel.bass * 0.58 + tel.pulse * 0.34 + tel.mid * 0.18)
+        : 0;
+      const lerp = Math.min(1, dt * (target > glowLevelRef.current ? 10 : 5.5));
+      const next = glowLevelRef.current + (target - glowLevelRef.current) * lerp;
+      glowLevelRef.current = next;
+
+      el.style.opacity = (0.22 + next * 0.24).toFixed(3);
+      el.style.transform = `scale(${(1 + next * 0.045).toFixed(4)})`;
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, isSouthParkActive, canPulseBackdrop, getAudioTelemetry]);
+
   if (!open || sections.length === 0) return null;
 
   const resolvedSection = sections.some((s) => s.id === activeSection)
@@ -193,11 +240,12 @@ export function CustomizeModal({
     : sections[0].id;
   const activeMeta = sections.find((s) => s.id === resolvedSection) ?? sections[0];
   const indicatorHex = isSouthParkActive ? '#e2e8f0' : accentHex;
+  const secondaryHex = isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(indicatorHex);
   const HeaderIcon = SECTION_ICON_MAP[activeMeta.icon];
   const customizeAtmosphereStyle = {
     ...(panelStyle ?? {}),
     '--sv-hero-accent': indicatorHex,
-    '--sv-hero-accent-2': isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(indicatorHex),
+    '--sv-hero-accent-2': secondaryHex,
     '--sv-hero-base': isSouthParkActive ? '#171f2b' : deriveAmbientBaseColor(indicatorHex),
   } as CSSProperties;
 
@@ -210,14 +258,45 @@ export function CustomizeModal({
       className="fixed inset-0 z-40 h-screen w-screen overflow-hidden bg-[#0b0d12]"
     >
       <div
-        className={`sv-menu-themed sv-screen-enter sv-home-atmosphere flex h-full w-full flex-col overflow-hidden text-slate-100 ${
+        className={`sv-menu-themed sv-screen-enter sv-home-atmosphere relative flex h-full w-full flex-col overflow-hidden text-slate-100 ${
           isSouthParkActive ? 'bg-[#171f2b]' : 'sv-gallery-wash'
         }`}
         style={customizeAtmosphereStyle}
       >
+        {/* Focused mode hero backdrop peek, gentle audio-reactive glow & readability scrim (disabled in South Park matte mode) */}
+        {!isSouthParkActive && (
+          <>
+            {mode && (
+              <ModeArtSlot
+                mode={mode}
+                variant="backdrop"
+                matte={false}
+                className="z-0"
+              />
+            )}
+            <div
+              ref={glowRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 origin-center transform-gpu"
+              style={{
+                opacity: 0.24,
+                backgroundImage: `radial-gradient(56% 62% at 78% 24%, ${indicatorHex}66 0%, transparent 66%), radial-gradient(48% 54% at 18% 82%, ${secondaryHex}40 0%, transparent 70%)`,
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0"
+              style={{
+                backgroundImage:
+                  'linear-gradient(90deg, rgba(9,11,16,0.88) 0%, rgba(9,11,16,0.68) 48%, rgba(9,11,16,0.48) 100%), linear-gradient(180deg, rgba(9,11,16,0.44) 0%, rgba(9,11,16,0.16) 46%, rgba(9,11,16,0.74) 100%)',
+              }}
+            />
+          </>
+        )}
+
         {/* Switch-style Top Bar */}
         <header
-          className="flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
+          className="relative z-10 flex items-center justify-between gap-4 border-b border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-4 shrink-0 transition-[background-image] duration-500"
           style={
             isSouthParkActive
               ? undefined
@@ -253,6 +332,8 @@ export function CustomizeModal({
                   trackTitle={nowPlayingTitle}
                   muted={muted}
                   shuffle={musicShuffle}
+                  isBankLocked={isBankLocked}
+                  lockedLabel={lockedMusicLabel}
                   accentHex={indicatorHex}
                   isReducedFlashing={isReducedFlashing}
                   isSouthParkActive={isSouthParkActive}
@@ -281,7 +362,7 @@ export function CustomizeModal({
         </header>
 
         {/* Main Split Pane (Left Switch Sidebar + Right Hairline Content) */}
-        <div className="flex flex-1 min-h-0 flex-col md:flex-row">
+        <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row">
           {sections.length > 1 ? (
             <nav
               aria-label="Customize Categories"
@@ -357,7 +438,7 @@ export function CustomizeModal({
         </div>
 
         {/* Switch-style Bottom Console Legend Bar */}
-        <footer className="flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
+        <footer className="relative z-10 flex items-center justify-between gap-4 border-t border-slate-800/90 bg-[#0d1017]/82 backdrop-blur-md px-5 sm:px-7 py-3 shrink-0">
           <div className="flex items-center gap-4 text-xs text-slate-400 shrink-0">
             <span className="hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap">
               <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full border border-slate-700 bg-slate-900 px-1.5 font-mono-num text-[10px] font-bold text-slate-200">

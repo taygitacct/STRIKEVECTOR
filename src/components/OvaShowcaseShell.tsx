@@ -48,6 +48,11 @@ import {
   hasBespokeBossSprite,
 } from '../rendering/bespokeBossSprite';
 import {
+  drawBespokeHeroSprite,
+  hasBespokeHeroSprite,
+} from '../game/vectormonHeroSprites';
+import { THEMED_UNIVERSES } from '../game/themedUniverses';
+import {
   buildBossRigAppearance,
   createSettledRig,
   drawRigToCanvas,
@@ -96,7 +101,9 @@ function LiveModelCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const poseRef = useRef<GalleryPoseId>(pose);
   const poseElapsedRef = useRef(0);
-  const hasSprite = hasBespokeBossSprite(entry.id);
+  const hasBossSprite = hasBespokeBossSprite(entry.id);
+  const hasHeroSprite = hasBespokeHeroSprite(entry.id);
+  const hasSprite = hasBossSprite || hasHeroSprite;
 
   useEffect(() => {
     if (poseRef.current !== pose) {
@@ -161,19 +168,33 @@ function LiveModelCanvas({
       ctx.restore();
 
       if (mode === 'sprite' && hasSprite) {
-        drawBespokeBossSprite(ctx, {
-          bossId: entry.id,
-          x: feetX,
-          y: 372,
-          facing: 1,
-          scale: 1,
-          rawSpriteScale: 4.35,
-          time: timeSec,
-          isBack: backView,
-          shiny,
-          isPaperCutout: false,
-          staticPose: reducedMotion,
-        });
+        if (hasBossSprite) {
+          drawBespokeBossSprite(ctx, {
+            bossId: entry.id,
+            x: feetX,
+            y: 372,
+            facing: 1,
+            scale: 1,
+            rawSpriteScale: 4.35,
+            time: timeSec,
+            isBack: backView,
+            shiny,
+            isPaperCutout: false,
+            staticPose: reducedMotion,
+          });
+        } else {
+          drawBespokeHeroSprite(ctx, {
+            heroId: entry.id,
+            x: feetX,
+            y: 372,
+            scale: 4.35,
+            time: timeSec,
+            isBack: backView,
+            shiny,
+            accentHex: entry.accentHex,
+            staticPose: reducedMotion,
+          });
+        }
       } else {
         drawRigToCanvas(ctx, {
           rig,
@@ -216,7 +237,7 @@ function LiveModelCanvas({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [entry, edition, mode, shiny, backView, showBackdrop, hasSprite, reducedMotion]);
+  }, [entry, edition, mode, shiny, backView, showBackdrop, hasSprite, hasBossSprite, reducedMotion]);
 
   return (
     <canvas
@@ -294,6 +315,28 @@ export function OvaShowcaseShell({
     return map;
   }, []);
 
+  const heroEntryMap = useMemo(() => {
+    const map = new Map<string, BossCatalogEntry>();
+    for (const def of Object.values(THEMED_UNIVERSES)) {
+      for (const hero of def.heroes) {
+        map.set(hero.id, {
+          id: hero.id,
+          name: hero.name,
+          subtitle: hero.seriesTag,
+          sourceLabel: def.name,
+          kind: 'themed',
+          themedUniverseId: def.id,
+          accentHex: hero.accentHex,
+          primaryColor: hero.primaryColor,
+          glowColor: hero.accentColor,
+          modes: [def.id],
+          universeSpec: hero,
+        });
+      }
+    }
+    return map;
+  }, []);
+
   const filteredGirls = useMemo<readonly OvaCreatorProfile[]>(() => {
     if (filter === 'vtuber') return OVA_CREATOR_GIRLS.filter((g) => g.category === 'vtuber');
     if (filter === 'streamer') return OVA_CREATOR_GIRLS.filter((g) => g.category === 'streamer');
@@ -312,11 +355,16 @@ export function OvaShowcaseShell({
   }, [filteredGirls, saveState.lastCharacterId]);
 
   const activeEdition = OVA_EDITION_BY_ID[saveState.lastEditionId] ?? OVA_EDITIONS[0]!;
-  const activeBossEntry = bossEntryMap.get(activeCreator.id) ?? null;
-  const active3DBossId = activeBossEntry
-    ? matchFinale3DBossId(activeBossEntry.id, activeBossEntry.name)
-    : null;
-  const activeHasBespokeSprite = hasBespokeBossSprite(activeCreator.id);
+  const activeBossEntry =
+    activeCreator.source === 'hero'
+      ? heroEntryMap.get(activeCreator.id) ?? null
+      : bossEntryMap.get(activeCreator.id) ?? null;
+  const active3DBossId =
+    activeBossEntry && activeCreator.source !== 'hero'
+      ? matchFinale3DBossId(activeBossEntry.id, activeBossEntry.name)
+      : null;
+  const activeHasBespokeSprite =
+    hasBespokeBossSprite(activeCreator.id) || hasBespokeHeroSprite(activeCreator.id);
   const activeOilPainting = getBossPortraitPainting(activeCreator.id);
   const activeSlot = getOvaCatalogSlot(activeCreator.id, activeEdition.id);
   const activeSlotKey = makeOvaSlotKey(activeCreator.id, activeEdition.id);

@@ -76,14 +76,22 @@ export type UiSoundId =
   | 'page';
 
 const UI_SOUND_COOLDOWN_MS: Record<UiSoundId, number> = {
-  focus: 48,
-  confirm: 70,
-  back: 70,
-  tab: 60,
-  toggle_on: 58,
-  toggle_off: 58,
-  page: 85,
+  focus: 52,
+  confirm: 68,
+  back: 68,
+  tab: 58,
+  toggle_on: 55,
+  toggle_off: 55,
+  page: 82,
 };
+
+const UI_FOCUS_BLOOPS = [1, 1.1225, 1.2599, 1.1225] as const;
+
+const TRACK_CROSSFADE_OUT_MS = 180;
+const TRACK_CROSSFADE_IN_MS = 850;
+const BGM_INITIAL_FADE_IN_MS = 650;
+const BOSS_CROSSFADE_OUT_MS = 150;
+const BOSS_CROSSFADE_IN_MS = 680;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -140,6 +148,8 @@ export class AudioEngine {
   private pendingBossThemeId: string | null | undefined = undefined;
   private lastVoiceBlipMs = 0;
   private lastUiSoundMs: Partial<Record<UiSoundId, number>> = {};
+  private uiFocusStep = 0;
+  private lastUiFocusMs = 0;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bossThemeOverride: ArcadeTrackDef | null = null;
   private menuMusicLocked = false;
@@ -369,7 +379,7 @@ export class AudioEngine {
     }, 18);
   }
 
-  private fadeInBgm(durationMs = 240): void {
+  private fadeInBgm(durationMs = BGM_INITIAL_FADE_IN_MS, forceFromZero = false): void {
     const bgm = this.bgm;
     if (!bgm || this.muted) return;
     this.clearBgmFadeTimer();
@@ -380,10 +390,17 @@ export class AudioEngine {
       if (this.ctx.state === 'running') {
         const now = this.ctx.currentTime;
         const curGain = this.bgmGain.gain.value;
+        const startGain = forceFromZero ? 0.0008 : Math.max(0.0008, curGain);
         this.bgmGain.gain.cancelScheduledValues(now);
-        if (curGain < targetGain * 0.96) {
-          this.bgmGain.gain.setValueAtTime(Math.max(0.001, curGain), now);
-          this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.05, durationMs / 1000));
+        if (forceFromZero || curGain < targetGain * 0.96) {
+          const durSec = Math.max(0.08, durationMs / 1000);
+          this.bgmGain.gain.setValueAtTime(startGain, now);
+          // Smooth two-segment ease-in (gentle bloom without abrupt jump)
+          this.bgmGain.gain.linearRampToValueAtTime(
+            targetGain * 0.42,
+            now + durSec * 0.36,
+          );
+          this.bgmGain.gain.linearRampToValueAtTime(targetGain, now + durSec);
         } else {
           this.bgmGain.gain.setValueAtTime(targetGain, now);
         }
@@ -398,15 +415,23 @@ export class AudioEngine {
       bgm.volume = 1;
       return;
     }
-    const startVol = bgm.volume > 0.02 && bgm.volume < targetVol ? bgm.volume : targetVol;
-    if (startVol >= targetVol * 0.96 && !bgm.paused && bgm.currentTime > 0) {
+    const startVol = forceFromZero
+      ? 0.01
+      : bgm.volume > 0.02 && bgm.volume < targetVol
+        ? bgm.volume
+        : targetVol;
+    if (!forceFromZero && startVol >= targetVol * 0.96 && !bgm.paused && bgm.currentTime > 0) {
       bgm.volume = targetVol;
       return;
     }
     const start = performance.now();
-    const initialVol = bgm.paused || bgm.currentTime <= 0 ? targetVol : Math.max(0.01, startVol);
+    const initialVol = forceFromZero
+      ? 0.01
+      : bgm.paused || bgm.currentTime <= 0
+        ? 0.01
+        : Math.max(0.01, startVol);
     bgm.volume = initialVol;
-    if (initialVol >= targetVol * 0.98) {
+    if (!forceFromZero && initialVol >= targetVol * 0.98) {
       return;
     }
     this.bgmFadeTimer = window.setInterval(() => {
@@ -422,7 +447,24 @@ export class AudioEngine {
     }, 18);
   }
 
-  private crossfadeSymphonicSwitch(swapFn: () => void, outMs = 110, inMs = 220): void {
+  private fadeInSymphonicBus(inMs = TRACK_CROSSFADE_IN_MS, startFromNearZero = true): void {
+    const bus = this.symphonicBus;
+    const ctx = this.ctx;
+    if (!bus || !ctx || ctx.state !== 'running' || this.muted) return;
+    const now = ctx.currentTime;
+    const durSec = Math.max(0.08, inMs / 1000);
+    const startGain = startFromNearZero ? 0.001 : Math.max(0.001, Math.min(0.72, bus.gain.value));
+    bus.gain.cancelScheduledValues(now);
+    bus.gain.setValueAtTime(startGain, now);
+    bus.gain.linearRampToValueAtTime(0.32, now + durSec * 0.38);
+    bus.gain.linearRampToValueAtTime(0.72, now + durSec);
+  }
+
+  private crossfadeSymphonicSwitch(
+    swapFn: () => void,
+    outMs = TRACK_CROSSFADE_OUT_MS,
+    inMs = TRACK_CROSSFADE_IN_MS,
+  ): void {
     const token = ++this.crossfadeToken;
     if (this.crossfadeTimer !== null) {
       window.clearTimeout(this.crossfadeTimer);
@@ -432,27 +474,20 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!bus || !ctx || ctx.state !== 'running' || this.muted || this.symphonicTimer === null) {
       swapFn();
-      if (bus && ctx && ctx.state === 'running' && !this.muted) {
-        const now = ctx.currentTime;
-        bus.gain.cancelScheduledValues(now);
-        bus.gain.setValueAtTime(0.72, now);
-      }
+      this.fadeInSymphonicBus(inMs, true);
       return;
     }
     const now = ctx.currentTime;
     bus.gain.cancelScheduledValues(now);
-    bus.gain.setValueAtTime(bus.gain.value, now);
-    bus.gain.linearRampToValueAtTime(0.02, now + Math.max(0.04, outMs / 1000));
+    bus.gain.setValueAtTime(Math.max(0.001, bus.gain.value), now);
+    bus.gain.linearRampToValueAtTime(0.001, now + Math.max(0.05, outMs / 1000));
     this.crossfadeTimer = window.setTimeout(() => {
       this.crossfadeTimer = null;
       if (this.destroyed || token !== this.crossfadeToken) return;
       this.pendingBossThemeId = undefined;
       swapFn();
-      if (this.symphonicBus && this.ctx && this.ctx.state === 'running' && !this.muted) {
-        const t = this.ctx.currentTime;
-        this.symphonicBus.gain.cancelScheduledValues(t);
-        this.symphonicBus.gain.setValueAtTime(Math.max(0.02, this.symphonicBus.gain.value), t);
-        this.symphonicBus.gain.linearRampToValueAtTime(0.72, t + Math.max(0.06, inMs / 1000));
+      if (this.musicTheme !== 'arcade' || this.bossThemeOverride) {
+        this.fadeInSymphonicBus(inMs, true);
       }
     }, outMs);
   }
@@ -547,10 +582,10 @@ export class AudioEngine {
     return computeEqualPowerCrossfade(t);
   }
 
-  private startOrResumeBgm(): void {
+  private startOrResumeBgm(forceFadeIn = false, fadeInMs = BGM_INITIAL_FADE_IN_MS): void {
     if (this.destroyed || this.muted) return;
     if (this.musicTheme !== 'arcade' || this.bossThemeOverride) {
-      this.fadeOutBgmAndPause(160);
+      this.fadeOutBgmAndPause(TRACK_CROSSFADE_OUT_MS);
       this.startSymphonicLoop();
       return;
     }
@@ -559,14 +594,16 @@ export class AudioEngine {
     if (!bgm) return;
     const wasPaused = bgm.paused;
     const wasEnded = bgm.ended;
-    const shouldFade = shouldTriggerBgmFadeIn({
-      bgmPaused: wasPaused,
-      bgmEnded: wasEnded,
-      currentTime: bgm.currentTime,
-      isFadingOut: this.bgmFadingOut,
-      hasMediaSource: Boolean(this.bgmSource),
-      ctxState: this.ctx?.state ?? null,
-    });
+    const shouldFade =
+      forceFadeIn ||
+      shouldTriggerBgmFadeIn({
+        bgmPaused: wasPaused,
+        bgmEnded: wasEnded,
+        currentTime: bgm.currentTime,
+        isFadingOut: this.bgmFadingOut,
+        hasMediaSource: Boolean(this.bgmSource),
+        ctxState: this.ctx?.state ?? null,
+      });
     bgm.muted = false;
     if (this.bgmFadingOut) {
       this.clearBgmFadeTimer();
@@ -579,7 +616,7 @@ export class AudioEngine {
       }
     }
     if (shouldFade) {
-      this.fadeInBgm(180);
+      this.fadeInBgm(fadeInMs, forceFadeIn);
     } else if (this.bgmGain && this.ctx) {
       const targetGain = this.getTargetBgmGain();
       if (this.ctx.state !== 'running') {
@@ -618,21 +655,21 @@ export class AudioEngine {
         if (this.stemState === 'calm') {
           this.setAudioStemState('combat');
         }
-        this.fadeOutBgmAndPause(150);
+        this.fadeOutBgmAndPause(BOSS_CROSSFADE_OUT_MS);
         if (!this.muted && this.ctx) {
           this.startSymphonicLoop();
         }
       } else if (this.musicTheme === 'arcade') {
         this.stopSymphonicLoop();
         if (!this.muted && this.ctx) {
-          this.startOrResumeBgm();
+          this.startOrResumeBgm(true, TRACK_CROSSFADE_IN_MS);
         }
       } else if (!this.muted && this.ctx) {
         this.startSymphonicLoop();
       }
     };
     if (track || this.musicTheme !== 'arcade') {
-      this.crossfadeSymphonicSwitch(apply, 90, 180);
+      this.crossfadeSymphonicSwitch(apply, BOSS_CROSSFADE_OUT_MS, BOSS_CROSSFADE_IN_MS);
     } else {
       if (this.crossfadeTimer !== null) {
         window.clearTimeout(this.crossfadeTimer);
@@ -663,7 +700,7 @@ export class AudioEngine {
       this.musicTheme = theme;
       this.musicTrackIndex = nextTrack;
       if (theme !== 'arcade' || this.bossThemeOverride) {
-        this.fadeOutBgmAndPause(160);
+        this.fadeOutBgmAndPause(TRACK_CROSSFADE_OUT_MS);
         if (changed) {
           this.symphonicStep = 0;
           this.symphonicLoopCycles = 0;
@@ -674,13 +711,13 @@ export class AudioEngine {
       } else {
         this.stopSymphonicLoop();
         if (!this.muted && this.ctx) {
-          this.startOrResumeBgm();
+          this.startOrResumeBgm(changed, TRACK_CROSSFADE_IN_MS);
         }
       }
     };
 
-    if (changed && theme !== 'arcade' && !this.bossThemeOverride && prevTheme !== 'arcade') {
-      this.crossfadeSymphonicSwitch(apply, 110, 220);
+    if (changed && !this.bossThemeOverride && (theme !== 'arcade' || prevTheme !== 'arcade')) {
+      this.crossfadeSymphonicSwitch(apply, TRACK_CROSSFADE_OUT_MS, TRACK_CROSSFADE_IN_MS);
     } else {
       apply();
     }
@@ -696,21 +733,42 @@ export class AudioEngine {
 
   public playArcadeTrackAtIndex(index: number): string {
     const safeIdx = ((Math.floor(index) % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
-    this.musicTheme = 'arcade';
-    this.musicTrackIndex = safeIdx;
-    this.bossThemeOverride = null;
-    this.menuMusicLocked = false;
-    this.stopSymphonicLoop();
-    const audio = this.ensureBgm();
-    if (audio) {
-      audio.src = BGM_TRACKS[safeIdx];
-      audio.currentTime = 0;
-      if (!this.muted) {
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {});
+    const startArcade = () => {
+      this.musicTheme = 'arcade';
+      this.musicTrackIndex = safeIdx;
+      this.bossThemeOverride = null;
+      this.menuMusicLocked = false;
+      this.stopSymphonicLoop();
+      const audio = this.ensureBgm();
+      if (audio) {
+        // Silence immediately before swapping src so the incoming track blooms smoothly
+        if (this.bgmGain && this.ctx && this.ctx.state === 'running') {
+          const now = this.ctx.currentTime;
+          this.bgmGain.gain.cancelScheduledValues(now);
+          this.bgmGain.gain.setValueAtTime(0.0008, now);
+        } else if (!this.bgmSource) {
+          audio.volume = 0.01;
+        }
+        audio.src = BGM_TRACKS[safeIdx];
+        audio.currentTime = 0;
+        if (!this.muted) {
+          const playPromise = audio.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {});
+          }
+          this.fadeInBgm(TRACK_CROSSFADE_IN_MS, true);
         }
       }
+    };
+    const wasSynthActive = this.symphonicTimer !== null && !this.muted;
+    if (wasSynthActive) {
+      this.crossfadeSymphonicSwitch(startArcade, TRACK_CROSSFADE_OUT_MS, TRACK_CROSSFADE_IN_MS);
+      // Pre-update metadata so synchronous title return matches the requested track
+      this.musicTheme = 'arcade';
+      this.musicTrackIndex = safeIdx;
+      this.bossThemeOverride = null;
+    } else {
+      startArcade();
     }
     return this.getCurrentTrackTitle();
   }
@@ -4140,8 +4198,9 @@ export class AudioEngine {
   }
 
   /**
-   * Low-fatigue console Menu UI Sound Kit routed through `uiBus` with per-sound
-   * micro-cooldowns so rapid keyboard, mouse, or gamepad scrubbing stays smooth.
+   * Warm, interactive console Menu UI Sound Kit routed through `uiBus`.
+   * Uses resonant low-passed bubble bloops scaled cleanly against
+   * AUDIO_MASTER_GAIN_SCALE so item swaps stay crisp and tactile over music.
    */
   public playUiSound(kind: UiSoundId): void {
     if (this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') return;
@@ -4154,6 +4213,7 @@ export class AudioEngine {
     const dest = this.uiBus ?? this.sfxBus ?? this.master;
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
+    lp.Q.value = 1.65;
     lp.connect(dest);
 
     const playTone = (
@@ -4164,18 +4224,22 @@ export class AudioEngine {
       durSec: number,
       peak: number,
       reverbAmt = 0,
+      attackRatio = 0.16,
     ) => {
       if (!this.ctx) return;
       const t = now + offsetSec;
       const osc = this.ctx.createOscillator();
       osc.type = type;
-      osc.frequency.setValueAtTime(freqStart, t);
+      osc.frequency.setValueAtTime(Math.max(40, freqStart), t);
       if (freqEnd !== freqStart) {
         osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + durSec);
       }
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0008, t);
-      g.gain.linearRampToValueAtTime(peak, t + Math.min(0.008, durSec * 0.25));
+      g.gain.linearRampToValueAtTime(
+        peak,
+        t + Math.min(0.014, Math.max(0.005, durSec * attackRatio)),
+      );
       g.gain.exponentialRampToValueAtTime(0.0008, t + durSec);
       osc.connect(g);
       g.connect(lp);
@@ -4183,38 +4247,59 @@ export class AudioEngine {
         this.sendToReverb(g, reverbAmt);
       }
       osc.start(t);
-      osc.stop(t + durSec + 0.015);
+      osc.stop(t + durSec + 0.02);
     };
 
     switch (kind) {
-      case 'focus':
-        lp.frequency.value = 1550;
-        playTone('triangle', 465 + Math.random() * 45, 335, 0, 0.036, 0.042);
+      case 'focus': {
+        if (nowMs - this.lastUiFocusMs > 420) {
+          this.uiFocusStep = 0;
+        } else {
+          this.uiFocusStep = (this.uiFocusStep + 1) % UI_FOCUS_BLOOPS.length;
+        }
+        this.lastUiFocusMs = nowMs;
+        const stepMult = UI_FOCUS_BLOOPS[this.uiFocusStep];
+        lp.frequency.value = 2250;
+        lp.Q.value = 1.85;
+        // Rounded upward glass bubble bloop + soft harmonic sheen
+        playTone('sine', 295 * stepMult, 520 * stepMult, 0, 0.09, 0.165, 0.02, 0.14);
+        playTone('triangle', 590 * stepMult, 765 * stepMult, 0.008, 0.056, 0.045, 0.03, 0.2);
         break;
+      }
       case 'confirm':
-        lp.frequency.value = 2100;
-        playTone('triangle', 523.25, 587.33, 0, 0.075, 0.056, 0.025);
-        playTone('sine', 783.99, 783.99, 0.042, 0.13, 0.052, 0.035);
+        lp.frequency.value = 2850;
+        lp.Q.value = 1.45;
+        playTone('sine', 392, 587.33, 0, 0.095, 0.155, 0.035, 0.12);
+        playTone('triangle', 587.33, 783.99, 0.044, 0.145, 0.115, 0.05, 0.12);
         break;
       case 'back':
-        lp.frequency.value = 1250;
-        playTone('sine', 415, 275, 0, 0.095, 0.048);
+        lp.frequency.value = 1380;
+        lp.Q.value = 1.5;
+        playTone('sine', 445, 240, 0, 0.118, 0.135, 0.015, 0.12);
+        playTone('triangle', 325, 195, 0.008, 0.088, 0.038, 0, 0.16);
         break;
       case 'tab':
-        lp.frequency.value = 1850;
-        playTone('triangle', 610, 485, 0, 0.046, 0.045);
+        lp.frequency.value = 2400;
+        lp.Q.value = 1.65;
+        playTone('sine', 365, 595, 0, 0.08, 0.14, 0.025, 0.14);
+        playTone('triangle', 730, 915, 0.012, 0.052, 0.044, 0.028, 0.18);
         break;
       case 'toggle_on':
-        lp.frequency.value = 2000;
-        playTone('triangle', 515, 690, 0, 0.062, 0.048, 0.018);
+        lp.frequency.value = 2600;
+        lp.Q.value = 1.6;
+        playTone('sine', 330, 660, 0, 0.09, 0.15, 0.028, 0.13);
+        playTone('sine', 987.77, 1046.5, 0.03, 0.072, 0.046, 0.03, 0.18);
         break;
       case 'toggle_off':
-        lp.frequency.value = 1400;
-        playTone('sine', 435, 305, 0, 0.058, 0.042);
+        lp.frequency.value = 1480;
+        lp.Q.value = 1.5;
+        playTone('sine', 520, 280, 0, 0.088, 0.128, 0.012, 0.14);
         break;
       case 'page':
-        lp.frequency.value = 1650;
-        playTone('triangle', 345, 510, 0, 0.072, 0.044);
+        lp.frequency.value = 2200;
+        lp.Q.value = 1.7;
+        playTone('sine', 290, 560, 0, 0.096, 0.135, 0.03, 0.14);
+        playTone('sine', 440, 690, 0.038, 0.095, 0.07, 0.04, 0.16);
         break;
     }
   }

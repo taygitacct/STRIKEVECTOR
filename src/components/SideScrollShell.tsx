@@ -34,6 +34,10 @@ import {
   applyBodyGameState,
   resolveModeEscapeAction,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle } from '../game/menuColorSystem';
+
+const MS_ACCENT_HEX = '#3b82f6';
+const MS_SECONDARY_HEX = '#22d3ee';
 
 interface SideScrollShellProps {
   heroId: MegaSonicHeroId;
@@ -646,7 +650,18 @@ export function SideScrollShell({
           data-gamepad-autofocus="true"
           className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/72 backdrop-blur-sm"
         >
-          <div className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border border-sky-400/50 p-6 shadow-2xl space-y-4">
+          <div
+            style={buildModeGlassPanelStyle(MS_ACCENT_HEX, { secondaryHex: MS_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border overflow-hidden"
+          >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${MS_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-sky-400">
@@ -729,6 +744,7 @@ export function SideScrollShell({
               <Play className="w-4 h-4" />
               <span>Next Boss Stage (Act {hud.stageNumber + 1}) · Space / Enter</span>
             </button>
+            </div>
           </div>
         </div>
       )}
@@ -737,6 +753,7 @@ export function SideScrollShell({
       <ModePauseOverlay
         open={hud?.state === 'PAUSED'}
         modeTitle="Mega & Sonic Boss Rush"
+        accentHex={MS_ACCENT_HEX}
         phaseLabel={
           hud
             ? `Act ${hud.stageNumber}/${hud.totalStages} · ${formatSpeedrunTime(hud.runElapsedSec)} · ${hud.score.toLocaleString()} PTS`
@@ -776,9 +793,19 @@ export function SideScrollShell({
           className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050812]/78 backdrop-blur-sm"
         >
           <div
-            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border p-6 shadow-2xl space-y-4"
-            style={{ borderColor: hud.victory ? 'rgba(250, 204, 21, 0.55)' : 'rgba(248, 113, 113, 0.5)' }}
+            style={buildModeGlassPanelStyle(hud.victory ? '#facc15' : '#f87171', {
+              secondaryHex: MS_ACCENT_HEX,
+            }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border overflow-hidden"
           >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${hud.victory ? '#facc15' : '#f87171'} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p
@@ -883,6 +910,7 @@ export function SideScrollShell({
                 <span>Return to Menu</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -895,9 +923,18 @@ export function SideScrollShell({
           onClick={() => setWeaponWheelOpen(false)}
         >
           <div
-            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border border-sky-400/50 p-5 shadow-2xl space-y-3"
+            style={buildModeGlassPanelStyle(MS_ACCENT_HEX, { secondaryHex: MS_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-lg rounded-2xl border overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
+            <div
+              className="h-0.5 w-full"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${MS_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-widest text-sky-400">
@@ -967,6 +1004,7 @@ export function SideScrollShell({
                   </div>
                 </button>
               ))}
+            </div>
             </div>
           </div>
         </div>

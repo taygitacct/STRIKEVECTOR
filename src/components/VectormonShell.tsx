@@ -847,6 +847,7 @@ export function VectormonShell({
       <ModePauseOverlay
         open={paused}
         modeTitle="Vectormon"
+        accentHex="#38bdf8"
         phaseLabel={nowPlaying || 'Handheld RPG'}
         isRunActive={true}
         pauseReason={clock.pauseReason}

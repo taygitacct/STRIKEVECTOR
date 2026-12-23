@@ -62,6 +62,10 @@ import {
   resolveModeEscapeAction,
   runScaledSubsteps,
 } from '../game/modeShellChrome';
+import { buildModeGlassPanelStyle, getModeGlassVars } from '../game/menuColorSystem';
+
+const VC_ACCENT_HEX = '#fbbf24';
+const VC_SECONDARY_HEX = '#f59e0b';
 
 interface VectorChessShellProps {
   audio: AudioEngine | null;
@@ -1164,7 +1168,8 @@ export function VectorChessShell({
   return (
     <div
       data-sv-menu-overlay="true"
-      className="fixed inset-0 z-30 flex flex-col bg-[#060a14] text-slate-100 select-none overflow-hidden"
+      style={getModeGlassVars(VC_ACCENT_HEX, { secondaryHex: VC_SECONDARY_HEX }) as React.CSSProperties}
+      className="sv-home-atmosphere fixed inset-0 z-30 flex flex-col bg-[#060a14] text-slate-100 select-none overflow-hidden"
     >
       <ModeShellHeader
         modeTitle="Vector Chess"
@@ -1196,7 +1201,7 @@ export function VectorChessShell({
         onChangeVolumes={onChangeVolumes}
         onOpenHelp={() => setShowHowToPlay(true)}
         helpLabel="How to Play Vector Chess"
-        accentHex="#eab308"
+        accentHex={VC_ACCENT_HEX}
         extraCenterSlot={
           <div className="flex rounded-lg border border-slate-700/90 overflow-hidden text-[11px] font-bold">
             {(['3v3', '5v5'] as VectorChessMode[]).map((m) => (
@@ -1306,8 +1311,21 @@ export function VectorChessShell({
 
           {/* Round End / Victory / Game Over Modal Overlay */}
           {(phase === 'round_end' || phase === 'victory' || phase === 'game_over') && roundReport && (
-            <div className="absolute inset-0 bg-[#050811]/72 flex items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c1324]/95 p-5 shadow-2xl text-center">
+            <div className="absolute inset-0 bg-[#050811]/72 backdrop-blur-sm flex items-center justify-center p-4">
+              <div
+                style={buildModeGlassPanelStyle(phase === 'game_over' ? '#fb7185' : VC_ACCENT_HEX, {
+                  secondaryHex: phase === 'game_over' ? '#f43f5e' : VC_SECONDARY_HEX,
+                }) as React.CSSProperties}
+                className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-md rounded-2xl border overflow-hidden text-center"
+              >
+                <div
+                  className="h-0.5 w-full"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, transparent 0%, ${phase === 'game_over' ? '#fb7185' : VC_ACCENT_HEX} 50%, transparent 100%)`,
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="p-5">
                 <div
                   className={`text-2xl font-black tracking-wide uppercase ${
                     phase === 'game_over'
@@ -1394,6 +1412,7 @@ export function VectorChessShell({
                     </button>
                   )}
                 </div>
+                </div>
               </div>
             </div>
           )}
@@ -1401,7 +1420,13 @@ export function VectorChessShell({
       </div>
 
       {/* Bottom Dock: Bench + 5-Card Boss Shop + Controls */}
-      <footer className="border-t border-slate-800/90 bg-[#080e1c]/95 px-3 py-2.5 shrink-0 flex flex-col gap-2">
+      <footer
+        style={{
+          ...getModeGlassVars(VC_ACCENT_HEX, { secondaryHex: VC_SECONDARY_HEX }),
+          borderColor: `${VC_ACCENT_HEX}38`,
+        } as React.CSSProperties}
+        className="sv-surface-glass border-t px-3 py-2.5 shrink-0 flex flex-col gap-2 backdrop-blur-md"
+      >
         {/* Bench & Action Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -1563,17 +1588,25 @@ export function VectorChessShell({
         <div
           data-sv-menu-overlay="true"
           data-gamepad-autofocus="true"
-          className="fixed inset-0 z-50 bg-[#04070f]/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#04070f]/78 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowHowToPlay(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="vc-howto-title"
-            className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-700 bg-[#0b1222] shadow-2xl overflow-hidden"
+            style={buildModeGlassPanelStyle(VC_ACCENT_HEX, { secondaryHex: VC_SECONDARY_HEX }) as React.CSSProperties}
+            className="sv-surface-glass sv-gallery-wash sv-panel-enter w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 bg-[#080d1a] shrink-0">
+            <div
+              className="h-0.5 w-full shrink-0"
+              style={{
+                backgroundImage: `linear-gradient(90deg, transparent 0%, ${VC_ACCENT_HEX} 50%, transparent 100%)`,
+              }}
+              aria-hidden="true"
+            />
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-700/60 bg-slate-950/50 shrink-0">
               <div className="flex items-center gap-2">
                 <Crown className="w-4 h-4 text-amber-300" />
                 <h2 id="vc-howto-title" className="text-sm font-black uppercase tracking-wider text-slate-100">
@@ -1715,6 +1748,7 @@ export function VectorChessShell({
       <ModePauseOverlay
         open={paused}
         modeTitle="Vector Chess"
+        accentHex={VC_ACCENT_HEX}
         phaseLabel={`Round ${round} · HP ${playerHp} · ${gold}g · Best R${records.bestRound}`}
         isRunActive={phase === 'prep' || phase === 'battle' || phase === 'round_end'}
         pauseReason={chessClock.pauseReason}

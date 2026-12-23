@@ -1872,6 +1872,7 @@ export function LatentDriftShell({
       <ModePauseOverlay
         open={paused}
         modeTitle="LATENT DRIFT"
+        accentHex={shellAccentHex}
         phaseLabel={phaseLabel}
         isRunActive={isRunActive}
         pauseReason={clock.pauseReason}
