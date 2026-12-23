@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Clock,
   EyeOff,
+  Film,
   HardDrive,
   Monitor,
   Palette,
@@ -12,6 +14,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import type { IdleLoungeMinutes, IdleLoungeTarget } from '../game/types';
 import { GRAPHICS_QUALITY_PROFILES, type GraphicsQualityId } from '../rendering/graphicsQuality';
 import type { RenderEditionId } from '../rendering/renderEdition';
 import type { DisplaySettings } from '../game/displaySettings';
@@ -59,6 +62,10 @@ interface MenuSettingsModalProps {
   onNextMusicTrack: () => void;
   onToggleMute: () => void;
   onChangeVolumes?: (patch: AudioVolumesPatch) => void;
+  idleLoungeMinutes?: IdleLoungeMinutes;
+  idleLoungeTarget?: IdleLoungeTarget;
+  onCycleIdleLoungeMinutes?: () => void;
+  onToggleIdleLoungeTarget?: () => void;
   onClose: () => void;
   children?: React.ReactNode;
 }
@@ -184,6 +191,10 @@ export function MenuSettingsModal({
   onNextMusicTrack,
   onToggleMute,
   onChangeVolumes,
+  idleLoungeMinutes = 0,
+  idleLoungeTarget = 'splash',
+  onCycleIdleLoungeMinutes,
+  onToggleIdleLoungeTarget,
   onClose,
   children,
 }: MenuSettingsModalProps) {
@@ -369,6 +380,32 @@ export function MenuSettingsModal({
                     onClick={onCycleModeIntroPreference}
                     icon={<Monitor className="h-5 w-5" />}
                   />
+                  {onCycleIdleLoungeMinutes && (
+                    <SettingsRowButton
+                      title="Idle Lounge Timer"
+                      description="Start Splash Lounge or CPU Demo automatically after Home inactivity"
+                      valueLabel={
+                        idleLoungeMinutes === 0 ? 'Off' : `After ${idleLoungeMinutes}m`
+                      }
+                      active={idleLoungeMinutes > 0}
+                      accentTone="emerald"
+                      onClick={onCycleIdleLoungeMinutes}
+                      icon={<Clock className="h-5 w-5" />}
+                    />
+                  )}
+                  {onToggleIdleLoungeTarget && (
+                    <SettingsRowButton
+                      title="Idle Lounge Content"
+                      description="Choose whether idle attract mode cycles the 38 splash scenes or CPU Demo"
+                      valueLabel={
+                        idleLoungeTarget === 'demo' ? 'CPU Demo' : 'Splash Scenes (38)'
+                      }
+                      active={idleLoungeMinutes > 0}
+                      accentTone="emerald"
+                      onClick={onToggleIdleLoungeTarget}
+                      icon={<Film className="h-5 w-5" />}
+                    />
+                  )}
                   <SettingsRowButton
                     title="Menu Color Theme"
                     description="Customize console accent colors and palette styling"

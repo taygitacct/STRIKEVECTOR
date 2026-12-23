@@ -404,6 +404,7 @@ export function SwitchHomeMenu({
   const [activeRow, setActiveRow] = useState<'shelf' | 'multiplayer'>(() =>
     multiplayerModes.some((m) => m.id === focusedMode.id) ? 'multiplayer' : 'shelf',
   );
+  const [activeInputDevice, setActiveInputDevice] = useState<'keyboard' | 'gamepad'>('keyboard');
   const accent = isSouthParkActive ? '#cbd5e1' : focusedMode.accentHex;
   const secondaryAccent = isSouthParkActive ? '#94a3b8' : deriveSecondaryAccent(focusedMode.accentHex);
   const ambientBase = isSouthParkActive ? '#171f2b' : deriveAmbientBaseColor(focusedMode.accentHex);
@@ -530,6 +531,7 @@ export function SwitchHomeMenu({
       const shelfId = target?.getAttribute('data-shelf-id');
       if (!shelfId) return;
       setActiveRow('shelf');
+      setActiveInputDevice('gamepad');
       if (shelfId === focusedModeIdRef.current) return;
       const nextMode = shelfModes.find((m) => m.id === shelfId);
       if (nextMode) {
@@ -543,6 +545,7 @@ export function SwitchHomeMenu({
       const mpId = target?.getAttribute('data-mp-id');
       if (!mpId) return;
       setActiveRow('multiplayer');
+      setActiveInputDevice('gamepad');
       if (mpId === focusedModeIdRef.current) return;
       const nextMode = multiplayerModes.find((m) => m.id === mpId);
       if (nextMode) {
@@ -551,11 +554,18 @@ export function SwitchHomeMenu({
       }
     };
 
+    const onAnyGamepadFocus = () => setActiveInputDevice('gamepad');
+    const onPointerInput = () => setActiveInputDevice('keyboard');
+
     shelfEl?.addEventListener('sv-gamepad-focus', onShelfGamepadFocus);
     mpEl?.addEventListener('sv-gamepad-focus', onMpGamepadFocus);
+    document.addEventListener('sv-gamepad-focus', onAnyGamepadFocus);
+    window.addEventListener('pointerdown', onPointerInput, { passive: true });
     return () => {
       shelfEl?.removeEventListener('sv-gamepad-focus', onShelfGamepadFocus);
       mpEl?.removeEventListener('sv-gamepad-focus', onMpGamepadFocus);
+      document.removeEventListener('sv-gamepad-focus', onAnyGamepadFocus);
+      window.removeEventListener('pointerdown', onPointerInput);
     };
   }, [shortcutsDisabled, shelfModes, multiplayerModes, onFocusMode, onUiSound]);
 
@@ -563,6 +573,7 @@ export function SwitchHomeMenu({
   useEffect(() => {
     if (shortcutsDisabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      setActiveInputDevice('keyboard');
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -866,7 +877,9 @@ export function SwitchHomeMenu({
             <div className="flex items-center justify-between text-sm sm:text-base text-slate-300 px-0.5 shrink-0">
               <span className="font-bold">Quick Launch</span>
               <span className="hidden sm:inline font-mono-num text-xs sm:text-sm text-slate-400">
-                ↑ ↓ Rows · ← → Browse · Enter to open
+                {activeInputDevice === 'gamepad'
+                  ? 'D-Pad Rows & Browse · A Open · B Back'
+                  : '↑ ↓ Rows · ← → Browse · Enter to open'}
               </span>
             </div>
 

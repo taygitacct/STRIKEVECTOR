@@ -490,6 +490,8 @@ export interface LocalRecords {
   musicPreference: MusicPreference;
   musicTrackIndex?: number;
   musicShuffle?: boolean;
+  idleLoungeMinutes?: IdleLoungeMinutes;
+  idleLoungeTarget?: IdleLoungeTarget;
   p1Color: FighterColorId;
   p2Color: FighterColorId;
   playerColors?: FighterColorId[];
@@ -498,3 +500,6 @@ export interface LocalRecords {
   playerRangedWeapons?: RangedWeaponId[];
   ammoSystemEnabled?: boolean;
 }
+
+export type IdleLoungeMinutes = 0 | 1 | 2 | 5;
+export type IdleLoungeTarget = 'splash' | 'demo';

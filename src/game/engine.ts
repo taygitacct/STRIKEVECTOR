@@ -6864,6 +6864,7 @@ export class StickFighterEngine {
 
   private finishPvpMatch(): void {
     this.gameState = 'GAME_OVER';
+    this.audio.setAudioStemState('victory');
     const sorted = [...this.players].sort((a, b) => {
       if (b.pvpWins !== a.pvpWins) return b.pvpWins - a.pvpWins;
       if (b.hp !== a.hp) return b.hp - a.hp;
@@ -8062,6 +8063,7 @@ export class StickFighterEngine {
     this.darkSoulsVictory = victory;
     this.bossMusicOverrideActive = false;
     this.audio.setBossThemeOverride(null);
+    this.audio.setAudioStemState(victory ? 'victory' : 'calm');
     if (!victory && this.mode === 'dark_souls' && this.soulsCollected > 0 && this.players[0]) {
       const p1Drop = this.players[0];
       const ch = getDarkSoulsChapterForFloor(this.waveNumber);

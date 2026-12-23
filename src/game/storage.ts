@@ -8,6 +8,8 @@ import { isValidMusicPreference } from './musicCatalog';
 import { isThemedUniverseMode } from './themedUniverseIds';
 import type {
   FighterColorId,
+  IdleLoungeMinutes,
+  IdleLoungeTarget,
   LocalRecords,
   LocalRunEntry,
   MegaSonicHeroId,
@@ -84,6 +86,8 @@ const DEFAULT_RECORDS: LocalRecords = {
   musicPreference: 'arcade',
   musicTrackIndex: 0,
   musicShuffle: false,
+  idleLoungeMinutes: 0,
+  idleLoungeTarget: 'splash',
   p1Color: 'cyan',
   p2Color: 'red',
   playerColors: [...DEFAULT_PLAYER_COLORS],
@@ -134,6 +138,13 @@ function sanitizeLocalRecords(payload: unknown): LocalRecords {
         ? parsed.musicPreference
         : DEFAULT_RECORDS.musicPreference,
     musicShuffle: Boolean(parsed.musicShuffle),
+    idleLoungeMinutes:
+      parsed.idleLoungeMinutes === 1 ||
+      parsed.idleLoungeMinutes === 2 ||
+      parsed.idleLoungeMinutes === 5
+        ? parsed.idleLoungeMinutes
+        : 0,
+    idleLoungeTarget: parsed.idleLoungeTarget === 'demo' ? 'demo' : 'splash',
     darkSoulsControls: {
       ...DEFAULT_DARK_SOULS_CONTROLS,
       ...(parsed.darkSoulsControls ?? {}),
@@ -445,6 +456,21 @@ export function setMusicTrackIndexPreference(trackIndex: number): LocalRecords {
 export function setMusicShufflePreference(enabled: boolean): LocalRecords {
   const records = loadRecords();
   records.musicShuffle = Boolean(enabled);
+  saveRecords(records);
+  return records;
+}
+
+export function setIdleLoungePreference(patch: {
+  idleLoungeMinutes?: IdleLoungeMinutes;
+  idleLoungeTarget?: IdleLoungeTarget;
+}): LocalRecords {
+  const records = loadRecords();
+  if (patch.idleLoungeMinutes !== undefined) {
+    records.idleLoungeMinutes = patch.idleLoungeMinutes;
+  }
+  if (patch.idleLoungeTarget !== undefined) {
+    records.idleLoungeTarget = patch.idleLoungeTarget;
+  }
   saveRecords(records);
   return records;
 }

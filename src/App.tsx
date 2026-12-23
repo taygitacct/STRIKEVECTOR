@@ -271,6 +271,7 @@ import {
   setDarkSoulsControlsPreference,
   setDifficultyPreference,
   setFighterColorsPreference,
+  setIdleLoungePreference,
   setMegaSonicHeroPreference,
   setMusicPreference,
   setMusicShufflePreference,
@@ -309,6 +310,8 @@ import type {
   GameMode,
   GameState,
   HudSnapshot,
+  IdleLoungeMinutes,
+  IdleLoungeTarget,
   LocalRecords,
   LocalRunEntry,
   MegaSonicHeroId,
@@ -1118,6 +1121,13 @@ export default function App() {
   const [musicShuffle, setMusicShuffle] = useState<boolean>(
     () => Boolean(loadRecords().musicShuffle),
   );
+  const [idleLoungeMinutes, setIdleLoungeMinutes] = useState<IdleLoungeMinutes>(
+    () => loadRecords().idleLoungeMinutes ?? 0,
+  );
+  const [idleLoungeTarget, setIdleLoungeTarget] = useState<IdleLoungeTarget>(
+    () => loadRecords().idleLoungeTarget ?? 'splash',
+  );
+  const [splashLoungeActive, setSplashLoungeActive] = useState(false);
   const [musicJukeboxOpen, setMusicJukeboxOpen] = useState(false);
   const [jukeboxInitialTab, setJukeboxInitialTab] = useState<'soundtracks' | 'splash'>('soundtracks');
   const [returnToJukeboxAfterSplash, setReturnToJukeboxAfterSplash] = useState(false);
@@ -2804,6 +2814,113 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [demoActive, demoIndex, gameState, advanceNextDemoSegment]);
 
+  const createNextLoungeSplashSession = useCallback((excludeSceneId?: string | null) => {
+    let session = createRandomSplashSession(loadBossCompendium);
+    for (let i = 0; i < 6 && excludeSceneId && session.selection.scene.id === excludeSceneId; i++) {
+      session = createRandomSplashSession(loadBossCompendium);
+    }
+    return session;
+  }, []);
+
+  const handleCycleIdleLoungeMinutes = useCallback(() => {
+    const cycle: IdleLoungeMinutes[] = [0, 1, 2, 5];
+    setIdleLoungeMinutes((prev) => {
+      const next = cycle[(cycle.indexOf(prev) + 1) % cycle.length];
+      setRecords(setIdleLoungePreference({ idleLoungeMinutes: next }));
+      return next;
+    });
+  }, []);
+
+  const handleToggleIdleLoungeTarget = useCallback(() => {
+    setIdleLoungeTarget((prev) => {
+      const next: IdleLoungeTarget = prev === 'splash' ? 'demo' : 'splash';
+      setRecords(setIdleLoungePreference({ idleLoungeTarget: next }));
+      return next;
+    });
+  }, []);
+
+  // Optional Home inactivity timer launching Splash Lounge (38 scenes) or CPU Demo Mode.
+  useEffect(() => {
+    if (idleLoungeMinutes <= 0) return;
+    const isIdleEligibleHome =
+      !shutdownComplete &&
+      !splashActive &&
+      !splashReplaySession &&
+      !activeModeIntro &&
+      !demoActive &&
+      gameState === 'TITLE_MENU' &&
+      !anyModalOpen &&
+      menuTab !== 'vampire_survivors' &&
+      !megaSonicActive &&
+      !vectormonActive &&
+      !rhythmActive &&
+      !vectorChessActive &&
+      !bossPlayActive &&
+      !arenaForgeActive &&
+      !vectorBrawlActive &&
+      !coreSiegeActive &&
+      !draftArenaActive &&
+      !vectormonPvpActive &&
+      !bongoBossActive &&
+      !latentDriftActive &&
+      !gundamCommandActive &&
+      !ovaShowcaseActive;
+    if (!isIdleEligibleHome) return;
+
+    const timeoutMs = idleLoungeMinutes * 60_000;
+    let timerId = 0;
+    const arm = () => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        if (idleLoungeTarget === 'demo') {
+          startDemoMode();
+        } else {
+          setSplashLoungeActive(true);
+          setSplashReplaySession(createNextLoungeSplashSession());
+        }
+      }, timeoutMs);
+    };
+
+    const onActivity = () => arm();
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
+    events.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
+    document.addEventListener('sv-gamepad-focus', onActivity);
+    arm();
+
+    return () => {
+      window.clearTimeout(timerId);
+      events.forEach((ev) => window.removeEventListener(ev, onActivity));
+      document.removeEventListener('sv-gamepad-focus', onActivity);
+    };
+  }, [
+    idleLoungeMinutes,
+    idleLoungeTarget,
+    shutdownComplete,
+    splashActive,
+    splashReplaySession,
+    activeModeIntro,
+    demoActive,
+    gameState,
+    anyModalOpen,
+    menuTab,
+    megaSonicActive,
+    vectormonActive,
+    rhythmActive,
+    vectorChessActive,
+    bossPlayActive,
+    arenaForgeActive,
+    vectorBrawlActive,
+    coreSiegeActive,
+    draftArenaActive,
+    vectormonPvpActive,
+    bongoBossActive,
+    latentDriftActive,
+    gundamCommandActive,
+    ovaShowcaseActive,
+    startDemoMode,
+    createNextLoungeSplashSession,
+  ]);
+
   // Instant exit back to main menu on ANY key press or gamepad interaction during Demo Mode.
   useEffect(() => {
     if (!demoActive) return;
@@ -4124,13 +4241,33 @@ export default function App() {
         />
       )}
 
-      {/* On-demand splash scene replay triggered from the Music Jukebox Scene Picker */}
+      {/* On-demand splash scene replay or continuous Splash Lounge idle mode */}
       {!shutdownComplete && !splashActive && splashReplaySession && (
         <SplashScreenOverlay
           key={splashReplaySession.selection.scene.id}
           reducedFlashing={isReducedFlashing}
           sessionOverride={splashReplaySession}
+          loungeMode={splashLoungeActive}
+          onUserDismiss={() => {
+            if (splashLoungeActive) {
+              setSplashLoungeActive(false);
+              setSplashReplaySession(null);
+              return;
+            }
+            setSplashReplaySession(null);
+            if (returnToJukeboxAfterSplash) {
+              setReturnToJukeboxAfterSplash(false);
+              setJukeboxInitialTab('splash');
+              setMusicJukeboxOpen(true);
+            }
+          }}
           onComplete={() => {
+            if (splashLoungeActive) {
+              setSplashReplaySession((prev) =>
+                createNextLoungeSplashSession(prev?.selection.scene.id),
+              );
+              return;
+            }
             setSplashReplaySession(null);
             if (returnToJukeboxAfterSplash) {
               setReturnToJukeboxAfterSplash(false);
@@ -4429,6 +4566,10 @@ export default function App() {
               onNextMusicTrack={handleNextMusicTrack}
               onToggleMute={handleToggleMute}
               onChangeVolumes={handleChangeAudioVolumes}
+              idleLoungeMinutes={idleLoungeMinutes}
+              idleLoungeTarget={idleLoungeTarget}
+              onCycleIdleLoungeMinutes={handleCycleIdleLoungeMinutes}
+              onToggleIdleLoungeTarget={handleToggleIdleLoungeTarget}
               onClose={() => setSettingsModalOpen(false)}
             >
               <MmtmControlsPanel

@@ -13,6 +13,8 @@ import { renderSplashScene } from '../rendering/splashSceneRenderer';
 interface SplashScreenOverlayProps {
   reducedFlashing: boolean;
   sessionOverride?: BootSplashSession | null;
+  loungeMode?: boolean;
+  onUserDismiss?: () => void;
   onComplete: () => void;
 }
 
@@ -24,6 +26,8 @@ const GAMEPAD_ARM_DELAY_MS = 350;
 export function SplashScreenOverlay({
   reducedFlashing,
   sessionOverride = null,
+  loungeMode = false,
+  onUserDismiss,
   onComplete,
 }: SplashScreenOverlayProps) {
   const isReplay = Boolean(sessionOverride);
@@ -42,6 +46,8 @@ export function SplashScreenOverlay({
   const hdLayerRef = useRef<Finale3DBossLayer | null>(null);
   const rigCacheRef = useRef<RigCache | null>(null);
   const onCompleteRef = useRef(onComplete);
+  const onUserDismissRef = useRef(onUserDismiss);
+  const dismissedByUserRef = useRef(false);
   const isReplayRef = useRef(isReplay);
   isReplayRef.current = isReplay;
   const doneRef = useRef(isReplay ? false : hasBootSplashCompleted());
@@ -55,8 +61,13 @@ export function SplashScreenOverlay({
   }, [onComplete]);
 
   useEffect(() => {
+    onUserDismissRef.current = onUserDismiss;
+  }, [onUserDismiss]);
+
+  useEffect(() => {
     if (sessionOverride) {
       doneRef.current = false;
+      dismissedByUserRef.current = false;
       skipStartRef.current = null;
       elapsedRef.current = 0;
       mountedAtRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -73,11 +84,16 @@ export function SplashScreenOverlay({
     if (!isReplayRef.current) {
       markBootSplashComplete();
     }
-    onCompleteRef.current();
+    if (dismissedByUserRef.current && onUserDismissRef.current) {
+      onUserDismissRef.current();
+    } else {
+      onCompleteRef.current();
+    }
   }, []);
 
   const triggerSkip = useCallback(() => {
     if (doneRef.current) return;
+    dismissedByUserRef.current = true;
     if (skipStartRef.current === null) {
       skipStartRef.current = elapsedRef.current;
       // Fallback ensures first click/key/gamepad press still exits if rAF stalls or throws
@@ -370,7 +386,10 @@ export function SplashScreenOverlay({
           </span>
         </p>
         <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400/80">
-          {selection.scene.homageLabel} · Press any key or click to skip
+          {selection.scene.homageLabel} ·{' '}
+          {loungeMode
+            ? 'Splash Lounge · Press any key or click to return'
+            : 'Press any key or click to skip'}
         </p>
       </div>
 

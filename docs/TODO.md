@@ -120,15 +120,28 @@
 
 ---
 
-### 8. Desktop (`.exe`) Packaging & Live QA Pass
+### 8. Desktop (`.exe`) Packaging — Swap to Tauri v2 Wrapper & Live QA Pass
 **Status:** `[ ]` Proposed · **Impact:** High · **Effort:** Medium  
-**Scripts:** `npm run package:exe`, `npm run package:win`, `electron/main.cjs`, `electron/preload.cjs`
-- [ ] Run a full packaged Windows Electron build and smoke-test **Bongo Boss Desktop Pet**:
-  - Windows `GetAsyncKeyState` passive global mouse/keyboard slap tracking (zero double-counting on direct clicks or drags, zero missed counts during fast typing).
-  - Unclipped unlock toast & speech bubble at Small (`0.8`), Medium (`1.0`), and Large (`1.3`) scales.
-  - Native OS right-click menu & system tray **Back to Main Menu** action returning cleanly to the title screen from any mode.
-- [ ] Smoke-test **Vectormon HD-2D** live across `1280×720`, `1920×1080`, and ultrawide/mobile viewports (door warps, Bayer roof fade, weather toggle, Reduced Flashing, South Park matte companion, VectorDex `???`).
-- [ ] Audit console output in dev/preview for any remaining WebGL, PixiJS, or audio lifecycle warnings.
+**Goal:** Replace the thin Electron wrapper (`electron/main.cjs`, `electron/preload.cjs`, `electron-builder`) with a lightweight **Tauri v2** (Rust + Windows WebView2) wrapper while keeping 100% of the existing web codebase (`src/`, React, PixiJS, Three.js, Web Audio, Firebase, multiplayer) untouched.  
+**Expected Wins:** ~10–15 MB installer/binary (vs. ~150+ MB Electron), lower idle RAM, clean NSIS/MSI/portable Windows builds, and zero `electron-builder` / macOS `plist` audit noise.
+- [ ] **Phase 1 — Toolchain & Side-by-Side Scaffold (`src-tauri/`):**
+  - Install Rust (`rustup`), MSVC C++ Build Tools, and `@tauri-apps/cli` on the Windows build machine (keep `electron/` intact until Tauri QA passes).
+  - Initialize `src-tauri/` (`tauri.conf.json`, `Cargo.toml`, icons from `electron/icon.{ico,png}`) pointing at Vite's `dist/` output and dev server (`http://localhost:3000`).
+  - Configure single-instance plugin, external URL opening (`shell`), system tray icon + menu (**Back to Main Menu**, **Always on Top**, **Exit**), and window bounds/display-mode persistence.
+- [ ] **Phase 2 — Port the `strikevectorDesktop` Bridge (`getDesktopBridge()`):**
+  - Add a Tauri adapter behind the existing `window.strikevectorDesktop` interface so `src/` components stay decoupled from the host runtime.
+  - Port the **13 IPC commands:**
+    - Display: `display:get-settings`, `display:apply-settings`.
+    - Bongo Boss window: `bongo:open-pet`, `bongo:close-pet`, `bongo:restore-main`, `bongo:show-context-menu`, `bongo:set-opacity`, `bongo:set-always-on-top`, `bongo:set-ignore-mouse`, `bongo:resize-pet`, `bongo:get-pet-pos`, `bongo:move-pet-to`, `bongo:reset-pet-pos`.
+  - Port the **5 event channels:** `display:settings-changed`, `bongo:open-wardrobe`, `bongo:open-main-menu`, `bongo:global-input`, `bongo:settings-updated`.
+  - Replace the PowerShell-spawned `GetAsyncKeyState` polling with a clean native Rust Windows global mouse/keyboard listener (zero spawned console/PowerShell process, lower CPU, zero double-counting on direct clicks or drags).
+- [ ] **Phase 3 — Live WebView2 & Packaging QA Pass:**
+  - Verify Windows `.exe` / NSIS / portable builds (`tauri build`) and check binary size & startup time.
+  - Smoke-test **Bongo Boss Desktop Pet**: passive global slap tracking (no double-counts or missed fast typing), transparent overlay + click-through (`ignore-cursor-events`), drag repositioning, unclipped unlock toast & speech bubble at Small (`0.8`), Medium (`1.0`), and Large (`1.3`) scales, native right-click menu & tray **Back to Main Menu**.
+  - Smoke-test WebGL2/PixiJS, Three.js HD 3D models, Web Audio (`245` tracks + UI Sound Kit + live equalizer), Gamepad input, and **Vectormon HD-2D** across `1280×720`, `1920×1080`, and ultrawide viewports (door warps, Bayer roof fade, weather toggle, Reduced Flashing, South Park matte companion, VectorDex `???`).
+  - Audit DevTools/runtime console output for any WebView2-specific WebGL, PixiJS, CSP, or audio lifecycle warnings.
+- [ ] **Phase 4 — Retire Electron Packaging:**
+  - Once Tauri v2 passes live QA, update `package.json` scripts (`package:win`, `package:exe`), remove `electron`, `electron-builder`, and Electron-specific `overrides`, and archive/remove `electron/` + `scripts/package-{exe,windows}.mjs`.
 
 ---
 
@@ -309,7 +322,7 @@
 - `[x]` **Compact Home & Customize "Now Playing" Bar:** Reusable `NowPlayingBar` placed in the `SwitchHomeMenu` top header center slot and `CustomizeModal` header with track title, prev/next skip, persisted shuffle toggle (`musicShuffle` + `skipRandomCatalogTrack`), click-to-open Jukebox, and a 5-bar live equalizer driven by `audio.getAudioTelemetry()` (calm/static when muted, Reduced Flashing, or South Park matte).
 - `[ ]` **Jukebox Upgrade (Favorites, Shuffle & Bank Lock):** Heart/favorite tracks persisted locally, Shuffle All / Shuffle Bank controls, clear *Auto Mode OST* vs. *Locked to Bank* status indicator, and seamless listening while browsing modes.
 - `[ ]` **Debounced Mode-Focus Soundtrack Previews:** Lingering on a Quick Launch or All Modes card gently previews that mode's signature music bank when `Auto Mode OST` is active (respecting any player-locked Jukebox bank).
-- `[ ]` **Idle Attract / Splash Lounge Mode:** Optional inactivity timer on Home that smoothly cycles the `38` replayable splash scenes or CPU Demo Mode with live music and one-press return, plus calm/victory music mood easing between rounds and subtle input-device legend parity (keyboard vs. gamepad).
+- `[x]` **Idle Attract / Splash Lounge Mode:** Persisted optional Home inactivity timer (`Off` / `1m` / `2m` / `5m`) and content toggle (`Splash Scenes (38)` / `CPU Demo`) in System Settings (`Display & Themes`). Splash Lounge continuously cycles non-repeating splash scenes with live music and one-press return (`loungeMode` + `onUserDismiss`); `finishPvpMatch` and `triggerGameOver` ease audio stems to `victory`/`calm` between rounds; `SwitchHomeMenu` legend swaps automatically between keyboard and gamepad hints.
 - `[ ]` **Customize Backdrop Polish:** Keep a soft peek of the focused mode's hero art, accent tint, or subtle audio-reactive glow behind `CustomizeModal` so setup feels staged inside that mode.
 
 ---
